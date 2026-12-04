@@ -98,7 +98,7 @@ void RenderTabCanvas(InspectorGui& gui, LayerManager& layerManager, bool& needsR
             if (!layerManager.GetDocumentStrokes().empty()) {
                 auto& strokes = const_cast<std::vector<Folio::V2::DocumentStroke>&>(layerManager.GetDocumentStrokes());
                 strokes.back().brush = brush;
-                strokes.back().color = Folio::PackPremultipliedGpuColor(style.color);
+                strokes.back().color = Folio::InkEngine::PackGpuColor(style.color);
             }
             needsRedraw = true;
         }

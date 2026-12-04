@@ -1,0 +1,42 @@
+#pragma once
+/**
+ * =========================================================================================
+ * @file src/core/shape_types.hpp
+ * @brief Plain data types for shape recognition results.
+ * =========================================================================================
+ */
+
+#include <cstdint>
+#include <vector>
+#include "core/ink_stroke_data.hpp"
+
+namespace Folio {
+
+/**
+ * @enum RecognizedShapeType
+ * @brief Categorizes recognized geometric primitive shapes.
+ */
+enum class RecognizedShapeType : uint8_t {
+    None = 0,
+    Line,
+    Circle,
+    Ellipse,
+    Triangle,
+    Rectangle,
+    Square,
+    Diamond,
+    Quadrilateral // Trapezoid / Parallelogram / irregular 4-gon
+};
+
+/**
+ * @struct ShapeRecognitionResult
+ * @brief Diagnostic and geometric result payload of shape classification.
+ */
+struct ShapeRecognitionResult {
+    RecognizedShapeType type = RecognizedShapeType::None;
+    bool isClosed = false;
+    float confidence = 0.0f;
+    std::vector<StrokePoint> syntheticPoints;
+};
+
+} // namespace Folio

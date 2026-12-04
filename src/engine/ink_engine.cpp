@@ -7,7 +7,9 @@
 
 #include "engine/ink_engine.hpp"
 #include "engine/stylus_dynamics.hpp"
+#include "engine/brush/brush_composer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
+#include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/physics/ink_physics_bridge.hpp"
 #include "engine/physics/ink_stroke_finisher.hpp"
 
@@ -546,6 +548,30 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
 // 4. CONFIGURATION MANAGEMENT
 // -----------------------------------------------------------------------------
 
+void InkEngine::BuildLiveWetCapsules(std::vector<CapsuleInstance>& outCapsules) const {
+    outCapsules.clear();
+    if (!m_isStrokeActive) {
+        return;
+    }
+
+    const auto live = LiveCapsuleSpan();
+    outCapsules.insert(outCapsules.end(), live.begin(), live.end());
+
+    if (m_config.prediction.enable) {
+        const auto predicted = PredictedCapsuleSpan();
+        outCapsules.insert(outCapsules.end(), predicted.begin(), predicted.end());
+    }
+}
+
+void InkEngine::ResetToWorldMmDefaults() {
+    m_config.postProcessing.enableSimplification = false;
+    m_config.postProcessing.simplificationToleranceMm = 0.015f;
+    m_config.physics.minOutputRateHz = 180.0f;
+    m_config.physics.endOfStrokeStoppingDistanceMm = 0.01f;
+    UpdateEvalConfig();
+    UpdatePhysicsParams();
+}
+
 void InkEngine::SetConfig(const InkingConfig& config) {
     m_config = config;
     UpdateEvalConfig();
@@ -565,6 +591,74 @@ void InkEngine::UpdatePhysicsParams() {
     if (m_physicsBridge) {
         m_physicsBridge->UpdateConfig(m_config);
     }
+}
+
+// -----------------------------------------------------------------------------
+// 5. BRUSH ORCHESTRATOR
+// -----------------------------------------------------------------------------
+
+std::vector<BrushRecipe> InkEngine::GetBuiltInBrushPresets() {
+    return BrushComposer::CreateFolioPresets();
+}
+
+BrushRecipe InkEngine::GetBrushPreset(BrushPreset preset) {
+    return BrushComposer::GetPresetRecipe(preset);
+}
+
+BrushRecipe InkEngine::CreateRecipeFromStyle(const StrokeStyle& style) {
+    return BrushComposer::RecipeFromStyle(style);
+}
+
+void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points,
+                                     ColorRgba baseColor,
+                                     float baseWidth,
+                                     const BrushRecipe& recipe,
+                                     double currentTimeSec,
+                                     std::vector<CapsuleInstance>& outInstances,
+                                     double strokeEndTimeSec) {
+    BrushComposer::BuildRecipeInstances(
+        points, baseColor, baseWidth, recipe, currentTimeSec, outInstances, strokeEndTimeSec);
+}
+
+BrushCoatSpec& InkEngine::AddBrushLayer(BrushRecipe& recipe,
+                                        std::string name,
+                                        CoatRole role,
+                                        float widthScale) {
+    return BrushComposer::AddLayer(recipe, std::move(name), role, widthScale);
+}
+
+BrushCoatSpec& InkEngine::SetBrushLayerNib(BrushCoatSpec& coat,
+                                           NibShape shape,
+                                           float aspectRatio,
+                                           float angleRad,
+                                           bool followPath,
+                                           float roundness,
+                                           std::string customId) {
+    return BrushComposer::SetLayerNib(
+        coat, shape, aspectRatio, angleRad, followPath, roundness, std::move(customId));
+}
+
+BrushCoatSpec& InkEngine::BindBrushSignal(BrushCoatSpec& coat,
+                                          ModulatorSource source,
+                                          ModulatorTarget target,
+                                          ModulatorWaveform waveform,
+                                          float bias,
+                                          float amplitude,
+                                          float frequency) {
+    return BrushComposer::BindSignal(coat, source, target, waveform, bias, amplitude, frequency);
+}
+
+// -----------------------------------------------------------------------------
+// 6. SHAPE RECOGNIZER
+// -----------------------------------------------------------------------------
+
+ShapeRecognitionResult InkEngine::RecognizeShape(const std::vector<StrokePoint>& points) const {
+    return ShapeRecognizer::ClassifyAndFit(points, m_config);
+}
+
+ShapeRecognitionResult InkEngine::RecognizeShape(const std::vector<StrokePoint>& points,
+                                                 const InkingConfig& config) {
+    return ShapeRecognizer::ClassifyAndFit(points, config);
 }
 
 } // namespace Folio
