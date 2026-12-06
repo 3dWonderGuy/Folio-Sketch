@@ -7,7 +7,7 @@
 
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
-#include "engine/post_processing/shape_recognizer.hpp"
+#include "engine/ink_engine.hpp"
 #include <imgui.h>
 
 namespace Folio::V2 {
@@ -28,7 +28,7 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
         // 1. Live Classification Card
         ImGui::SeparatorText("Live Geometric Classification");
         const auto& testPts = layerManager.IsLiveInkingActive() ? liveEngine.GetLiveModeledPoints() : layerManager.GetLastFinishedPoints();
-        Folio::ShapeRecognitionResult shapeResult = Folio::ShapeRecognizer::ClassifyAndFit(testPts, config);
+        Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(testPts, config);
 
         const char* shapeName = "None / Freehand";
         ImVec4 badgeColor = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);

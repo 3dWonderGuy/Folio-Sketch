@@ -50,6 +50,19 @@ public:
     void EndDocPass();
     void BlitDocToScreen(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapTex, uint32_t swW, uint32_t swH);
 
+    bool RenderWetOverlay(SDL_GPUCommandBuffer* cmd,
+                          SDL_GPUTexture* targetTex,
+                          uint32_t targetW,
+                          uint32_t targetH,
+                          std::span<const CapsuleInstance> wetInstances,
+                          const CanvasTransform& transform,
+                          float grainStrength = 0.0f,
+                          float grainDensity = 0.25f,
+                          int scissorX = 0,
+                          int scissorY = 0,
+                          int scissorW = 0,
+                          int scissorH = 0);
+
     [[nodiscard]] SDL_GPUDevice* GetDevice() const noexcept { return m_device; }
     [[nodiscard]] SDL_GPUTexture* GetDocTexture() const noexcept { return m_docTex; }
 

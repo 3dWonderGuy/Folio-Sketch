@@ -8,7 +8,7 @@
 #include "inspectorV2.0/ui/diagnostics_overlay.hpp"
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
-#include "engine/post_processing/shape_recognizer.hpp"
+#include "engine/ink_engine.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -168,7 +168,7 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
     // 8. Shape Snapping & Recognition Overlays (Workspace 4)
     if (gui.currentWorkspaceTab == 3 && (gui.showRecognizedShapeOverlay || gui.showShapeBoundingBox) && !activeCenterline.empty()) {
         const auto activeConfig = liveEngine.GetConfig();
-        Folio::ShapeRecognitionResult shapeResult = Folio::ShapeRecognizer::ClassifyAndFit(activeCenterline, activeConfig);
+        Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
         if (shapeResult.type != Folio::RecognizedShapeType::None) {
             if (gui.showRecognizedShapeOverlay && shapeResult.syntheticPoints.size() >= 2) {
                 const ImU32 cyanGreenCol = IM_COL32(0, 255, 190, 235);
