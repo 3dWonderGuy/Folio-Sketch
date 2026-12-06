@@ -26,11 +26,14 @@
 #include <vector>
 #include <memory>
 #include <span>
+#include <string>
 
 #include "pipelines/vector/ink_path.hpp"
 #include "pipelines/vector/ink_generator.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/ink_config.hpp"
+#include "core/shape_types.hpp"
+#include "engine/brush/brush_recipe.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 
@@ -144,13 +147,16 @@ public:
     /// Zero-copy POD views handed straight to a GPU backend (see folio_backends/).
     [[nodiscard]] std::span<const CapsuleInstance> LiveCapsuleSpan() const noexcept { return GetLiveCapsules(); }
     [[nodiscard]] std::span<const CapsuleInstance> PredictedCapsuleSpan() const noexcept { return GetPredictedCapsules(); }
+    void BuildLiveWetCapsules(std::vector<CapsuleInstance>& outCapsules) const;
     [[nodiscard]] const StrokeStyle& GetActiveStyle() const noexcept { return m_activeStyle; } // current stroke style
 
     // -------------------------------------------------------------------------
     // 3. CONFIGURATION MANAGEMENT
     // -------------------------------------------------------------------------
 
+    void ResetToWorldMmDefaults();
     [[nodiscard]] InkingConfig& GetConfig() noexcept { return m_config; }
+    [[nodiscard]] const InkingConfig& GetConfig() const noexcept { return m_config; }
     void SetConfig(const InkingConfig& config);
     void UpdatePhysicsParams();
 
@@ -169,12 +175,28 @@ public:
     }
 
     /**
+     * @brief Centralized GPU color packing helper (linear premultiplied RGBA).
+     */
+    [[nodiscard]] static uint32_t PackGpuColor(ColorRgba color) noexcept {
+        return PackPremultipliedGpuColor(color);
+    }
+
+    /**
      * @brief Centralized GPU Capsule SDF segment instance computing authority.
      */
     static void BuildStrokeCapsules(std::span<const StrokePoint> points,
                                     uint32_t premulColorRgba,
                                     std::vector<CapsuleInstance>& outCapsules) {
         CapsuleBuilder::BuildCapsuleInstances(points, premulColorRgba, outCapsules);
+    }
+
+    /**
+     * @brief Convenience overload accepting ColorRgba and packing premultiplied RGBA internally.
+     */
+    static void BuildStrokeCapsules(std::span<const StrokePoint> points,
+                                    ColorRgba color,
+                                    std::vector<CapsuleInstance>& outCapsules) {
+        CapsuleBuilder::BuildCapsuleInstances(points, PackPremultipliedGpuColor(color), outCapsules);
     }
 
     /**
@@ -186,6 +208,47 @@ public:
                                       std::vector<RasterDabInstance>& outDabs) {
         RasterDabBuilder::BuildDabInstances(points, baseColor, config, outDabs);
     }
+
+    // -------------------------------------------------------------------------
+    // 5. BRUSH ORCHESTRATOR (delegating to BrushComposer)
+    // -------------------------------------------------------------------------
+
+    [[nodiscard]] static std::vector<BrushRecipe> GetBuiltInBrushPresets();
+    [[nodiscard]] static BrushRecipe GetBrushPreset(BrushPreset preset);
+    [[nodiscard]] static BrushRecipe CreateRecipeFromStyle(const StrokeStyle& style);
+    static void BuildBrushCapsules(std::span<const StrokePoint> points,
+                                   ColorRgba baseColor,
+                                   float baseWidth,
+                                   const BrushRecipe& recipe,
+                                   double currentTimeSec,
+                                   std::vector<CapsuleInstance>& outInstances,
+                                   double strokeEndTimeSec = 0.0);
+    static BrushCoatSpec& AddBrushLayer(BrushRecipe& recipe,
+                                        std::string name,
+                                        CoatRole role = CoatRole::BasePigment,
+                                        float widthScale = 1.0f);
+    static BrushCoatSpec& SetBrushLayerNib(BrushCoatSpec& coat,
+                                           NibShape shape,
+                                           float aspectRatio = 1.0f,
+                                           float angleRad = 0.0f,
+                                           bool followPath = false,
+                                           float roundness = 1.0f,
+                                           std::string customId = "");
+    static BrushCoatSpec& BindBrushSignal(BrushCoatSpec& coat,
+                                          ModulatorSource source,
+                                          ModulatorTarget target,
+                                          ModulatorWaveform waveform = ModulatorWaveform::Linear,
+                                          float bias = 0.0f,
+                                          float amplitude = 1.0f,
+                                          float frequency = 1.0f);
+
+    // -------------------------------------------------------------------------
+    // 6. SHAPE RECOGNIZER (delegating to ShapeRecognizer)
+    // -------------------------------------------------------------------------
+
+    [[nodiscard]] ShapeRecognitionResult RecognizeShape(const std::vector<StrokePoint>& points) const;
+    [[nodiscard]] static ShapeRecognitionResult RecognizeShape(const std::vector<StrokePoint>& points,
+                                                               const InkingConfig& config);
 
 private:
     /// Maps raw Google Modeler physics result to calibrated, dynamic StrokePoint

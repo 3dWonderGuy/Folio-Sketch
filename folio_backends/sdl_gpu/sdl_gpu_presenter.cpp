@@ -350,6 +350,84 @@ void SdlGpuPresenter::BlitDocToScreen(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture*
     SDL_BlitGPUTexture(cmd, &blit);
 }
 
+bool SdlGpuPresenter::RenderWetOverlay(SDL_GPUCommandBuffer* cmd,
+                                       SDL_GPUTexture* targetTex,
+                                       uint32_t targetW,
+                                       uint32_t targetH,
+                                       std::span<const CapsuleInstance> wetInstances,
+                                       const CanvasTransform& transform,
+                                       float grainStrength,
+                                       float grainDensity,
+                                       int scissorX,
+                                       int scissorY,
+                                       int scissorW,
+                                       int scissorH) {
+    if (!m_initialized || !cmd || !targetTex) return false;
+    if (wetInstances.empty() || targetW == 0 || targetH == 0) return true;
+
+    if (!EnsureInstanceBuffer(wetInstances.size())) {
+        return false;
+    }
+
+    auto* dst = static_cast<CapsuleInstance*>(SDL_MapGPUTransferBuffer(m_device, m_transferBuffer, true));
+    if (!dst) return false;
+    std::memcpy(dst, wetInstances.data(), wetInstances.size() * sizeof(CapsuleInstance));
+    SDL_UnmapGPUTransferBuffer(m_device, m_transferBuffer);
+
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src{ m_transferBuffer, 0 };
+    SDL_GPUBufferRegion region{ m_instanceBuffer, 0, static_cast<Uint32>(wetInstances.size() * sizeof(CapsuleInstance)) };
+    SDL_UploadToGPUBuffer(copyPass, &src, &region, true);
+    SDL_EndGPUCopyPass(copyPass);
+
+    SDL_GPUColorTargetInfo colorTarget{};
+    colorTarget.texture = targetTex;
+    colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+    colorTarget.store_op = SDL_GPU_STOREOP_STORE;
+    colorTarget.cycle = false;
+
+    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &colorTarget, 1, nullptr);
+    SDL_BindGPUGraphicsPipeline(rp, m_pipeline);
+    if (scissorW > 0 && scissorH > 0) {
+        const int maxW = static_cast<int>(targetW);
+        const int maxH = static_cast<int>(targetH);
+        const int sx = std::clamp(scissorX, 0, maxW);
+        const int sy = std::clamp(scissorY, 0, maxH);
+        const int sw = std::clamp(scissorW - (sx - scissorX), 0, maxW - sx);
+        const int sh = std::clamp(scissorH - (sy - scissorY), 0, maxH - sy);
+        if (sw > 0 && sh > 0) {
+            SDL_Rect scissor{ sx, sy, sw, sh };
+            SDL_SetGPUScissor(rp, &scissor);
+        }
+    }
+
+    SDL_GPUBufferBinding bindings[2]{
+        { m_quadVbo, 0 },
+        { m_instanceBuffer, 0 }
+    };
+    SDL_BindGPUVertexBuffers(rp, 0, bindings, 2);
+
+    VertexUniforms vu{};
+    vu.uTransform[0] = transform.panX;
+    vu.uTransform[1] = transform.panY;
+    vu.uTransform[2] = transform.zoom;
+    vu.uViewport[0] = static_cast<float>(targetW);
+    vu.uViewport[1] = static_cast<float>(targetH);
+    SDL_PushGPUVertexUniformData(cmd, 0, &vu, sizeof(vu));
+
+    FragmentUniforms fu{};
+    fu.uTransform[0] = transform.panX;
+    fu.uTransform[1] = transform.panY;
+    fu.uTransform[2] = transform.zoom;
+    fu.uGrain[0] = grainStrength;
+    fu.uGrain[1] = grainDensity;
+    SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
+
+    SDL_DrawGPUPrimitives(rp, 6, static_cast<Uint32>(wetInstances.size()), 0, 0);
+    SDL_EndGPURenderPass(rp);
+    return true;
+}
+
 bool SdlGpuPresenter::SetPresentModeLowLatency(bool enableLowLatency) {
     if (!m_device || !m_window) return false;
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;

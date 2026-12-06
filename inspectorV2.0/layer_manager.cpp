@@ -30,7 +30,7 @@ LayerManager::LayerManager() {
     m_activeStyle.color     = Folio::ColorRgba(0, 115, 255, 255); // Electric Blue
     m_activeBrush.opacity   = 1.0f;
 
-    auto presets = Folio::BrushComposer::CreateFolioPresets();
+    auto presets = Folio::InkEngine::GetBuiltInBrushPresets();
     if (!presets.empty()) {
         m_activeRecipe = presets[0];
     }
@@ -153,7 +153,7 @@ void LayerManager::InitInputRouting() {
             if (!fin.modeledPoints.empty()) {
                 DocumentStroke stroke;
                 stroke.points = std::move(fin.modeledPoints);
-                stroke.color  = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+                stroke.color  = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
                 stroke.brush  = m_activeBrush;
                 stroke.recipe = m_activeRecipe;
                 stroke.finishTimestampSec = pkt.timestampSec;
@@ -165,7 +165,7 @@ void LayerManager::InitInputRouting() {
                         stroke.rasterDabs, m_canvasMaterial
                     );
                 } else if (!m_activeRecipe.empty()) {
-                    Folio::BrushComposer::BuildRecipeInstances(
+                    Folio::InkEngine::BuildBrushCapsules(
                         stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                         m_activeRecipe, NowStrokeClockSec(), stroke.customInstances,
                         stroke.finishTimestampSec
@@ -177,7 +177,7 @@ void LayerManager::InitInputRouting() {
                 const float worldY = (m_lastY - m_canvasState.panY) / m_canvasState.zoom;
                 DocumentStroke stroke;
                 stroke.points.emplace_back(worldX, worldY, m_activeStyle.baseWidth * 0.5f, m_lastPressure);
-                stroke.color  = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+                stroke.color  = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
                 stroke.brush  = m_activeBrush;
                 stroke.recipe = m_activeRecipe;
                 if (m_useProRasterPipeline) {
@@ -188,7 +188,7 @@ void LayerManager::InitInputRouting() {
                         stroke.rasterDabs, m_canvasMaterial
                     );
                 } else if (!m_activeRecipe.empty()) {
-                    Folio::BrushComposer::BuildRecipeInstances(
+                    Folio::InkEngine::BuildBrushCapsules(
                         stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                         m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
                     );
@@ -300,7 +300,7 @@ void LayerManager::RefreshSettlingStroke() {
     const double now = NowStrokeClockSec();
     // One extra rebuild after the window closes so the final resting pose is exact.
     if ((now - st.finishTimestampSec) > static_cast<double>(st.recipe.settlingDurationSec) + 0.1) return;
-    Folio::BrushComposer::BuildRecipeInstances(
+    Folio::InkEngine::BuildBrushCapsules(
         st.points, Folio::ColorRgba(
             static_cast<uint8_t>(st.color & 0xFF), static_cast<uint8_t>((st.color >> 8) & 0xFF),
             static_cast<uint8_t>((st.color >> 16) & 0xFF), 255),
@@ -490,7 +490,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         );
     } else if (!m_activeRecipe.empty()) {
         std::vector<Folio::CapsuleInstance> wetInstances;
-        Folio::BrushComposer::BuildRecipeInstances(
+        Folio::InkEngine::BuildBrushCapsules(
             combined, m_activeStyle.color, m_activeStyle.baseWidth,
             m_activeRecipe, NowStrokeClockSec(), wetInstances
         );
@@ -502,7 +502,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
     } else {
         m_capsuleRenderer.RenderStroke(
             combined,
-            Folio::PackPremultipliedGpuColor(m_activeStyle.color),
+            Folio::InkEngine::PackGpuColor(m_activeStyle.color),
             transform,
             vpWidth, vpHeight,
             m_activeBrush,
@@ -848,7 +848,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             combined, m_activeStyle.color, m_activeRasterBrush, wetDabs, m_canvasMaterial
         );
     } else if (!m_activeRecipe.empty()) {
-        Folio::BrushComposer::BuildRecipeInstances(
+        Folio::InkEngine::BuildBrushCapsules(
             combined, m_activeStyle.color, m_activeStyle.baseWidth,
             m_activeRecipe, NowStrokeClockSec(), wetInstances
         );
@@ -954,7 +954,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             m_capsuleRenderer.Render(transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
         } else {
             m_capsuleRenderer.RenderStroke(
-                combined, Folio::PackPremultipliedGpuColor(m_activeStyle.color), transform,
+                combined, Folio::InkEngine::PackGpuColor(m_activeStyle.color), transform,
                 vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
         }
     };
@@ -1049,7 +1049,7 @@ void LayerManager::ReplayRawStroke() {
         auto& st = m_documentStrokes.back();
         st.points = m_lastFinishedPoints;
         st.brush = m_activeBrush;
-        st.color = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+        st.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         st.recipe = m_activeRecipe;
         if (m_useProRasterPipeline) {
             st.isRasterStroke = true;
@@ -1061,7 +1061,7 @@ void LayerManager::ReplayRawStroke() {
         } else if (!m_activeRecipe.empty()) {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
-            Folio::BrushComposer::BuildRecipeInstances(
+            Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), st.customInstances
             );
@@ -1074,7 +1074,7 @@ void LayerManager::ReplayRawStroke() {
         DocumentStroke stroke;
         stroke.points = m_lastFinishedPoints;
         stroke.brush = m_activeBrush;
-        stroke.color = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+        stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         stroke.recipe = m_activeRecipe;
         if (m_useProRasterPipeline) {
             stroke.isRasterStroke = true;
@@ -1083,7 +1083,7 @@ void LayerManager::ReplayRawStroke() {
                 stroke.points, m_activeStyle.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial
             );
         } else if (!m_activeRecipe.empty()) {
-            Folio::BrushComposer::BuildRecipeInstances(
+            Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
             );
@@ -1101,7 +1101,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
         auto& st = m_documentStrokes.back();
         st.points = m_lastFinishedPoints;
         st.brush = m_activeBrush;
-        st.color = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+        st.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         st.recipe = m_activeRecipe;
         if (m_useProRasterPipeline) {
             st.isRasterStroke = true;
@@ -1113,7 +1113,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
         } else if (!m_activeRecipe.empty()) {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
-            Folio::BrushComposer::BuildRecipeInstances(
+            Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), st.customInstances
             );
@@ -1126,7 +1126,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
         DocumentStroke stroke;
         stroke.points = m_lastFinishedPoints;
         stroke.brush = m_activeBrush;
-        stroke.color = Folio::PackPremultipliedGpuColor(m_activeStyle.color);
+        stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         stroke.recipe = m_activeRecipe;
         if (m_useProRasterPipeline) {
             stroke.isRasterStroke = true;
@@ -1135,7 +1135,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
                 stroke.points, m_activeStyle.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial
             );
         } else if (!m_activeRecipe.empty()) {
-            Folio::BrushComposer::BuildRecipeInstances(
+            Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
             );
@@ -1198,7 +1198,7 @@ void LayerManager::RebuildDocumentCustomInstances() {
         auto& stroke = m_documentStrokes.back();
         stroke.recipe = m_activeRecipe;
         if (!m_activeRecipe.empty() && !stroke.points.empty()) {
-            Folio::BrushComposer::BuildRecipeInstances(
+            Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
             );

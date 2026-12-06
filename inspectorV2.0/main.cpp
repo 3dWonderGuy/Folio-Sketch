@@ -177,13 +177,13 @@ int main(int argc, char* argv[]) {
             std::cout << "[FolioInspectorV2] Synthetic scribble verified ("
                       << layerManager.GetLastRawSamples().size() << " samples).\n";
 
-            // Verify all Folio brush recipes through BrushComposer
-            auto presets = Folio::BrushComposer::CreateFolioPresets();
+            // Verify all Folio brush recipes through InkEngine's Brush Orchestrator
+            auto presets = Folio::InkEngine::GetBuiltInBrushPresets();
             std::cout << "[FolioInspectorV2] Validating " << presets.size() << " Cahier Brush Composer recipes...\n";
             std::vector<Folio::CapsuleInstance> testInstances;
             for (const auto& r : presets) {
                 testInstances.clear();
-                Folio::BrushComposer::BuildRecipeInstances(
+                Folio::InkEngine::BuildBrushCapsules(
                     layerManager.GetLastFinishedPoints(),
                     Folio::ColorRgba(0, 115, 255, 255), 10.0f,
                     r, 1.25, testInstances
@@ -476,7 +476,7 @@ int main(int argc, char* argv[]) {
             if (isLiveInking) {
                 const auto& livePts = layerManager.GetLiveEngine().GetLiveModeledPoints();
                 if (!livePts.empty()) {
-                    appendCapsules(livePts, Folio::PackPremultipliedGpuColor(layerManager.GetActiveStyle().color), wetCapsules);
+                    appendCapsules(livePts, Folio::InkEngine::PackGpuColor(layerManager.GetActiveStyle().color), wetCapsules);
                 }
             }
 

@@ -22,7 +22,6 @@
 #include <imgui.h>
 #include "core/canvas_material.hpp"
 #include "engine/ink_engine.hpp"
-#include "engine/brush/brush_composer.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"

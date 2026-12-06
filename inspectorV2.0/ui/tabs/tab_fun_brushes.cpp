@@ -7,7 +7,7 @@
 
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
-#include "engine/brush/brush_composer.hpp"
+#include "engine/ink_engine.hpp"
 #include <imgui.h>
 #include <vector>
 #include <string>
@@ -21,7 +21,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             needsRedraw = true;
         }
 
-        static std::vector<Folio::BrushRecipe> s_presets = Folio::BrushComposer::CreateFolioPresets();
+        static std::vector<Folio::BrushRecipe> s_presets = Folio::InkEngine::GetBuiltInBrushPresets();
         auto& activeRecipe = layerManager.GetActiveRecipe();
         int activeIdx = layerManager.GetActivePresetIndex();
 
