@@ -11,6 +11,248 @@
 #include <cmath>
 
 namespace Folio {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+/// An outline reduced to its own frame: centred, each axis scaled to unit deviation
+struct Outline {
+    std::vector<Point2D> points; ///< evenly spaced by arc length, normalized
+    double cx = 0.0, cy = 0.0, sx = 1.0, sy = 1.0;
+};
+
+/// Evenly spaced samples along a closed polygon
+std::vector<Point2D> Resample(const std::vector<Point2D>& v, size_t count) {
+    double total = 0.0;
+    for (size_t i = 0; i < v.size(); ++i) {
+        total += std::hypot(v[(i + 1) % v.size()].x - v[i].x, v[(i + 1) % v.size()].y - v[i].y);
+    }
+    std::vector<Point2D> out;
+    out.reserve(count);
+    double before = 0.0;
+    for (size_t i = 0; i < v.size() && out.size() < count; ++i) {
+        const Point2D a = v[i], b = v[(i + 1) % v.size()];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        while (out.size() < count && total * static_cast<double>(out.size()) / count <= before + length + 1e-9) {
+            const double t = length > 1e-9 ? (total * static_cast<double>(out.size()) / count - before) / length : 0.0;
+            out.emplace_back(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+        }
+        before += length;
+    }
+    return out;
+}
+
+/// Normalizes points after turning them by -angle
+Outline Normalize(const std::vector<Point2D>& points, double angle) {
+    Outline o;
+    for (const auto& p : points) {
+        o.cx += p.x;
+        o.cy += p.y;
+    }
+    o.cx /= static_cast<double>(points.size());
+    o.cy /= static_cast<double>(points.size());
+    const double c = std::cos(angle), s = std::sin(angle);
+    o.points.reserve(points.size());
+    double xx = 0.0, yy = 0.0;
+    for (const auto& p : points) {
+        const double dx = p.x - o.cx, dy = p.y - o.cy;
+        o.points.emplace_back(dx * c + dy * s, -dx * s + dy * c);
+        xx += o.points.back().x * o.points.back().x;
+        yy += o.points.back().y * o.points.back().y;
+    }
+    o.sx = std::max(1e-6, std::sqrt(xx / static_cast<double>(points.size())));
+    o.sy = std::max(1e-6, std::sqrt(yy / static_cast<double>(points.size())));
+    for (auto& p : o.points) p = Point2D(p.x / o.sx, p.y / o.sy);
+    return o;
+}
+
+/// Mean nearest-point distance, both ways, so a partial or extra outline scores badly
+double Mismatch(const std::vector<Point2D>& a, const std::vector<Point2D>& b) {
+    const auto oneWay = [](const std::vector<Point2D>& from, const std::vector<Point2D>& to) {
+        double sum = 0.0;
+        for (const auto& p : from) {
+            double best = 1e18;
+            for (const auto& q : to) {
+                const double dx = p.x - q.x, dy = p.y - q.y;
+                best = std::min(best, dx * dx + dy * dy);
+            }
+            sum += std::sqrt(best);
+        }
+        return sum / static_cast<double>(from.size());
+    };
+    return 0.5 * (oneWay(a, b) + oneWay(b, a));
+}
+
+struct Template {
+    std::vector<Point2D> vertices;
+    Outline outline;
+};
+
+Template MakeTemplate(std::vector<Point2D> vertices) {
+    Template t;
+    t.outline = Normalize(Resample(vertices, 64), 0.0);
+    t.vertices = std::move(vertices);
+    return t;
+}
+
+/// Screen coordinates: y grows downwards, so "up" is negative y
+Point2D Polar(double radius, double turns) {
+    const double a = 2.0 * kPi * turns - kPi / 2.0;
+    return Point2D(radius * std::cos(a), radius * std::sin(a));
+}
+
+struct Match {
+    const Template* shape = nullptr;
+    double mismatch = 1e9;
+    double angle = 0.0;
+    Outline stroke;
+};
+
+/// Best rotation of one template against the stroke: a coarse sweep, then refined around the winner
+Match Fit(const std::vector<Point2D>& stroke, const Template& shape, bool keepProportions) {
+    Match best;
+    const auto attempt = [&](int deg) {
+        const double angle = deg * kPi / 180.0;
+        Outline o = Normalize(stroke, angle);
+        // Reject a heavily squashed match: that is some other shape
+        const double squash = (o.sx / o.sy) / (shape.outline.sx / shape.outline.sy);
+        if (keepProportions && (squash < 0.7 || squash > 1.4)) return false;
+        const double m = Mismatch(o.points, shape.outline.points);
+        if (m >= best.mismatch) return false;
+        best = { &shape, m, angle, std::move(o) };
+        return true;
+    };
+    int centre = 0;
+    for (int deg = -180; deg < 180; deg += 12) {
+        if (attempt(deg)) centre = deg;
+    }
+    for (const int step : { 4, 2 }) {
+        const int from = centre;
+        for (const int deg : { from - 2 * step, from - step, from + step, from + 2 * step }) {
+            if (attempt(deg)) centre = deg;
+        }
+    }
+    return best;
+}
+
+/// The template at the stroke's place, size and angle, with its proportions made exact
+void Emit(const Match& match, double angle, float radius, std::vector<StrokePoint>& out) {
+    const Outline& t = match.shape->outline;
+    const double scale = 0.5 * (match.stroke.sx / t.sx + match.stroke.sy / t.sy);
+    const double c = std::cos(angle), s = std::sin(angle);
+    const auto place = [&](const Point2D& v) {
+        const double x = (v.x - t.cx) * scale, y = (v.y - t.cy) * scale;
+        return Point2D(match.stroke.cx + x * c - y * s, match.stroke.cy + x * s + y * c);
+    };
+    const auto& v = match.shape->vertices;
+    for (size_t i = 0; i <= v.size(); ++i) {
+        const Point2D p = place(v[i % v.size()]);
+        out.emplace_back(p.x, p.y, radius);
+    }
+}
+
+/// Pentagon, star and heart: matched by outline, because corner counting cannot tell them apart
+bool MatchTemplates(const std::vector<Point2D>& stroke, const std::vector<Point2D>& polygon,
+                    const InkingConfig::ShapeSnapping& snap, float radius, ShapeRecognitionResult& result) {
+    static const std::vector<std::pair<RecognizedShapeType, Template>> kTemplates = [] {
+        std::vector<Point2D> pentagon, star, pentagram, heart, circle;
+        for (int i = 0; i < 5; ++i) pentagon.push_back(Polar(1.0, i / 5.0));
+        for (int i = 0; i < 10; ++i) star.push_back(Polar(i % 2 == 0 ? 1.0 : 0.4, i / 10.0));
+        for (int i = 0; i < 5; ++i) pentagram.push_back(Polar(1.0, i * 2 / 5.0));
+        for (int i = 0; i < 48; ++i) {
+            const double a = 2.0 * kPi * i / 48.0;
+            const double s = std::sin(a);
+            heart.emplace_back(16.0 * s * s * s / 17.0,
+                               -(13.0 * std::cos(a) - 5.0 * std::cos(2 * a) - 2.0 * std::cos(3 * a) - std::cos(4 * a)) / 17.0);
+            circle.push_back(Polar(1.0, i / 48.0));
+        }
+        std::vector<std::pair<RecognizedShapeType, Template>> all;
+        all.emplace_back(RecognizedShapeType::Circle, MakeTemplate(circle)); // the rival, never emitted
+        all.emplace_back(RecognizedShapeType::Pentagon, MakeTemplate(pentagon));
+        all.emplace_back(RecognizedShapeType::Star, MakeTemplate(star));
+        all.emplace_back(RecognizedShapeType::Star, MakeTemplate(pentagram));
+        all.emplace_back(RecognizedShapeType::Heart, MakeTemplate(heart));
+        return all;
+    }();
+
+    const std::vector<Point2D> samples = Resample(stroke, 48);
+    // Allowed to be squashed, so this also covers ellipses
+    const double roundMismatch = Fit(samples, kTemplates.front().second, false).mismatch;
+    // How well the corners already found explain the stroke (triangle or quadrilateral)
+    double cornerMismatch = 1e9;
+    if (polygon.size() == 3 || polygon.size() == 4) {
+        cornerMismatch = Mismatch(Normalize(samples, 0.0).points, Normalize(Resample(polygon, 64), 0.0).points);
+    }
+
+    Match best;
+    RecognizedShapeType type = RecognizedShapeType::None;
+    float confidence = 0.0f;
+    for (size_t i = 1; i < kTemplates.size(); ++i) {
+        const RecognizedShapeType candidate = kTemplates[i].first;
+        const float tolerance = candidate == RecognizedShapeType::Pentagon ? snap.pentagonFitTolerance
+                              : candidate == RecognizedShapeType::Star     ? snap.starFitTolerance
+                                                                           : snap.heartFitTolerance;
+        if (tolerance <= 0.0f) continue;
+        Match m = Fit(samples, kTemplates[i].second, true);
+        if (m.mismatch > tolerance || m.mismatch >= best.mismatch) continue;
+        if (m.mismatch > 0.75 * roundMismatch || m.mismatch > 0.8 * cornerMismatch) continue;
+        best = std::move(m);
+        type = candidate;
+        confidence = std::clamp(1.0f - static_cast<float>(best.mismatch) / tolerance, 0.0f, 1.0f);
+    }
+    if (type == RecognizedShapeType::None) return false;
+
+    // Straighten: a pentagon or star may rest on any of its five sides, a heart only upright
+    double angle = best.angle;
+    const double step = type == RecognizedShapeType::Heart ? 2.0 * kPi : 2.0 * kPi / 10.0;
+    const double nearest = std::round(angle / step) * step;
+    if (std::abs(angle - nearest) <= snap.axisSnapAngleDeg * kPi / 180.0) angle = nearest;
+
+    result.type = type;
+    result.confidence = confidence;
+    Emit(best, angle, radius, result.syntheticPoints);
+    return true;
+}
+
+/// Makes a nearly right triangle exactly right. The corner nearest 90 deg moves onto the circle
+/// whose diameter is the opposite side, where every corner is a right angle.
+bool SnapRightTriangle(std::vector<StrokePoint>& v, const InkingConfig::ShapeSnapping& snap) {
+    size_t corner = 0;
+    double bestDeviation = 1e9;
+    for (size_t i = 0; i < 3; ++i) {
+        const auto &a = v[(i + 2) % 3], &b = v[i], &c = v[(i + 1) % 3];
+        const double ax = a.x - b.x, ay = a.y - b.y, cx = c.x - b.x, cy = c.y - b.y;
+        const double deg = std::acos(std::clamp((ax * cx + ay * cy) / std::max(1e-9, std::hypot(ax, ay) * std::hypot(cx, cy)),
+                                                -1.0, 1.0)) * 180.0 / kPi;
+        if (std::abs(deg - 90.0) < bestDeviation) {
+            bestDeviation = std::abs(deg - 90.0);
+            corner = i;
+        }
+    }
+    if (bestDeviation > snap.rightTriangleToleranceDeg) return false;
+
+    StrokePoint& r = v[corner];
+    StrokePoint &a = v[(corner + 2) % 3], &c = v[(corner + 1) % 3];
+    const double mx = 0.5 * (a.x + c.x), my = 0.5 * (a.y + c.y);
+    const double half = 0.5 * std::hypot(c.x - a.x, c.y - a.y);
+    const double d = std::max(1e-9, std::hypot(r.x - mx, r.y - my));
+    r.x = mx + (r.x - mx) / d * half;
+    r.y = my + (r.y - my) / d * half;
+
+    // Axis snap: turn the whole triangle so the legs sit level and upright
+    const double leg = std::atan2(a.y - r.y, a.x - r.x);
+    const double turn = std::round(leg / (kPi / 4.0)) * (kPi / 4.0) - leg;
+    if (std::abs(turn) <= snap.axisSnapAngleDeg * kPi / 180.0) {
+        for (StrokePoint* p : { &a, &c }) {
+            const double dx = p->x - r.x, dy = p->y - r.y;
+            p->x = r.x + dx * std::cos(turn) - dy * std::sin(turn);
+            p->y = r.y + dx * std::sin(turn) + dy * std::cos(turn);
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
     const std::vector<StrokePoint>& points,
@@ -64,15 +306,8 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
                 result.isClosed = false;
                 result.confidence = std::clamp(1.0f - (excessRatio / std::max(1e-4f, snap.lineStraightnessRatio)), 0.0f, 1.0f);
 
-                // Generate synthetic straight line segment
-                constexpr size_t kLineSamples = 16;
-                result.syntheticPoints.reserve(kLineSamples);
-                for (size_t i = 0; i < kLineSamples; ++i) {
-                    float t = static_cast<float>(i) / static_cast<float>(kLineSamples - 1);
-                    float x = pStart.x + t * lineDx;
-                    float y = pStart.y + t * lineDy;
-                    result.syntheticPoints.emplace_back(x, y, avgRadius);
-                }
+                result.syntheticPoints.emplace_back(pStart.x, pStart.y, avgRadius);
+                result.syntheticPoints.emplace_back(pEnd.x, pEnd.y, avgRadius);
                 return result;
             }
         }
@@ -171,6 +406,14 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
     }
 
     const size_t cornerCount = polygonVertices.size();
+
+    {
+        std::vector<Point2D> stroke, polygon;
+        stroke.reserve(points.size());
+        for (const auto& p : points) stroke.emplace_back(p.x, p.y);
+        for (const auto& p : polygonVertices) polygon.emplace_back(p.x, p.y);
+        if (MatchTemplates(stroke, polygon, snap, avgRadius, result)) return result;
+    }
     float polyRmsErr = 1e9f;
     RecognizedShapeType polyType = RecognizedShapeType::None;
 
@@ -252,10 +495,19 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
             };
             bool isTrapezoid = IsTrapezoidPair(0, 2) || IsTrapezoidPair(1, 3);
 
+            // Parallelogram: both pairs of opposite sides parallel and about as long as each other
+            auto IsParallelPair = [&](size_t e0, size_t e1) -> bool {
+                if (edgeLen[e0] < 1e-4f || edgeLen[e1] < 1e-4f) return false;
+                const double dot = -(edgeDx[e0] * edgeDx[e1] + edgeDy[e0] * edgeDy[e1]);
+                const double cosP = std::clamp(dot / (edgeLen[e0] * edgeLen[e1]), -1.0, 1.0);
+                const float ratio = std::min(edgeLen[e0], edgeLen[e1]) / std::max(edgeLen[e0], edgeLen[e1]);
+                return std::acos(cosP) * 180.0 / 3.14159265358979323846 <= 14.0 && ratio >= 0.75f;
+            };
+
             if (rightAngles && !isTrapezoid) {
                 polyType = equalSides ? RecognizedShapeType::Square : RecognizedShapeType::Rectangle;
-            } else if (equalSides && !isTrapezoid) {
-                polyType = RecognizedShapeType::Diamond;
+            } else if (IsParallelPair(0, 2) && IsParallelPair(1, 3)) {
+                polyType = RecognizedShapeType::Parallelogram;
             } else {
                 polyType = RecognizedShapeType::Quadrilateral;
             }
@@ -376,7 +628,7 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
             case RecognizedShapeType::Triangle:      polyTol = snap.triangleFitToleranceRatio; break;
             case RecognizedShapeType::Square:        polyTol = snap.squareFitToleranceRatio; break;
             case RecognizedShapeType::Rectangle:     polyTol = snap.rectangleFitToleranceRatio; break;
-            case RecognizedShapeType::Diamond:       polyTol = snap.diamondFitToleranceRatio; break;
+            case RecognizedShapeType::Parallelogram:
             case RecognizedShapeType::Quadrilateral: polyTol = snap.quadFitToleranceRatio; break;
             default: break;
         }
@@ -448,7 +700,22 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
                                          avgRadius);
             }
             SampleClosedPolygon(perfectQuad, avgRadius, result.syntheticPoints);
+        } else if (best.type == RecognizedShapeType::Parallelogram) {
+            // Average the opposite sides, which makes each pair exactly parallel and equal
+            auto& v = polygonVertices;
+            const double cx4 = 0.25 * (v[0].x + v[1].x + v[2].x + v[3].x), cy4 = 0.25 * (v[0].y + v[1].y + v[2].y + v[3].y);
+            const double ux = 0.5 * ((v[1].x - v[0].x) + (v[2].x - v[3].x)), uy = 0.5 * ((v[1].y - v[0].y) + (v[2].y - v[3].y));
+            const double wx = 0.5 * ((v[3].x - v[0].x) + (v[2].x - v[1].x)), wy = 0.5 * ((v[3].y - v[0].y) + (v[2].y - v[1].y));
+            const double su[4] = { -0.5, 0.5, 0.5, -0.5 }, sw[4] = { -0.5, -0.5, 0.5, 0.5 };
+            for (int k = 0; k < 4; ++k) {
+                v[k].x = cx4 + su[k] * ux + sw[k] * wx;
+                v[k].y = cy4 + su[k] * uy + sw[k] * wy;
+            }
+            SampleClosedPolygon(v, avgRadius, result.syntheticPoints);
         } else {
+            if (best.type == RecognizedShapeType::Triangle && SnapRightTriangle(polygonVertices, snap)) {
+                result.type = RecognizedShapeType::RightTriangle;
+            }
             SampleClosedPolygon(polygonVertices, avgRadius, result.syntheticPoints);
         }
         return result;
@@ -463,19 +730,9 @@ void ShapeRecognizer::SampleClosedPolygon(
     std::vector<StrokePoint>& outPoints)
 {
     if (vertices.size() < 3) return;
-    constexpr size_t kSamplesPerEdge = 16;
-    size_t n = vertices.size();
-    outPoints.reserve(n * kSamplesPerEdge + 1);
-
-    for (size_t i = 0; i < n; ++i) {
-        const auto& p0 = vertices[i];
-        const auto& p1 = vertices[(i + 1) % n];
-        for (size_t s = 0; s < kSamplesPerEdge; ++s) {
-            float t = static_cast<float>(s) / static_cast<float>(kSamplesPerEdge);
-            outPoints.emplace_back(p0.x + t * (p1.x - p0.x),
-                                   p0.y + t * (p1.y - p0.y),
-                                   radius);
-        }
+    outPoints.reserve(vertices.size() + 1);
+    for (const auto& v : vertices) {
+        outPoints.emplace_back(v.x, v.y, radius);
     }
     // Seamlessly close loop back to first vertex
     outPoints.emplace_back(vertices[0].x, vertices[0].y, radius);

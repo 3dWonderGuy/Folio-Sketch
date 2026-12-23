@@ -1,5 +1,6 @@
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
+#include "engine/ink_engine.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
@@ -73,6 +74,56 @@ int main() {
         auto miss = Folio::StrokeCollisionEngine::HitTestStroke(segments, 50.0, 50.0, 1.0);
         assert(!miss.hit);
         std::cout << "  ✓ Test 4 Passed: Stroke collision engine hit-testing verified." << std::endl;
+    }
+
+    // Hold to snap: a resting pen turns a drawn square into its corners
+    {
+        Folio::InkEngine engine;
+        Folio::StrokeStyle style;
+        engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
+        const double corners[5][2] = { { 0, 0 }, { 40, 0 }, { 40, 40 }, { 0, 40 }, { 0, 0 } };
+        double time = 1.0;
+        for (int side = 0; side < 4; ++side) {
+            for (int i = 1; i <= 60; ++i) {
+                const double t = i / 60.0;
+                time += 1.0 / 240.0;
+                engine.AppendPoint(corners[side][0] + t * (corners[side + 1][0] - corners[side][0]),
+                                   corners[side][1] + t * (corners[side + 1][1] - corners[side][1]), 0.5f, time);
+            }
+        }
+        assert(engine.UpdateHoldToSnap(time + 0.1) < 1.0f);
+        assert(!engine.IsStrokeSnapped());
+        (void)engine.UpdateHoldToSnap(time + 1.0);
+        assert(engine.IsStrokeSnapped());
+        engine.AppendPoint(90.0, 90.0, 0.5f, time + 1.1); // ignored once snapped
+        assert(engine.FinishStroke().modeledPoints.size() == 5);
+        std::cout << "  ✓ Hold-to-snap: square reduced to 5 points." << std::endl;
+    }
+
+    // Speed thinning: writing speed keeps full width, a fast stroke thins
+    {
+        const auto tipRadius = [](double speedMmPerSec) {
+            Folio::InkingConfig config;
+            config.dynamics.useVelocity = true;
+            config.prediction.enable = false;
+            Folio::InkEngine engine;
+            engine.SetConfig(config);
+
+            Folio::StrokeStyle style;
+            style.baseWidth = 1.0f;
+            style.usePressure = false;
+            style.useVelocity = true;
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
+            for (int i = 1; i <= 120; ++i) {
+                const double t = i / 240.0;
+                engine.AppendPoint(speedMmPerSec * t, 0.0, 0.5f, 1.0 + t);
+            }
+            return engine.FinishStroke().modeledPoints.back().r;
+        };
+
+        assert(std::abs(tipRadius(30.0) - 0.5f) < 1e-3f);
+        assert(tipRadius(500.0) < 0.3f);
+        std::cout << "  ✓ Speed thinning: slow strokes unchanged, fast strokes thinned." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;
