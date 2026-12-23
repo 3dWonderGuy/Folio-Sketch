@@ -67,7 +67,8 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
     m_activeStrokePoints.push_back(startPt);
 
     // 2. Initialize temporal dynamics tracking for acceleration and corner compensation
-    m_filteredSpeedMmPerSec = 0.0f;
+    m_modeledSpeedMmPerSec = 0.0f;
+    m_smoothedFlow = 1.0f;
     m_lastPointTimeSec = timeSec;
     m_lastModeledTimeSec = timeSec;
     m_lastHeadingRad = 0.0f;
@@ -85,6 +86,12 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
     m_capsulesDirty = true;
     m_validLiveSegments = 0;
 
+    m_isSnapped = false;
+    m_holdSpent = false;
+    m_holdX = worldX;
+    m_holdY = worldY;
+    m_holdSinceSec = timeSec;
+
     // 5. Seed the touchdown event into physics solver
     m_physicsBridge->Reset();
     if (m_physicsBridge->ProcessTouchDown(startPt, m_physicsResultsBuffer)) {
@@ -101,7 +108,15 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
                             float tiltX, float tiltY) {
 
     // null-pointer safety guard
-    if (!m_isStrokeActive || !m_physicsBridge) return;
+    if (!m_isStrokeActive || !m_physicsBridge || m_isSnapped) return;
+
+    // Hold-to-snap: moving beyond the threshold (measured on screen) restarts the timer
+    if (std::hypot(worldX - m_holdX, worldY - m_holdY) * m_zoomScale > m_config.shapeSnapping.movementThresholdMm) {
+        m_holdX = worldX;
+        m_holdY = worldY;
+        m_holdSinceSec = timeSec;
+        m_holdSpent = false;
+    }
 
     // 1. Enforce monotonic timestamp so out-of-order OS/driver events never move time backward
     timeSec = std::max(timeSec, m_lastPointTimeSec);
@@ -122,10 +137,27 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
     }
 }
 
+void InkEngine::HidePrediction() noexcept {
+    m_predictedPointsBuffer.clear();
+    m_predictedCapsules.clear();
+    m_predictionDirty = false;
+    m_predictedCapsulesDirty = false;
+}
+
 FinishedStrokeData InkEngine::FinishStroke() {
     
     // null-pointer safety guard
     if (!m_isStrokeActive) return {};
+
+    // A snapped stroke is already final: no lift physics or smoothing that would bend the shape
+    if (m_isSnapped) {
+        FinishedStrokeData snapped;
+        snapped.rawModeledPoints = std::move(m_freehandPoints);
+        snapped.modeledPoints = std::move(m_liveModeledPoints);
+        snapped.liveSegments = InkStrokeFinisher::BuildCollisionSegments(snapped.modeledPoints);
+        CancelStroke();
+        return snapped;
+    }
 
     // Ensure physics bridge is initialized (lazy allocation)
     if (!m_physicsBridge) {
@@ -195,13 +227,56 @@ void InkEngine::CancelStroke() {
     m_validLiveSegments = 0;
     m_capsulesDirty = false;
     m_predictionDirty = false;
-    m_filteredSpeedMmPerSec = 0.0f;
+    m_modeledSpeedMmPerSec = 0.0f;
+    m_smoothedFlow = 1.0f;
     m_lastPointTimeSec = 0.0;
-    m_lastModeledTimeSec = 0.0;
     m_lastHeadingRad = 0.0f;
     m_hasHeading = false;
     m_currentTurnAngleRad = 0.0f;
     m_isStrokeActive = false;
+    m_isSnapped = false;
+    m_holdSpent = false;
+    m_freehandPoints.clear();
+}
+
+bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
+    if (!m_isStrokeActive || points.size() < 2) return false;
+    if (!m_isSnapped) m_freehandPoints = std::move(m_liveModeledPoints);
+    for (auto& p : points) p.timestampSec = m_lastPointTimeSec;
+    m_liveModeledPoints = std::move(points);
+    m_isSnapped = true;
+    HidePrediction();
+    m_liveCapsules.clear();
+    m_validLiveSegments = 0;
+    m_capsulesDirty = true;
+    return true;
+}
+
+ShapeRecognitionResult InkEngine::SnapStroke() {
+    if (!m_isStrokeActive) return {};
+    ShapeRecognitionResult shape = RecognizeShape(m_liveModeledPoints);
+    if (shape.type != RecognizedShapeType::None) ReplaceStroke(shape.syntheticPoints);
+    return shape;
+}
+
+float InkEngine::UpdateHoldToSnap(double nowSec) {
+    if (!IsHoldPending()) return 0.0f;
+
+    // A tap or a tiny mark held still is not a shape
+    float length = 0.0f;
+    for (size_t i = 1; i < m_liveModeledPoints.size() && length < 5.0f; ++i) {
+        length += static_cast<float>(std::hypot(m_liveModeledPoints[i].x - m_liveModeledPoints[i - 1].x,
+                                                m_liveModeledPoints[i].y - m_liveModeledPoints[i - 1].y));
+    }
+    if (length < 5.0f) return 0.0f;
+
+    const double duration = std::max(0.05f, m_config.shapeSnapping.holdDwellDurationSec);
+    const float progress = static_cast<float>(std::clamp((nowSec - m_holdSinceSec) / duration, 0.0, 1.0));
+    if (progress >= 1.0f) {
+        m_holdSpent = true;
+        SnapStroke();
+    }
+    return progress;
 }
 
 // -----------------------------------------------------------------------------
@@ -277,7 +352,7 @@ void InkEngine::ComputePredictedPoints() const {
     }
 
     // Dynamic suppression: If moving below minimum speed, or executing a sharp turn, suppress lookahead prediction
-    if (m_config.prediction.minSpeedMmPerSec > 0.0f && m_filteredSpeedMmPerSec < m_config.prediction.minSpeedMmPerSec) {
+    if (m_config.prediction.minSpeedMmPerSec > 0.0f && m_modeledSpeedMmPerSec < m_config.prediction.minSpeedMmPerSec) {
         return;
     }
 
@@ -323,23 +398,62 @@ void InkEngine::ComputePredictedPoints() const {
     m_predictedPointsBuffer.reserve(m_predictionResultsBuffer.size() + 1);
     m_predictedPointsBuffer.push_back(m_liveModeledPoints.back());
 
+    // Reach limit: the tail may not run further ahead of the real pen than the pen itself would travel
+    // in the lookahead time. The slower of model and raw speed is used, so a braking pen cuts it short.
+    double headingX = 0.0, headingY = 0.0, reachMm = 0.0;
+    const StylusInputPoint* pen = nullptr;
+    if (m_activeStrokePoints.size() >= 2) {
+        pen = &m_activeStrokePoints.back();
+        const auto& before = m_activeStrokePoints[m_activeStrokePoints.size() - 2];
+        headingX = pen->x - before.x;
+        headingY = pen->y - before.y;
+        const double step = std::hypot(headingX, headingY);
+        const double dt = pen->TimeSec() - before.TimeSec();
+        const double speed = dt > 1e-4 ? std::min<double>(step / dt, m_modeledSpeedMmPerSec) : m_modeledSpeedMmPerSec;
+        reachMm = speed * m_config.prediction.durationMs * 0.001 + 0.3;
+    }
+
     // Convert predicted physics results into StrokePoint instances and append them to the predicted points buffer
+    // The tail keeps the width of the last confirmed point, so its edges continue the stroke's edges.
+    // Working out a width of its own made it narrower than the stroke it grew from.
+    const float tipRadius = m_liveModeledPoints.back().r;
     for (const auto& res : m_predictionResultsBuffer) {
-        m_predictedPointsBuffer.push_back(ToStrokePoint(res));
+        StrokePoint pt = ToStrokePoint(res);
+
+        // Points still catching up (behind the pen) are always kept
+        if (pen) {
+            const double aheadX = pt.x - pen->x, aheadY = pt.y - pen->y;
+            if (aheadX * headingX + aheadY * headingY > 0.0 && std::hypot(aheadX, aheadY) > reachMm) break;
+        }
+
+        pt.r = tipRadius;
+        m_predictedPointsBuffer.push_back(pt);
     }
 
     // Build GPU capsule instances from the predicted points for rendering
     const size_t totalPredPts = m_predictedPointsBuffer.size();
     if (totalPredPts >= 2) {
 
-        // Apply tip tapering to soften prediction snapping/flicker at the tip
-        if (m_config.prediction.taperTip && totalPredPts > 2) {
+        // Taper the tail to a point. The narrowing is measured over distance from the stroke's full width, and
+        // limited so the tip circle never sits inside the stroke's round end: the sides of the taper then
+        // start at the stroke's outer edges instead of poking out from within it.
+        if (m_config.prediction.taperTip) {
+            const auto step = [this](size_t i) {
+                return static_cast<float>(std::hypot(m_predictedPointsBuffer[i].x - m_predictedPointsBuffer[i - 1].x,
+                                                     m_predictedPointsBuffer[i].y - m_predictedPointsBuffer[i - 1].y));
+            };
+            float tailLength = 0.0f;
+            for (size_t i = 1; i < totalPredPts; ++i) tailLength += step(i);
+
+            constexpr float kMaxTaperSlope = 0.5f; // radius lost per mm of tail
             const float baseR = m_predictedPointsBuffer.front().r;
             const float minRatio = std::clamp(m_config.prediction.tipTaperRatio, 0.0f, 1.0f);
-            for (size_t i = 1; i < totalPredPts; ++i) {
-                float t = static_cast<float>(i) / static_cast<float>(totalPredPts - 1);
-                float taperFactor = 1.0f - (1.0f - minRatio) * t;
-                m_predictedPointsBuffer[i].r = std::min(m_predictedPointsBuffer[i].r, baseR * taperFactor);
+            const float tipR = std::max(baseR * minRatio, baseR - kMaxTaperSlope * tailLength);
+
+            float travelled = 0.0f;
+            for (size_t i = 1; i < totalPredPts && tailLength > 1e-4f; ++i) {
+                travelled += step(i);
+                m_predictedPointsBuffer[i].r = baseR + (tipR - baseR) * (travelled / tailLength);
             }
         }
     }
@@ -432,6 +546,10 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
     float effectivePressure = (res.pressure >= 0.0f) ? res.pressure : 0.65f;
     float dynamicWidth = EvaluateTapWidth(effectivePressure);
 
+    // Tilting the pen widens the line, like shading with the side of a pencil
+    const float tiltAmount = StylusDynamics::EvaluateTilt(tiltX, tiltY, m_evalConfig).magnitude;
+    dynamicWidth *= 1.0f + tiltAmount * (std::max(1.0f, m_evalConfig.dynamics.maxTiltWidthMultiplier) - 1.0f);
+
     return StrokePoint(res.position.x, res.position.y, dynamicWidth * 0.5f, effectivePressure, tiltX, tiltY, res.time.Value());
 }
 
@@ -445,28 +563,14 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
 
         // 1. Calculate physical speed and heading directly on modeled trajectory
         float resSpeed = std::hypot(res.velocity.x, res.velocity.y);
-        double resTimeSec = res.time.Value();
-        float dt = static_cast<float>(resTimeSec - m_lastModeledTimeSec);
-
-        // Safety check: If this is the first modeled point or time delta is negative, use a default small dt
-        if (m_lastModeledTimeSec <= 0.0 || dt < 0.0f) {
-
-            dt = 1.0f / 180.0f;
-        }
+        // 2. Time-based speed filter: the same response at any sample rate. Uneven event timestamps
+        //    otherwise show up as speed swings, and so as alternating thick and thin.
+        const double resTimeSec = res.time.Value();
+        const float dt = std::max(0.0f, static_cast<float>(resTimeSec - m_lastModeledTimeSec));
         m_lastModeledTimeSec = resTimeSec;
-
-        // 2. Filter speed with acceleration limits on the modeled path
-        if (m_evalConfig.dynamics.useAccelerationFiltering) {
-
-            m_filteredSpeedMmPerSec = StylusDynamics::FilterVelocity(
-                resSpeed,
-                m_filteredSpeedMmPerSec,
-                dt,
-                m_evalConfig.dynamics.maxAccelerationMmPerSec2,
-                m_evalConfig.dynamics.maxDecelerationMmPerSec2);
-        } else {
-            m_filteredSpeedMmPerSec = resSpeed;
-        }
+        const float tauSec = m_evalConfig.dynamics.speedSmoothingMs * 0.001f;
+        const float alpha = tauSec > 0.0f ? 1.0f - std::exp(-dt / tauSec) : 1.0f;
+        m_modeledSpeedMmPerSec += alpha * (resSpeed - m_modeledSpeedMmPerSec);
 
         // 3. Compute angular heading change along modeled path
         if (!m_liveModeledPoints.empty()) {
@@ -501,29 +605,17 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
         }
 
         StrokePoint pt = ToStrokePoint(res);
-        pt.speed = m_filteredSpeedMmPerSec;
+        pt.speed = m_modeledSpeedMmPerSec;
 
-        // 3.5 Apply ink flow modulation (velocity thinning + corner anti-bloat + dwell) if velocity enabled
+        // 3.5 Velocity thinning, smoothed over distance travelled
         if (m_evalConfig.dynamics.useVelocity) {
-            float flow = StylusDynamics::SimulateInkFlow(
-                m_filteredSpeedMmPerSec,
-                m_currentTurnAngleRad,
-                m_zoomScale,
-                m_evalConfig,
-                dt);
-            pt.r *= flow;
-        }
-
-        // 4. Clamp spatial radius slope (dr/ds) against previous point to prevent bloat during slow movements
-        if (m_evalConfig.dynamics.enableSpatialSlopeClamping && !m_liveModeledPoints.empty()) {
-
-            float ds = static_cast<float>(std::hypot(pt.x - m_liveModeledPoints.back().x,
-                                                     pt.y - m_liveModeledPoints.back().y));
-            pt.r = StylusDynamics::ClampSpatialSlope(
-                pt.r,
-                m_liveModeledPoints.back().r,
-                ds,
-                m_evalConfig.dynamics.maxRadiusSlopePerMm);
+            const float stepDs = m_liveModeledPoints.empty()
+                ? 0.0f
+                : static_cast<float>(std::hypot(pt.x - m_liveModeledPoints.back().x,
+                                                pt.y - m_liveModeledPoints.back().y));
+            m_smoothedFlow = StylusDynamics::StepVelocityThinning(
+                m_smoothedFlow, m_modeledSpeedMmPerSec, stepDs, m_zoomScale, m_evalConfig);
+            pt.r *= m_smoothedFlow;
         }
 
         // Filter out stationary duplicates (< 1e-4 mm)

@@ -24,9 +24,20 @@ enum class RecognizedShapeType : uint8_t {
     Triangle,
     Rectangle,
     Square,
-    Diamond,
-    Quadrilateral // Trapezoid / Parallelogram / irregular 4-gon
+    Quadrilateral, // Trapezoid / irregular 4-gon
+    Parallelogram, // includes diamonds
+    RightTriangle,
+    Pentagon,
+    Star,
+    Heart
 };
+
+[[nodiscard]] inline const char* ShapeName(RecognizedShapeType type) noexcept {
+    static constexpr const char* kNames[] = { "Freehand", "Line", "Circle", "Ellipse", "Triangle", "Rectangle",
+                                              "Square", "Quadrilateral", "Parallelogram", "Right triangle",
+                                              "Pentagon", "Star", "Heart" };
+    return kNames[static_cast<size_t>(type)];
+}
 
 /**
  * @struct ShapeRecognitionResult

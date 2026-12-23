@@ -135,11 +135,11 @@ enum class StrokePattern : uint8_t {
  * @brief Global styling configuration for a stroke gesture.
  */
 struct StrokeStyle {
-    float         baseWidth       = 0.5f;                             // Base line thickness (mm)
+    float         baseWidth       = 2.5f;                             // Base line thickness (mm)
     StrokePattern pattern         = StrokePattern::Solid;             // Visual line pattern (Solid, Dashed, Dotted, DashDot, Custom)
     ColorRgba     color           = ColorRgba(0x18, 0x1A, 0x20, 0xFF);// Stroke pigment color
     bool          usePressure     = true;                             // Modulate width by stylus pressure
-    bool          useVelocity     = false;                            // Fountain pen hydrodynamic thinning
+    bool          useVelocity     = true;                             // Fountain pen hydrodynamic thinning
     bool          useTilt         = false;                            // Shading spread via stylus tilt
 };
 

@@ -134,6 +134,33 @@ public:
      */
     void CancelStroke();
 
+    /// Removes the predicted tail until the next point arrives (the pen is lifting)
+    void HidePrediction() noexcept;
+
+    // -------------------------------------------------------------------------
+    // SHAPE SNAPPING (while the pen is still down)
+    // Manual: call SnapStroke() on your own trigger, or run your own recognizer on
+    // GetLiveModeledPoints() and hand the result to ReplaceStroke().
+    // Automatic: call UpdateHoldToSnap() every frame; timing comes from config.shapeSnapping.
+    // Once replaced, the stroke ignores further pen movement and finishes as replaced.
+    // -------------------------------------------------------------------------
+
+    /// Replaces the live stroke with the given points. False without an active stroke or with < 2 points.
+    bool ReplaceStroke(std::vector<StrokePoint> points);
+
+    /// Recognizes the live stroke and replaces it if it is a shape. type is None if nothing was done.
+    ShapeRecognitionResult SnapStroke();
+
+    /// Snaps once the pen has rested for holdDwellDurationSec. nowSec uses the clock of the pen events.
+    /// @return how far the hold has progressed, 0 to 1
+    float UpdateHoldToSnap(double nowSec);
+
+    /// True while a resting pen could still trigger a snap, so the host must keep calling UpdateHoldToSnap
+    [[nodiscard]] bool IsHoldPending() const noexcept {
+        return m_isStrokeActive && m_config.shapeSnapping.enableHoldToSnap && !m_isSnapped && !m_holdSpent;
+    }
+    [[nodiscard]] bool IsStrokeSnapped() const noexcept { return m_isSnapped; }
+
     // -------------------------------------------------------------------------
     // 2. STATE & GEOMETRY ACCESSORS
     // -------------------------------------------------------------------------
@@ -280,12 +307,20 @@ private:
     float m_zoomScale = 1.0f;
 
     // Dynamics Temporal State (Acceleration filtering & Corner compensation)
-    float m_filteredSpeedMmPerSec = 0.0f;
+    float m_modeledSpeedMmPerSec = 0.0f;
+    float m_smoothedFlow = 1.0f;
+    double m_lastModeledTimeSec = 0.0;
     double m_lastPointTimeSec = 0.0;
     float m_lastHeadingRad = 0.0f;
     bool m_hasHeading = false;
     float m_currentTurnAngleRad = 0.0f;
-    double m_lastModeledTimeSec = 0.0;
+
+    // Hold-to-snap state
+    bool m_isSnapped = false;
+    bool m_holdSpent = false;           ///< Already tried at this resting place
+    double m_holdX = 0.0, m_holdY = 0.0;
+    double m_holdSinceSec = 0.0;
+    std::vector<StrokePoint> m_freehandPoints; ///< The stroke as drawn, kept when it is replaced
 
     // Geometry & Result Buffers
     std::vector<StylusInputPoint> m_activeStrokePoints;
