@@ -25,6 +25,7 @@
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
+#include "folio_backends/common/gl_fill_renderer.hpp"
 #include "inspectorV2.0/input_manager.hpp"
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 
@@ -48,6 +49,13 @@ struct DocumentStroke {
     Folio::BrushRecipe recipe{};
     std::vector<Folio::CapsuleInstance> customInstances{};
     double finishTimestampSec = 0.0; ///< Pen-up time (input clock); 0 while unfinished
+
+    // Solid fill, drawn under the stroke
+    std::vector<Folio::Point2D> fillLoop;   ///< Empty when not filled
+    uint32_t fillColor = 0;                 ///< Premultiplied
+    bool hideOutline = false;               ///< Fill only: the edge is feathered instead
+    Folio::FillMesh fillMesh{};             ///< Cache of fillLoop's triangles
+    float fillMeshScale = 0.0f;             ///< Pixels per mm the cache was built for
 
     bool isRasterStroke = false;
     Folio::RasterBrushConfig rasterBrush{};
@@ -174,6 +182,12 @@ public:
 
     void ClearDocument();
 
+    // Shapes and fill
+    void FillAt(double worldX, double worldY);      ///< Toggles the fill of the smallest closed shape there
+    void AddShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined);
+    void UpdateAddedShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined); ///< The last AddShape
+    [[nodiscard]] Folio::Point2D VisibleCanvasCenter() const noexcept;
+
     // Stylus Telemetry struct for HUD overlay
     struct StylusTelemetry {
         float screenX = 0.0f;
@@ -207,6 +221,9 @@ private:
     Folio::InkEngine                    m_liveEngine;
     Folio::Backends::GlCapsuleRenderer  m_capsuleRenderer;
     Folio::Backends::GlRasterDabRenderer m_rasterDabRenderer;
+    Folio::Backends::GlFillRenderer     m_fillRenderer;
+    size_t                              m_addedShapeIndex = SIZE_MAX;
+    int                                 m_viewWidth = 1280, m_viewHeight = 800;
 
     CanvasState                         m_canvasState{};
     Folio::CanvasMaterial               m_canvasMaterial = Folio::CanvasMaterial::SketchbookFine();

@@ -48,6 +48,7 @@ LayerManager::~LayerManager() {
     ShutdownDocumentFbo();
     if (m_glInitialized) {
         m_capsuleRenderer.Shutdown();
+        m_fillRenderer.Shutdown();
         m_rasterDabRenderer.Shutdown();
         m_glInitialized = false;
     }
@@ -85,11 +86,18 @@ void LayerManager::InitInputRouting() {
     // 1. Live Inking Fast Path (Bypass System)
     m_inputManager.onInkBegin = [this, updateTelemetry](const PointerPacket& pkt) {
         updateTelemetry(pkt);
+        // Fill tool: a tap fills instead of drawing
+        if (m_inspectorGui.fillTool) {
+            FillAt((pkt.x - m_canvasState.panX) / m_canvasState.Scale(),
+                   (pkt.y - m_canvasState.panY) / m_canvasState.Scale());
+            return;
+        }
         m_isStrokeActive = true;
         m_wetUploadedModeledCount = 0;
         m_prevPredictionDirtyRect.valid = false;
         if (m_isTestbedMode) {
             m_documentStrokes.clear();
+            m_addedShapeIndex = SIZE_MAX;
             m_docFboValid = false; // Force clean FBO bake for single-stroke testbed
         }
         m_lastRawSamples.clear();
@@ -119,6 +127,7 @@ void LayerManager::InitInputRouting() {
 
     m_inputManager.onInkMove = [this, updateTelemetry](const PointerPacket& pkt) {
         updateTelemetry(pkt);
+        if (!m_isStrokeActive) return;
         m_lastX = pkt.x;
         m_lastY = pkt.y;
         m_lastPressure = pkt.pressure;
@@ -164,6 +173,7 @@ void LayerManager::InitInputRouting() {
             m_docFboValid = false; // the next stroke may start before a full pass re-bakes this one in
             if (m_isTestbedMode) {
                 m_documentStrokes.clear();
+            m_addedShapeIndex = SIZE_MAX;
             }
             if (!fin.modeledPoints.empty()) {
                 DocumentStroke stroke;
@@ -347,6 +357,7 @@ void LayerManager::SetActiveBrush(const Folio::StrokeStyle& style, const Folio::
 void LayerManager::EnsureGl() {
     if (!m_glInitialized) {
         m_capsuleRenderer.Init();
+        m_fillRenderer.Init();
         m_rasterDabRenderer.Init();
         m_glInitialized = true;
     }
@@ -606,6 +617,8 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
 void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix, bool renderStrokes) {
     EnsureGl();
     RefreshSettlingStroke();
+    m_viewWidth = vpWidth;
+    m_viewHeight = vpHeight;
     glViewport(0, 0, vpWidth, vpHeight);
 
     glClearColor(
@@ -622,7 +635,17 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
     if (shouldRenderStrokes) {
         Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
 
-        for (const auto& stroke : m_documentStrokes) {
+        for (auto& stroke : m_documentStrokes) {
+            if (!stroke.fillLoop.empty()) {
+                if (stroke.fillMeshScale != m_canvasState.Scale()) {
+                    stroke.fillMeshScale = m_canvasState.Scale();
+                    stroke.fillMesh.Clear();
+                    Folio::TessellateFill(stroke.fillLoop, Folio::FillRule::NonZero, stroke.fillColor, stroke.fillMesh,
+                                          stroke.hideOutline ? 1.0 / m_canvasState.Scale() : 0.0);
+                }
+                m_fillRenderer.Render(stroke.fillMesh, transform, vpWidth, vpHeight, surfaceTransformMatrix);
+            }
+            if (stroke.hideOutline) continue;
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
                 m_rasterDabRenderer.UploadDabs(stroke.rasterDabs);
                 m_rasterDabRenderer.Render(
@@ -1202,6 +1225,63 @@ void LayerManager::ReplayRawStroke() {
     }
 }
 
+Folio::Point2D LayerManager::VisibleCanvasCenter() const noexcept {
+    // The panels sit on the right, so aim left of the middle
+    return { (0.35f * static_cast<float>(m_viewWidth) - m_canvasState.panX) / m_canvasState.Scale(),
+             (0.55f * static_cast<float>(m_viewHeight) - m_canvasState.panY) / m_canvasState.Scale() };
+}
+
+void LayerManager::FillAt(double worldX, double worldY) {
+    DocumentStroke* target = nullptr;
+    std::vector<Folio::Point2D> targetLoop;
+    double targetArea = 0.0;
+    for (auto& stroke : m_documentStrokes) {
+        std::vector<Folio::Point2D> loop = stroke.fillLoop; // an outline-less shape keeps its own
+        if (!stroke.hideOutline) {
+            const double width = stroke.points.empty() ? 0.0 : 2.0 * stroke.points.front().r;
+            if (!Folio::FindFillLoop(stroke.points, std::max(1.0, width), loop)) continue;
+        }
+        if (!Folio::PointInFill(loop, { worldX, worldY })) continue;
+        const double area = Folio::FillArea(loop);
+        if (target && area >= targetArea) continue;
+        target = &stroke;
+        targetLoop = std::move(loop);
+        targetArea = area;
+    }
+    if (!target) return;
+
+    const uint32_t color = Folio::PackPremultipliedGpuColor(m_inspectorGui.FillColor());
+    if (!target->fillLoop.empty() && target->fillColor == color && !target->hideOutline) {
+        target->fillLoop.clear(); // second tap with the same colour removes the fill
+    } else {
+        target->fillLoop = std::move(targetLoop);
+        target->fillColor = color;
+    }
+    target->fillMeshScale = 0.0f;
+    m_docFboValid = false;
+    if (onDocumentDirty) onDocumentDirty();
+}
+
+void LayerManager::AddShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined) {
+    m_addedShapeIndex = m_documentStrokes.size();
+    m_documentStrokes.emplace_back();
+    UpdateAddedShape(shape, filled, outlined);
+}
+
+void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined) {
+    if (m_addedShapeIndex >= m_documentStrokes.size()) return;
+    DocumentStroke& stroke = m_documentStrokes[m_addedShapeIndex];
+    stroke.points = Folio::BuildShapeStroke(shape, m_activeStyle.baseWidth * 0.5f);
+    stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
+    stroke.brush = m_activeBrush;
+    stroke.hideOutline = !outlined && filled && shape.IsClosed();
+    stroke.fillLoop = filled && shape.IsClosed() ? Folio::BuildOutline(shape) : std::vector<Folio::Point2D>{};
+    stroke.fillColor = Folio::PackPremultipliedGpuColor(m_inspectorGui.FillColor());
+    stroke.fillMeshScale = 0.0f;
+    m_docFboValid = false;
+    if (onDocumentDirty) onDocumentDirty();
+}
+
 void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points) {
     m_lastFinishedPoints = std::move(points);
     if (!m_documentStrokes.empty() && !m_lastFinishedPoints.empty()) {
@@ -1265,6 +1345,7 @@ void LayerManager::LoadRepro114() {
 void LayerManager::AddDocumentStroke(DocumentStroke stroke) {
     if (m_isTestbedMode) {
         m_documentStrokes.clear();
+            m_addedShapeIndex = SIZE_MAX;
     }
     m_documentStrokes.push_back(std::move(stroke));
     m_docFboValid = false;
@@ -1276,6 +1357,7 @@ void LayerManager::AddDocumentStroke(DocumentStroke stroke) {
 void LayerManager::ClearDocument() {
     m_liveEngine.CancelStroke();
     m_documentStrokes.clear();
+            m_addedShapeIndex = SIZE_MAX;
     m_isStrokeActive = false;
     m_docFboValid = false;
 

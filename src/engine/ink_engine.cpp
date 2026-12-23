@@ -108,7 +108,11 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
                             float tiltX, float tiltY) {
 
     // null-pointer safety guard
-    if (!m_isStrokeActive || !m_physicsBridge || m_isSnapped) return;
+    if (!m_isStrokeActive || !m_physicsBridge) return;
+    if (m_isSnapped) {
+        AdjustSnappedShape(worldX, worldY);
+        return;
+    }
 
     // Hold-to-snap: moving beyond the threshold (measured on screen) restarts the timer
     if (std::hypot(worldX - m_holdX, worldY - m_holdY) * m_zoomScale > m_config.shapeSnapping.movementThresholdMm) {
@@ -152,6 +156,7 @@ FinishedStrokeData InkEngine::FinishStroke() {
     // A snapped stroke is already final: no lift physics or smoothing that would bend the shape
     if (m_isSnapped) {
         FinishedStrokeData snapped;
+        snapped.shape = m_snapShape;
         snapped.rawModeledPoints = std::move(m_freehandPoints);
         snapped.modeledPoints = std::move(m_liveModeledPoints);
         snapped.liveSegments = InkStrokeFinisher::BuildCollisionSegments(snapped.modeledPoints);
@@ -237,11 +242,13 @@ void InkEngine::CancelStroke() {
     m_isSnapped = false;
     m_holdSpent = false;
     m_freehandPoints.clear();
+    m_snapShape = {};
 }
 
 bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
     if (!m_isStrokeActive || points.size() < 2) return false;
     if (!m_isSnapped) m_freehandPoints = std::move(m_liveModeledPoints);
+    m_snapShape = {};
     for (auto& p : points) p.timestampSec = m_lastPointTimeSec;
     m_liveModeledPoints = std::move(points);
     m_isSnapped = true;
@@ -255,8 +262,87 @@ bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
 ShapeRecognitionResult InkEngine::SnapStroke() {
     if (!m_isStrokeActive) return {};
     ShapeRecognitionResult shape = RecognizeShape(m_liveModeledPoints);
-    if (shape.type != RecognizedShapeType::None) ReplaceStroke(shape.syntheticPoints);
+    if (shape.type != RecognizedShapeType::None) SnapToShape(shape.shape);
     return shape;
+}
+
+bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
+    if (!m_isStrokeActive || shape.kind == ShapeKind::None || m_liveModeledPoints.empty()) return false;
+
+    float radius = m_snapRadius;
+    if (!m_isSnapped) {
+        radius = 0.0f;
+        for (const auto& p : m_liveModeledPoints) radius += p.r;
+        radius /= static_cast<float>(m_liveModeledPoints.size());
+    }
+    if (!ReplaceStroke(BuildShapeStroke(shape, radius))) return false;
+
+    m_snapShape = m_snapBase = shape;
+    m_snapRadius = radius;
+    m_snapAnchor = m_activeStrokePoints.empty()
+                       ? shape.center
+                       : Point2D{m_activeStrokePoints.back().x, m_activeStrokePoints.back().y};
+    m_snapOffset = {};
+    m_snapAdjusting = false;
+    return true;
+}
+
+void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
+    if (m_snapShape.kind == ShapeKind::None) return; // replaced with raw points: nothing to adjust
+
+    // Ignore the jitter of a resting or lifting pen
+    if (!m_snapAdjusting) {
+        const double moved = std::hypot(worldX - m_snapAnchor.x, worldY - m_snapAnchor.y) * m_zoomScale;
+        if (moved <= m_config.shapeSnapping.movementThresholdMm) return;
+        m_snapAdjusting = true;
+    }
+
+    constexpr double kPi = 3.14159265358979323846;
+    const double snapRad = m_config.shapeSnapping.axisSnapAngleDeg * kPi / 180.0;
+    const auto straighten = [&](double angle) {
+        const double nearest = std::round(angle / (kPi / 4.0)) * (kPi / 4.0);
+        return std::abs(angle - nearest) <= snapRad ? nearest : angle;
+    };
+
+    ShapeDefinition shape = m_snapBase;
+    if (shape.kind == ShapeKind::Line) {
+        // The start stays put, the end follows the pen
+        const double hx = 0.5 * shape.width * std::cos(shape.rotationRad);
+        const double hy = 0.5 * shape.width * std::sin(shape.rotationRad);
+        const Point2D start{shape.center.x - hx, shape.center.y - hy};
+        const double length = std::hypot(worldX - start.x, worldY - start.y);
+        const double angle = straighten(std::atan2(worldY - start.y, worldX - start.x));
+        shape = ShapeFromLine(start, {start.x + length * std::cos(angle), start.y + length * std::sin(angle)});
+    } else {
+        // Size and rotation follow the pen around the centre
+        const double ax = m_snapAnchor.x - shape.center.x, ay = m_snapAnchor.y - shape.center.y;
+        const double bx = worldX - m_snapOffset.x - shape.center.x, by = worldY - m_snapOffset.y - shape.center.y;
+        const double from = std::hypot(ax, ay), to = std::hypot(bx, by);
+        if (from < 1.0) return; // too close to the centre to give a stable direction
+        const double scale = std::max(to / from, 0.05);
+        ScaleShape(shape, scale, scale);
+        if (to >= 1.0) {
+            shape.rotationRad = straighten(shape.rotationRad + std::atan2(ax * by - ay * bx, ax * bx + ay * by));
+        }
+    }
+    TranslateShape(shape, m_snapOffset.x, m_snapOffset.y);
+    m_snapShape = std::move(shape);
+    RedrawSnappedShape();
+}
+
+void InkEngine::MoveSnappedShape(double dxMm, double dyMm) {
+    if (!m_isSnapped || m_snapShape.kind == ShapeKind::None) return;
+    m_snapOffset = {m_snapOffset.x + dxMm, m_snapOffset.y + dyMm};
+    TranslateShape(m_snapShape, dxMm, dyMm);
+    RedrawSnappedShape();
+}
+
+void InkEngine::RedrawSnappedShape() {
+    m_liveModeledPoints = BuildShapeStroke(m_snapShape, m_snapRadius);
+    for (auto& p : m_liveModeledPoints) p.timestampSec = m_lastPointTimeSec;
+    m_liveCapsules.clear();
+    m_validLiveSegments = 0;
+    m_capsulesDirty = true;
 }
 
 float InkEngine::UpdateHoldToSnap(double nowSec) {

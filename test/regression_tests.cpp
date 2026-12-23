@@ -1,3 +1,4 @@
+#include "pipelines/fill/ink_fill.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
 #include "engine/ink_engine.hpp"
@@ -95,9 +96,81 @@ int main() {
         assert(!engine.IsStrokeSnapped());
         (void)engine.UpdateHoldToSnap(time + 1.0);
         assert(engine.IsStrokeSnapped());
-        engine.AppendPoint(90.0, 90.0, 0.5f, time + 1.1); // ignored once snapped
-        assert(engine.FinishStroke().modeledPoints.size() == 5);
+        // After the snap, dragging resizes and rotates about the centre
+        const Folio::ShapeDefinition before = engine.GetSnappedShape();
+        const auto pen = before.center;
+        engine.AppendPoint(2.0 * 0.0 - pen.x, 2.0 * 0.0 - pen.y, 0.5f, time + 1.1); // twice as far from the centre
+        const Folio::ShapeDefinition after = engine.GetSnappedShape();
+        assert(after.width > 1.5 * before.width);
+        const auto finished = engine.FinishStroke();
+        assert(finished.modeledPoints.size() == 5);
+        assert(finished.shape.kind == Folio::ShapeKind::Rectangle);
         std::cout << "  ✓ Hold-to-snap: square reduced to 5 points." << std::endl;
+    }
+
+    // Shapes keep their size through rotate and scale
+    {
+        Folio::ShapeDefinition s;
+        s.kind = Folio::ShapeKind::Rectangle;
+        s.center = {10.0, 10.0};
+        s.width = 40.0;
+        s.height = 20.0;
+        Folio::Point2D lo, hi;
+        Folio::RotateShape(s, 3.14159265358979 / 2.0);
+        Folio::ScaleShape(s, 2.0, 2.0);
+        Folio::ShapeBounds(s, lo, hi);
+        assert(std::abs((hi.x - lo.x) - 40.0) < 1e-6 && std::abs((hi.y - lo.y) - 80.0) < 1e-6);
+
+        s.kind = Folio::ShapeKind::Star;
+        const auto star = Folio::BuildOutline(s);
+        assert(star.size() == 10);
+        const auto again = Folio::BuildOutline(Folio::ShapeFromPolygon(Folio::ShapeKind::Star, star, s.rotationRad));
+        for (size_t i = 0; i < star.size(); ++i) assert(std::hypot(star[i].x - again[i].x, star[i].y - again[i].y) < 1e-6);
+        std::cout << "  ✓ Shapes: rotate, scale and rebuild from a polygon agree." << std::endl;
+    }
+
+    // Fill triangles cover exactly the enclosed area, also when concave or self-crossing
+    {
+        using Folio::Point2D;
+        const std::vector<Point2D> ell{{0, 0}, {20, 0}, {20, 10}, {10, 10}, {10, 20}, {0, 20}};
+        assert(std::abs(Folio::FillArea(ell) - 300.0) < 1e-3);
+        const std::vector<Point2D> bowtie{{0, 0}, {10, 10}, {10, 0}, {0, 10}};
+        assert(std::abs(Folio::FillArea(bowtie) - 50.0) < 1e-3);
+        std::vector<Point2D> pentagram;
+        for (int i = 0; i < 5; ++i) {
+            const double a = 4.0 * 3.14159265358979 * i / 5.0;
+            pentagram.push_back({10.0 * std::cos(a), 10.0 * std::sin(a)});
+        }
+        assert(Folio::PointInFill(pentagram, {0, 0}, Folio::FillRule::NonZero));
+        assert(!Folio::PointInFill(pentagram, {0, 0}, Folio::FillRule::EvenOdd));
+        assert(Folio::FillArea(pentagram) > Folio::FillArea(pentagram, Folio::FillRule::EvenOdd) + 1.0);
+
+        Folio::FillMesh mesh;
+        assert(Folio::TessellateFill(ell, Folio::FillRule::NonZero, 0xFF0000FFu, mesh, 0.25));
+        for (const auto& v : mesh.vertices) {
+            // The feather only ever grows outwards
+            if (v.colorRgba == 0u) assert(!Folio::PointInFill(ell, {v.x, v.y}));
+        }
+
+        const auto stroke = [](std::initializer_list<Point2D> pts) {
+            std::vector<Folio::StrokePoint> out;
+            for (const auto& p : pts) out.emplace_back(p.x, p.y, 0.5f);
+            return out;
+        };
+        std::vector<Point2D> loop;
+        assert(Folio::FindFillLoop(stroke({{0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 0.5}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 10.0);
+        // Crossing with tails on both sides: only the loop remains
+        assert(Folio::FindFillLoop(stroke({{-5, 0}, {20, 0}, {20, 20}, {0, 20}, {0, -5}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 1e-3);
+        // An end stopping just short of the stroke
+        assert(Folio::FindFillLoop(stroke({{0, -15}, {0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 0.6}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 10.0);
+        // Open, straight back and forth, and tiny strokes give nothing
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {20, 0}, {20, 20}}), 1.0, loop));
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {30, 0}, {0, 0}}), 1.0, loop));
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {1, 0}, {1, 1}, {0, 0}}), 1.0, loop));
+        std::cout << "  ✓ Fill: triangulation and closed-loop detection." << std::endl;
     }
 
     // Speed thinning: writing speed keeps full width, a fast stroke thins

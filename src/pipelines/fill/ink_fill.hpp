@@ -1,0 +1,63 @@
+#pragma once
+/**
+ * @file src/pipelines/fill/ink_fill.hpp
+ * @brief Filling closed outlines: finding the loop a stroke makes, and turning a loop into triangles.
+ *        Renderer independent. All units are world millimetres.
+ */
+
+#include <cstdint>
+#include <span>
+#include <vector>
+#include "core/ink_stroke_data.hpp"
+
+namespace Folio {
+
+enum class FillRule : uint8_t {
+    NonZero = 0, ///< Everything the outline winds around (a pentagram fills completely)
+    EvenOdd      ///< Alternates on each crossing (a pentagram has an empty middle)
+};
+
+struct FillVertex {
+    float x = 0.0f, y = 0.0f;
+    uint32_t colorRgba = 0; ///< Premultiplied, packed like CapsuleInstance::colorRgba
+};
+
+struct FillMesh {
+    std::vector<FillVertex> vertices;
+    std::vector<uint32_t> indices; ///< Three per triangle; triangles never overlap
+    void Clear() noexcept {
+        vertices.clear();
+        indices.clear();
+    }
+};
+
+/**
+ * @brief Appends the triangles of a closed outline to `out`.
+ * @param loop       Boundary, concave or self-crossing; the closing point is implied.
+ * @param featherMm  Width of a fading border for anti-aliasing. Use about one screen pixel when
+ *                   the fill has no outline over its edge, 0 otherwise.
+ * @return false when the loop encloses nothing.
+ */
+bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
+                    double featherMm = 0.0);
+
+/// Area the loop encloses under the fill rule
+[[nodiscard]] double FillArea(std::span<const Point2D> loop, FillRule rule = FillRule::NonZero);
+
+[[nodiscard]] bool PointInFill(std::span<const Point2D> loop, Point2D point, FillRule rule = FillRule::NonZero);
+
+/**
+ * @brief The closed region a single stroke makes, if any.
+ *
+ * A stroke closes when its ends come within gapMm of each other, when one end comes that close to
+ * an earlier part of the stroke, or when it crosses itself. Tails sticking out are trimmed. The result
+ * is always bounded, so a fill cannot spill over the canvas.
+ *
+ * @param gapMm     Use about max(1, stroke width).
+ * @param outLoop   The boundary, unchanged when nothing is found.
+ * @param minAreaMm2 Smaller regions are ignored.
+ */
+bool FindFillLoop(std::span<const StrokePoint> stroke, double gapMm, std::vector<Point2D>& outLoop,
+                  double minAreaMm2 = 4.0);
+
+} // namespace Folio

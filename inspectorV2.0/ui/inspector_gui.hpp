@@ -6,6 +6,7 @@
  * =========================================================================================
  */
 
+#include "core/shape_geometry.hpp"
 #include <vector>
 #include <imgui.h>
 
@@ -33,6 +34,18 @@ struct InspectorGui {
     // 3. Shape recognition overlays
     bool showRecognizedShapeOverlay = true;
     bool showShapeBoundingBox       = true;
+
+    // Shapes and fill (tab 4)
+    bool fillTool          = false;                              ///< A tap fills instead of drawing
+    bool keepShapes        = true;                               ///< Do not clear the canvas on each stroke
+    float fillColor[4]     = { 0.0f, 0.47f, 0.83f, 0.45f };
+    bool shapeFilled       = true;
+    bool shapeOutlined     = true;
+    Folio::ShapeDefinition newShape{ .kind = Folio::ShapeKind::Star, .width = 40.0, .height = 40.0 };
+    [[nodiscard]] Folio::ColorRgba FillColor() const noexcept {
+        const auto byte = [](float v) { return static_cast<uint8_t>(v * 255.0f + 0.5f); };
+        return Folio::ColorRgba(byte(fillColor[0]), byte(fillColor[1]), byte(fillColor[2]), byte(fillColor[3]));
+    }
 
     // Workspace & theme selection
     int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 4: Canvas & Document, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials)

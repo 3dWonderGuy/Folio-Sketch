@@ -52,6 +52,7 @@ class InkPhysicsBridge;
  */
 struct FinishedStrokeData {
     std::vector<Segment1D>       liveSegments;
+    ShapeDefinition              shape;            ///< Set when the stroke was snapped to a shape
     std::vector<StrokePoint>     rawModeledPoints; ///< Modeler points before simplification / Gaussian smoothing
     std::vector<StrokePoint>     modeledPoints;    ///< Post-processed centerline points
 
@@ -150,6 +151,14 @@ public:
 
     /// Recognizes the live stroke and replaces it if it is a shape. type is None if nothing was done.
     ShapeRecognitionResult SnapStroke();
+
+    /// Snaps to a shape you chose yourself. Until FinishStroke, further pen movement resizes and
+    /// rotates it about its centre (a line's end follows the pen instead).
+    bool SnapToShape(const ShapeDefinition& shape);
+    /// Moves the snapped shape, for example with a second finger
+    void MoveSnappedShape(double dxMm, double dyMm);
+    /// kind is None unless the stroke was snapped to a shape
+    [[nodiscard]] const ShapeDefinition& GetSnappedShape() const noexcept { return m_snapShape; }
 
     /// Snaps once the pen has rested for holdDwellDurationSec. nowSec uses the clock of the pen events.
     /// @return how far the hold has progressed, 0 to 1
@@ -314,6 +323,17 @@ private:
     float m_lastHeadingRad = 0.0f;
     bool m_hasHeading = false;
     float m_currentTurnAngleRad = 0.0f;
+
+    /// Applies the pen's movement since the snap to the shape
+    void AdjustSnappedShape(double worldX, double worldY);
+    void RedrawSnappedShape();
+
+    ShapeDefinition m_snapShape;        ///< Current shape, kind None when not snapped to one
+    ShapeDefinition m_snapBase;         ///< The shape as it was snapped, before pen adjustment
+    Point2D m_snapAnchor;               ///< Pen position at the snap
+    Point2D m_snapOffset;               ///< Total MoveSnappedShape translation
+    bool m_snapAdjusting = false;       ///< The pen has moved far enough to start adjusting
+    float m_snapRadius = 0.0f;
 
     // Hold-to-snap state
     bool m_isSnapped = false;

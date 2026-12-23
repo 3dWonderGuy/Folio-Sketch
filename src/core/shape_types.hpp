@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 #include "core/ink_stroke_data.hpp"
+#include "core/shape_geometry.hpp"
 
 namespace Folio {
 
@@ -47,7 +48,8 @@ struct ShapeRecognitionResult {
     RecognizedShapeType type = RecognizedShapeType::None;
     bool isClosed = false;
     float confidence = 0.0f;
-    std::vector<StrokePoint> syntheticPoints;
+    ShapeDefinition shape;                    ///< What was recognized, for resizing, filling and saving
+    std::vector<StrokePoint> syntheticPoints; ///< BuildShapeStroke(shape)
 };
 
 } // namespace Folio

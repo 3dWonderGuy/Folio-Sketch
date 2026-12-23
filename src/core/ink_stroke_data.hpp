@@ -169,6 +169,7 @@ struct InfillStyle {
     InfillType type           = InfillType::None;
     ColorRgba  color          = ColorRgba(0x00, 0x78, 0xD4, 0x40); // Fill / hatch color (with alpha)
     double     outlineWidthMm = 1.0;                               // Reference outline thickness
+    bool       evenOdd        = false;                             // Leave crossed-over areas empty
 };
 
 // =============================================================================

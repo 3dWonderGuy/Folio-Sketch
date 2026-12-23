@@ -21,7 +21,9 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
     // Tab 4 (Canvas & Document) is multi-stroke artwork canvas.
     // Tab 5 (Brush Studio) & Tab 6 (Pro Studio) respect funBrushMultiStroke toggle.
     bool isArtworkTab = (currentWorkspaceTab == 4) ||
-                        ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke);
+                        ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
+                        (currentWorkspaceTab == 3 && keepShapes);
+    if (currentWorkspaceTab != 3) fillTool = false; // its switch is only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
 

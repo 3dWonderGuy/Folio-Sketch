@@ -136,7 +136,7 @@ Match Fit(const std::vector<Point2D>& stroke, const Template& shape, bool keepPr
 }
 
 /// The template at the stroke's place, size and angle, with its proportions made exact
-void Emit(const Match& match, double angle, float radius, std::vector<StrokePoint>& out) {
+std::vector<Point2D> Place(const Match& match, double angle) {
     const Outline& t = match.shape->outline;
     const double scale = 0.5 * (match.stroke.sx / t.sx + match.stroke.sy / t.sy);
     const double c = std::cos(angle), s = std::sin(angle);
@@ -144,11 +144,23 @@ void Emit(const Match& match, double angle, float radius, std::vector<StrokePoin
         const double x = (v.x - t.cx) * scale, y = (v.y - t.cy) * scale;
         return Point2D(match.stroke.cx + x * c - y * s, match.stroke.cy + x * s + y * c);
     };
-    const auto& v = match.shape->vertices;
-    for (size_t i = 0; i <= v.size(); ++i) {
-        const Point2D p = place(v[i % v.size()]);
-        out.emplace_back(p.x, p.y, radius);
-    }
+    std::vector<Point2D> out;
+    for (const auto& v : match.shape->vertices) out.push_back(place(v));
+    return out;
+}
+
+/// Records the definition and draws the result from it, so both always agree
+void Describe(ShapeRecognitionResult& result, ShapeDefinition shape, float radius) {
+    result.shape = std::move(shape);
+    result.syntheticPoints = BuildShapeStroke(result.shape, radius);
+}
+
+void DescribePolygon(ShapeRecognitionResult& result, ShapeKind kind, const std::vector<StrokePoint>& vertices,
+                     float radius) {
+    std::vector<Point2D> corners;
+    for (const auto& v : vertices) corners.push_back({v.x, v.y});
+    const double rotation = std::atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x);
+    Describe(result, ShapeFromPolygon(kind, corners, rotation), radius);
 }
 
 /// Pentagon, star and heart: matched by outline, because corner counting cannot tell them apart
@@ -210,7 +222,10 @@ bool MatchTemplates(const std::vector<Point2D>& stroke, const std::vector<Point2
 
     result.type = type;
     result.confidence = confidence;
-    Emit(best, angle, radius, result.syntheticPoints);
+    const ShapeKind kind = type == RecognizedShapeType::Pentagon ? ShapeKind::RegularPolygon
+                         : type == RecognizedShapeType::Star     ? ShapeKind::Star
+                                                                 : ShapeKind::Heart;
+    Describe(result, ShapeFromPolygon(kind, Place(best, angle), angle), radius);
     return true;
 }
 
@@ -306,8 +321,7 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
                 result.isClosed = false;
                 result.confidence = std::clamp(1.0f - (excessRatio / std::max(1e-4f, snap.lineStraightnessRatio)), 0.0f, 1.0f);
 
-                result.syntheticPoints.emplace_back(pStart.x, pStart.y, avgRadius);
-                result.syntheticPoints.emplace_back(pEnd.x, pEnd.y, avgRadius);
+                Describe(result, ShapeFromLine({pStart.x, pStart.y}, {pEnd.x, pEnd.y}), avgRadius);
                 return result;
             }
         }
@@ -662,44 +676,32 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
             return (diffDeg <= snap.axisSnapAngleDeg) ? snapped : angleRad;
         };
 
+        const auto box = [&](ShapeKind kind, double cx0, double cy0, double w, double h, double angle) {
+            ShapeDefinition d;
+            d.kind = kind;
+            d.center = {cx0, cy0};
+            d.width = w;
+            d.height = h;
+            d.rotationRad = angle;
+            return d;
+        };
+
         if (best.type == RecognizedShapeType::Circle) {
-            SampleEllipse(kasaCx, kasaCy, kasaR, kasaR, 0.0f, avgRadius, result.syntheticPoints);
+            Describe(result, box(ShapeKind::Ellipse, kasaCx, kasaCy, 2.0 * kasaR, 2.0 * kasaR, 0.0), avgRadius);
         } else if (best.type == RecognizedShapeType::Ellipse) {
-            SampleEllipse(static_cast<float>(meanX), static_cast<float>(meanY), pcaRa, pcaRb, SnapAngle(pcaAngle), avgRadius, result.syntheticPoints);
+            Describe(result, box(ShapeKind::Ellipse, meanX, meanY, 2.0 * pcaRa, 2.0 * pcaRb, SnapAngle(pcaAngle)), avgRadius);
         } else if (best.type == RecognizedShapeType::Square || best.type == RecognizedShapeType::Rectangle) {
-            // Generate a mathematically perfect Rectangle or Square aligned to the drawn orientation
-            float angle = SnapAngle(static_cast<float>(std::atan2(
-                polygonVertices[1].y - polygonVertices[0].y,
-                polygonVertices[1].x - polygonVertices[0].x)));
-            float edge0 = static_cast<float>(std::hypot(polygonVertices[1].x - polygonVertices[0].x,
-                                                        polygonVertices[1].y - polygonVertices[0].y));
-            float edge1 = static_cast<float>(std::hypot(polygonVertices[2].x - polygonVertices[1].x,
-                                                        polygonVertices[2].y - polygonVertices[1].y));
-            float edge2 = static_cast<float>(std::hypot(polygonVertices[3].x - polygonVertices[2].x,
-                                                        polygonVertices[3].y - polygonVertices[2].y));
-            float edge3 = static_cast<float>(std::hypot(polygonVertices[0].x - polygonVertices[3].x,
-                                                        polygonVertices[0].y - polygonVertices[3].y));
-            float w = 0.5f * (edge0 + edge2);
-            float h = 0.5f * (edge1 + edge3);
-            if (best.type == RecognizedShapeType::Square) {
-                float side = 0.5f * (w + h);
-                w = side;
-                h = side;
-            }
-            float qcx = 0.25f * static_cast<float>(polygonVertices[0].x + polygonVertices[1].x + polygonVertices[2].x + polygonVertices[3].x);
-            float qcy = 0.25f * static_cast<float>(polygonVertices[0].y + polygonVertices[1].y + polygonVertices[2].y + polygonVertices[3].y);
-            float cosA = std::cos(angle), sinA = std::sin(angle);
-            float hw = w * 0.5f, hh = h * 0.5f;
-            std::vector<StrokePoint> perfectQuad;
-            perfectQuad.reserve(4);
-            const float sx[4] = { -hw,  hw,  hw, -hw };
-            const float sy[4] = { -hh, -hh,  hh,  hh };
-            for (int k = 0; k < 4; ++k) {
-                perfectQuad.emplace_back(qcx + sx[k] * cosA - sy[k] * sinA,
-                                         qcy + sx[k] * sinA + sy[k] * cosA,
-                                         avgRadius);
-            }
-            SampleClosedPolygon(perfectQuad, avgRadius, result.syntheticPoints);
+            // A mathematically perfect rectangle or square at the drawn orientation
+            const auto& v = polygonVertices;
+            const auto edge = [&](int i) { return std::hypot(v[(i + 1) % 4].x - v[i].x, v[(i + 1) % 4].y - v[i].y); };
+            double w = 0.5 * (edge(0) + edge(2));
+            double h = 0.5 * (edge(1) + edge(3));
+            if (best.type == RecognizedShapeType::Square) w = h = 0.5 * (w + h);
+            Describe(result,
+                     box(ShapeKind::Rectangle, 0.25 * (v[0].x + v[1].x + v[2].x + v[3].x),
+                         0.25 * (v[0].y + v[1].y + v[2].y + v[3].y), w, h,
+                         SnapAngle(static_cast<float>(std::atan2(v[1].y - v[0].y, v[1].x - v[0].x)))),
+                     avgRadius);
         } else if (best.type == RecognizedShapeType::Parallelogram) {
             // Average the opposite sides, which makes each pair exactly parallel and equal
             auto& v = polygonVertices;
@@ -711,53 +713,19 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
                 v[k].x = cx4 + su[k] * ux + sw[k] * wx;
                 v[k].y = cy4 + su[k] * uy + sw[k] * wy;
             }
-            SampleClosedPolygon(v, avgRadius, result.syntheticPoints);
+            DescribePolygon(result, ShapeKind::Parallelogram, v, avgRadius);
         } else {
+            ShapeKind kind = best.type == RecognizedShapeType::Triangle ? ShapeKind::Triangle : ShapeKind::Quadrilateral;
             if (best.type == RecognizedShapeType::Triangle && SnapRightTriangle(polygonVertices, snap)) {
                 result.type = RecognizedShapeType::RightTriangle;
+                kind = ShapeKind::RightTriangle;
             }
-            SampleClosedPolygon(polygonVertices, avgRadius, result.syntheticPoints);
+            DescribePolygon(result, kind, polygonVertices, avgRadius);
         }
         return result;
     }
 
     return result;
-}
-
-void ShapeRecognizer::SampleClosedPolygon(
-    const std::vector<StrokePoint>& vertices,
-    float radius,
-    std::vector<StrokePoint>& outPoints)
-{
-    if (vertices.size() < 3) return;
-    outPoints.reserve(vertices.size() + 1);
-    for (const auto& v : vertices) {
-        outPoints.emplace_back(v.x, v.y, radius);
-    }
-    // Seamlessly close loop back to first vertex
-    outPoints.emplace_back(vertices[0].x, vertices[0].y, radius);
-}
-
-void ShapeRecognizer::SampleEllipse(
-    float cx, float cy, float rx, float ry,
-    float angleRad,
-    float radius,
-    std::vector<StrokePoint>& outPoints)
-{
-    constexpr size_t kTotalSamples = 64;
-    outPoints.reserve(kTotalSamples + 1);
-    constexpr float kTwoPi = 6.28318530717958647692f;
-    const float cosA = std::cos(angleRad);
-    const float sinA = std::sin(angleRad);
-
-    for (size_t i = 0; i <= kTotalSamples; ++i) {
-        float theta = (static_cast<float>(i) / static_cast<float>(kTotalSamples)) * kTwoPi;
-        float lx = rx * std::cos(theta);
-        float ly = ry * std::sin(theta);
-        float x = cx + lx * cosA - ly * sinA;
-        float y = cy + lx * sinA + ly * cosA;
-        outPoints.emplace_back(x, y, radius);
-    }
 }
 
 } // namespace Folio
