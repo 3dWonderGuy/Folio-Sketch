@@ -23,7 +23,9 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
         // 1. Live Classification Card
         ImGui::SeparatorText("Live Geometric Classification");
         const auto& testPts = layerManager.IsLiveInkingActive() ? liveEngine.GetLiveModeledPoints() : layerManager.GetLastFinishedPoints();
-        Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(testPts, config);
+        Folio::ShapeRecognitionResult shapeResult;
+        if (layerManager.IsStrokeSnapped()) ImGui::TextDisabled("Snapped: detection is off for this stroke.");
+        else shapeResult = Folio::InkEngine::RecognizeShape(testPts, config);
 
         const char* shapeName = "None / Freehand";
         ImVec4 badgeColor = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);

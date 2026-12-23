@@ -14,19 +14,26 @@ struct TessDeleter {
 };
 using TessPtr = std::unique_ptr<TESStesselator, TessDeleter>;
 
-/// Runs libtess2 over one contour. Coordinates are made relative to the first point, because
-/// libtess2 works in float and canvas coordinates can be large.
-TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType) {
+/// Runs libtess2 over a boundary and its holes. Coordinates are made relative to the first point,
+/// because libtess2 works in float and canvas coordinates can be large. Holes must wind against the
+/// loop for the non-zero rule, which is how FindFillRegion returns them.
+TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType, FillHoles holes = {}) {
     if (loop.size() < 3) return nullptr;
-    std::vector<TESSreal> xy;
-    xy.reserve(loop.size() * 2);
-    for (const auto& p : loop) {
-        xy.push_back(static_cast<TESSreal>(p.x - loop[0].x));
-        xy.push_back(static_cast<TESSreal>(p.y - loop[0].y));
-    }
     TessPtr tess(tessNewTess(nullptr));
     if (!tess) return nullptr;
-    tessAddContour(tess.get(), 2, xy.data(), 2 * sizeof(TESSreal), static_cast<int>(loop.size()));
+    std::vector<TESSreal> xy;
+    const auto add = [&](std::span<const Point2D> contour) {
+        xy.clear();
+        for (const auto& p : contour) {
+            xy.push_back(static_cast<TESSreal>(p.x - loop[0].x));
+            xy.push_back(static_cast<TESSreal>(p.y - loop[0].y));
+        }
+        tessAddContour(tess.get(), 2, xy.data(), 2 * sizeof(TESSreal), static_cast<int>(contour.size()));
+    };
+    add(loop);
+    for (const auto& hole : holes) {
+        if (hole.size() >= 3) add(hole);
+    }
     const int winding = rule == FillRule::EvenOdd ? TESS_WINDING_ODD : TESS_WINDING_NONZERO;
     const TESSreal up[3] = {0.0f, 0.0f, 1.0f}; // fixed, so boundary contours have a known direction
     if (!tessTesselate(tess.get(), winding, elementType, 3, 2, up)) return nullptr;
@@ -34,8 +41,9 @@ TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType
 }
 
 /// A strip along each boundary, fading to transparent outwards
-void AppendFeather(std::span<const Point2D> loop, FillRule rule, uint32_t color, double widthMm, FillMesh& out) {
-    const TessPtr tess = Tessellate(loop, rule, TESS_BOUNDARY_CONTOURS);
+void AppendFeather(std::span<const Point2D> loop, FillRule rule, uint32_t color, double widthMm, FillMesh& out,
+                   FillHoles holes = {}) {
+    const TessPtr tess = Tessellate(loop, rule, TESS_BOUNDARY_CONTOURS, holes);
     if (!tess) return;
     const TESSreal* v = tessGetVertices(tess.get());
     const TESSindex* contours = tessGetElements(tess.get());
@@ -116,7 +124,8 @@ void Subdivide(FillMesh& mesh, double maxEdgeMm) {
 
 /// Calls span(u0, u1, row, place) for every stretch inside the loop, along parallel lines at angleRad
 template <typename Span>
-void ScanFill(std::span<const Point2D> loop, FillRule rule, double angleRad, double spacingMm, Span&& span) {
+void ScanFill(std::span<const Point2D> loop, FillHoles holes, FillRule rule, double angleRad, double spacingMm,
+              Span&& span) {
     const double c = std::cos(angleRad), s = std::sin(angleRad);
     std::vector<Point2D> r; // x along the lines, y across them
     double lo = 1e18, hi = -1e18;
@@ -136,10 +145,14 @@ void ScanFill(std::span<const Point2D> loop, FillRule rule, double angleRad, dou
         const double v = middle + row * spacing;
         if (std::min(v - lo, hi - v) < 0.2 * spacing) continue; // a line along the edge would stick out
         hits.clear();
-        for (size_t i = 0; i < r.size(); ++i) {
-            const Point2D a = r[i], b = r[(i + 1) % r.size()];
-            if ((a.y <= v) == (b.y <= v)) continue;
+        const auto cross = [&](Point2D a, Point2D b) {
+            if ((a.y <= v) == (b.y <= v)) return;
             hits.emplace_back(a.x + (v - a.y) / (b.y - a.y) * (b.x - a.x), b.y > a.y ? 1 : -1);
+        };
+        for (size_t i = 0; i < r.size(); ++i) cross(r[i], r[(i + 1) % r.size()]);
+        const auto turned = [&](Point2D p) { return Point2D{p.x * c + p.y * s, -p.x * s + p.y * c}; };
+        for (const auto& hole : holes) {
+            for (size_t i = 0; i < hole.size(); ++i) cross(turned(hole[i]), turned(hole[(i + 1) % hole.size()]));
         }
         std::sort(hits.begin(), hits.end());
         int winding = 0, crossings = 0;
@@ -179,8 +192,8 @@ double DistanceToSegment(Point2D p, Point2D a, Point2D b, Point2D& nearest) {
 } // namespace
 
 bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
-                    double featherMm) {
-    const TessPtr tess = Tessellate(loop, rule, TESS_POLYGONS);
+                    double featherMm, FillHoles holes) {
+    const TessPtr tess = Tessellate(loop, rule, TESS_POLYGONS, holes);
     if (!tess || tessGetElementCount(tess.get()) == 0) return false;
 
     const uint32_t base = static_cast<uint32_t>(out.vertices.size());
@@ -192,23 +205,24 @@ bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premu
     const TESSindex* e = tessGetElements(tess.get());
     for (int i = 0; i < 3 * tessGetElementCount(tess.get()); ++i) out.indices.push_back(base + static_cast<uint32_t>(e[i]));
 
-    if (featherMm > 0.0) AppendFeather(loop, rule, premulColorRgba, featherMm, out);
+    if (featherMm > 0.0) AppendFeather(loop, rule, premulColorRgba, featherMm, out, holes);
     return true;
 }
 
 void AppendFillFeather(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, double widthMm,
-                       FillMesh& out) {
-    if (widthMm > 0.0) AppendFeather(loop, rule, premulColorRgba, widthMm, out);
+                       FillMesh& out, FillHoles holes) {
+    if (widthMm > 0.0) AppendFeather(loop, rule, premulColorRgba, widthMm, out, holes);
 }
 
-bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm) {
+bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm,
+               FillHoles holes) {
     out.Clear();
     if (style.type == InfillType::None || loop.size() < 3) return false;
     const FillRule rule = style.evenOdd ? FillRule::EvenOdd : FillRule::NonZero;
     const uint32_t color = PackPremultipliedGpuColor(style.color);
     const double angle = style.angleDeg * 3.14159265358979323846 / 180.0;
 
-    if (style.type == InfillType::Solid) return TessellateFill(loop, rule, color, out.mesh, featherMm);
+    if (style.type == InfillType::Solid) return TessellateFill(loop, rule, color, out.mesh, featherMm, holes);
 
     Point2D lo{1e18, 1e18}, hi{-1e18, -1e18};
     for (const auto& p : loop) {
@@ -218,7 +232,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
 
     if (style.type == InfillType::LinearGradient || style.type == InfillType::RadialGradient) {
         constexpr uint32_t kInk = 0xFFFFFFFFu; // placeholder; the feather's outer vertices stay 0
-        if (!TessellateFill(loop, rule, kInk, out.mesh)) return false;
+        if (!TessellateFill(loop, rule, kInk, out.mesh, 0.0, holes)) return false;
         const bool radial = style.type == InfillType::RadialGradient;
         const Point2D middle{0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)};
         const double dx = std::cos(angle), dy = std::sin(angle);
@@ -229,7 +243,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
             radius = std::max(radius, std::hypot(p.x - middle.x, p.y - middle.y));
         }
         if (radial) Subdivide(out.mesh, radius / 10.0);
-        if (featherMm > 0.0) AppendFeather(loop, rule, kInk, featherMm, out.mesh);
+        if (featherMm > 0.0) AppendFeather(loop, rule, kInk, featherMm, out.mesh, holes);
         const uint32_t end = PackPremultipliedGpuColor(style.color2);
         for (auto& v : out.mesh.vertices) {
             if (v.colorRgba == 0u) continue;
@@ -256,7 +270,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
 
     if (style.type == InfillType::HatchDots) {
         const float dot = static_cast<float>(width);
-        ScanFill(loop, rule, angle, spacing, [&](double u0, double u1, int row, const auto& place) {
+        ScanFill(loop, holes, rule, angle, spacing, [&](double u0, double u1, int row, const auto& place) {
             const double shift = (row & 1) ? 0.5 * spacing : 0.0;
             for (double u = std::ceil((u0 + dot - shift) / spacing) * spacing + shift; u <= u1 - dot; u += spacing) {
                 emit(place(u), place(u), dot);
@@ -266,7 +280,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
         const auto lines = [&](double degrees) {
             const double a = degrees * 3.14159265358979323846 / 180.0 + angle;
             // The ends are pulled in by the radius, so the round caps do not stick out
-            ScanFill(loop, rule, a, spacing, [&](double u0, double u1, int, const auto& place) {
+            ScanFill(loop, holes, rule, a, spacing, [&](double u0, double u1, int, const auto& place) {
                 if (u1 - u0 > 2.0 * radius) emit(place(u0 + radius), place(u1 - radius), radius);
             });
         };

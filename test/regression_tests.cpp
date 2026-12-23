@@ -4,6 +4,7 @@
 #include "engine/ink_engine.hpp"
 #include "engine/brush/brush_composer.hpp"
 #include "engine/effects/snow_simulation.hpp"
+#include "pipelines/fill/region_fill.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
@@ -347,6 +348,89 @@ int main() {
         scene(false);
         assert(snow.SettledCount() == 0 && snow.FallingCount() >= settled);
         std::cout << "  ✓ Snow: collects on ink, vanishes over nothing, falls when the ink is removed." << std::endl;
+    }
+
+    // Paint bucket: areas made of several strokes, small gaps, islands, unbounded space
+    {
+        std::vector<Folio::FillBarrier> ink;
+        const auto line = [&](double x0, double y0, double x1, double y1, uint32_t id) {
+            ink.push_back({ { x0, y0 }, { x1, y1 }, 0.5, id });
+        };
+        const auto ring = [&](double cx, double cy, double r, uint32_t id) {
+            for (int i = 0; i < 48; ++i) {
+                const double a = i * 0.1309, b = (i + 1) * 0.1309;
+                line(cx + r * std::cos(a), cy + r * std::sin(a), cx + r * std::cos(b), cy + r * std::sin(b), id);
+            }
+        };
+        // A 40 x 30 box of four strokes that miss each other by 1 mm at one corner
+        line(0, 0, 40, 0, 1);
+        line(40, 0, 40, 30, 2);
+        line(40, 30, 0, 30, 3);
+        line(0, 30, 0, 2, 4);
+        auto area = Folio::FindFillRegion(ink, { 10, 10 });
+        assert(area.status == Folio::RegionStatus::Ok && area.holes.empty());
+        assert(area.areaMm2 > 1100.0 && area.areaMm2 < 1220.0);
+        assert((area.sources == std::vector<uint32_t>{ 1, 2, 3, 4 }));
+        assert(Folio::FindFillRegion(ink, { 60, 10 }).status == Folio::RegionStatus::Unbounded);
+        assert(Folio::FindFillRegion(ink, { 10, 0 }).status == Folio::RegionStatus::OnInk);
+        assert(Folio::FindFillRegion(ink, { 10, 10 }, { .maxAreaMm2 = 500.0 }).status == Folio::RegionStatus::TooBig);
+
+        ring(30, 15, 1.5, 5); // too small to matter: painted over
+        assert(Folio::FindFillRegion(ink, { 10, 10 }).holes.empty());
+        ring(15, 15, 6.0, 6); // left empty
+        area = Folio::FindFillRegion(ink, { 5, 5 });
+        assert(area.holes.size() == 1);
+        const auto shape = Folio::ShapeFromRegion(area);
+        Folio::FillGeometry fill;
+        assert(Folio::BuildFill(Folio::BuildOutline(shape), { .type = Folio::InfillType::Solid }, fill, 0.0,
+                                Folio::BuildHoles(shape)));
+        double covered = 0.0;
+        for (size_t i = 0; i < fill.mesh.indices.size(); i += 3) {
+            const auto &a = fill.mesh.vertices[fill.mesh.indices[i]], &b = fill.mesh.vertices[fill.mesh.indices[i + 1]],
+                       &c = fill.mesh.vertices[fill.mesh.indices[i + 2]];
+            covered += 0.5 * std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+        }
+        assert(std::abs(covered - area.areaMm2) < 0.05 * area.areaMm2);
+
+        ink.erase(ink.begin() + 1); // no right side any more
+        assert(Folio::FindFillRegion(ink, { 5, 5 }).status == Folio::RegionStatus::Unbounded);
+        // A 20 degree corner is filled to its tip, and a tap in a space narrower than the gap fills it
+        ink.clear();
+        line(0, 0, 40, 0, 1);
+        line(40, 0, 40, 14.56, 2);
+        line(40, 14.56, 0, 0, 3);
+        area = Folio::FindFillRegion(ink, { 30, 5 });
+        assert(area.status == Folio::RegionStatus::Ok);
+        assert(Folio::PointInFill(area.outline, { 4.5, 0.8 }));
+        ink.clear();
+        line(0, 0, 30, 0, 1);
+        line(30, 0, 30, 2.2, 2);
+        line(30, 2.2, 0, 2.2, 3);
+        line(0, 2.2, 0, 0, 4);
+        area = Folio::FindFillRegion(ink, { 15, 1.1 });
+        assert(area.status == Folio::RegionStatus::Ok && area.areaMm2 > 30.0);
+        // No slivers where lines cross: every visible spot up to the ink is painted, at several angles
+        for (const double degrees : { 15.0, 35.0, 60.0, 80.0 }) {
+            for (const double radius : { 0.3, 1.2 }) {
+                const double t = std::tan(degrees * 3.14159265 / 180.0);
+                const std::vector<Folio::FillBarrier> cross{ { { -5, 0 }, { 45, 0 }, radius, 1 },
+                                                             { { -5, -5 * t }, { 30, 30 * t }, radius, 2 },
+                                                             { { 25, -5 }, { 25, 30 * t + 5 }, radius, 3 } };
+                const auto wedge = Folio::FindFillRegion(cross, { 22, 11 * t });
+                assert(wedge.status == Folio::RegionStatus::Ok);
+                int bare = 0;
+                for (double x = 0.0; x < 25.0; x += 0.1) {
+                    for (double y = 0.0; y < 25.0 * t; y += 0.1) {
+                        const double fromFloor = y, fromSlope = (x * t - y) / std::sqrt(1.0 + t * t), fromWall = 25.0 - x;
+                        if (std::min({ fromFloor, fromSlope, fromWall }) < radius + 0.1) continue; // under ink, or too thin to see
+                        bare += !Folio::PointInFill(wedge.outline, { x, y });
+                    }
+                }
+                if (bare) std::cout << "    bare spots at " << degrees << " deg, r=" << radius << ": " << bare << std::endl;
+                assert(bare == 0);
+            }
+        }
+        std::cout << "  ✓ Paint bucket: several strokes, gaps, holes, unbounded and oversize areas." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

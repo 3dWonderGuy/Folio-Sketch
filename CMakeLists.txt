@@ -121,6 +121,7 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shapes/shape_geometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/effects/snow_simulation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/region_fill.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_presets.cpp"

@@ -23,6 +23,7 @@
 #include "core/canvas_material.hpp"
 #include "engine/ink_engine.hpp"
 #include "engine/effects/snow_simulation.hpp"
+#include "pipelines/fill/region_fill.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
@@ -60,6 +61,10 @@ struct DocumentStroke {
     bool hideOutline = false;               ///< Fill only: the edge is feathered instead
     Folio::FillGeometry fillGeometry{};     ///< Cache built from fillLoop and fill
     float fillScale = 0.0f;                 ///< Pixels per mm the cache was built for
+    std::vector<std::vector<Folio::Point2D>> fillHoles;
+    bool isFillObject = false;              ///< A bucket fill: its own object, with no ink of its own
+    uint32_t id = 0;                        ///< Given when a fill first needs to refer to the stroke
+    std::vector<uint32_t> borderIds;        ///< Fill objects: the strokes around it
 
     bool isRasterStroke = false;
     Folio::RasterBrushConfig rasterBrush{};
@@ -169,6 +174,10 @@ public:
 
     // Diagnostics & Modeler Replay
     void ReplayRawStroke();
+    /// The stroke being drawn, or the last one, was snapped to a shape: detection has nothing left to do
+    [[nodiscard]] bool IsStrokeSnapped() const noexcept {
+        return m_isStrokeActive ? m_liveEngine.IsStrokeSnapped() : m_lastWasSnapped;
+    }
     void HideLivePrediction() noexcept { m_liveEngine.HidePrediction(); }
     void InjectTestScribble();
     void LoadRepro114();
@@ -198,7 +207,10 @@ public:
     [[nodiscard]] Folio::SnowSettings& GetSnowSettings() noexcept { return m_snow.settings; }
 
     // Shapes and fill
-    void FillAt(double worldX, double worldY);      ///< Toggles the fill of the smallest closed shape there
+    void FillAt(double worldX, double worldY);      ///< Paint bucket: fills the enclosed area there
+    void BeginMove(double worldX, double worldY);
+    void ContinueMove(double worldX, double worldY);
+    void EndMove() noexcept { m_moving.clear(); }
     void AddShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined);
     void UpdateAddedShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined); ///< The last AddShape
     [[nodiscard]] Folio::Point2D VisibleCanvasCenter() const noexcept;
@@ -276,7 +288,14 @@ private:
     double m_liveStartSec = 0.0;    ///< Steady clock
     double m_lastSnowStepSec = 0.0;
     Folio::SnowSimulation m_snow;
+    bool   m_lastWasSnapped = false;
     bool   m_snowSceneDirty = true; ///< Strokes changed: clouds and solids must be read again
+    Folio::FillRegion m_spread;     ///< Paint still flowing into a new fill
+    uint32_t m_spreadId = 0;
+    double m_spreadStartSec = 0.0;
+    uint32_t m_nextStrokeId = 1;
+    std::vector<size_t> m_moving;
+    Folio::Point2D m_moveFrom;
     bool   m_snapRepaint = false;   ///< The freehand ink on screen must be replaced by the shape
     InspectorGui m_inspectorGui{};
 

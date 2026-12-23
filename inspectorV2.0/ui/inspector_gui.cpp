@@ -21,7 +21,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
     // Brushes (5) and Materials (6) respect funBrushMultiStroke, Shapes (7) respects keepShapes.
     bool isArtworkTab = ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
                         (currentWorkspaceTab == 7 && keepShapes);
-    if (currentWorkspaceTab != 7) fillTool = false; // its switch is only visible there
+    if (currentWorkspaceTab != 7) fillTool = moveTool = false; // their switches are only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
 
@@ -94,7 +94,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         // Two rows of workspace buttons: a single tab bar needs scrolling to reach the last ones
         static constexpr struct { const char* label; int tab; } kWorkspaces[] = {
             {"Modeler", 0}, {"Width", 1}, {"Post-process", 2}, {"Shapes", 7}, {"Recognizer", 3},
-            {"Brushes", 5}, {"Materials", 6}, {"Stroke Data", 8},
+            {"Brushes", 5}, {"AdvanceInk", 6}, {"Stroke Data", 8},
         };
         constexpr int kPerRow = 5;
         const float gap = ImGui::GetStyle().ItemSpacing.x;

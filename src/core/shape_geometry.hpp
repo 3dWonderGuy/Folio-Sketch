@@ -41,12 +41,16 @@ struct ShapeDefinition {
     /// Outline in a unit box (-0.5..0.5), scaled by width and height. When empty, the
     /// kind's standard outline is used.
     std::vector<Point2D> unitPoints;
+    std::vector<std::vector<Point2D>> unitHoles; ///< Areas left empty, in the same unit box
 
     [[nodiscard]] bool IsClosed() const noexcept { return kind != ShapeKind::Line && kind != ShapeKind::None; }
 };
 
 /// Boundary in world mm, first point not repeated. Curves stay within toleranceMm of the true shape.
 [[nodiscard]] std::vector<Point2D> BuildOutline(const ShapeDefinition& shape, double toleranceMm = 0.05);
+
+/// Boundaries of the shape's holes in world mm
+[[nodiscard]] std::vector<std::vector<Point2D>> BuildHoles(const ShapeDefinition& shape);
 
 /// Outline as stroke points of one radius, closed shapes returning to the start
 [[nodiscard]] std::vector<StrokePoint> BuildShapeStroke(const ShapeDefinition& shape, float radiusMm,

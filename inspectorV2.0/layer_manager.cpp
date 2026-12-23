@@ -93,6 +93,11 @@ void LayerManager::InitInputRouting() {
     // 1. Live Inking Fast Path (Bypass System)
     m_inputManager.onInkBegin = [this, updateTelemetry](const PointerPacket& pkt) {
         updateTelemetry(pkt);
+        if (m_inspectorGui.moveTool) {
+            BeginMove((pkt.x - m_canvasState.panX) / m_canvasState.Scale(),
+                      (pkt.y - m_canvasState.panY) / m_canvasState.Scale());
+            return;
+        }
         // Fill tool: a tap fills instead of drawing
         if (m_inspectorGui.fillTool) {
             FillAt((pkt.x - m_canvasState.panX) / m_canvasState.Scale(),
@@ -143,6 +148,11 @@ void LayerManager::InitInputRouting() {
 
     m_inputManager.onInkMove = [this, updateTelemetry](const PointerPacket& pkt) {
         updateTelemetry(pkt);
+        if (!m_moving.empty()) {
+            ContinueMove((pkt.x - m_canvasState.panX) / m_canvasState.Scale(),
+                         (pkt.y - m_canvasState.panY) / m_canvasState.Scale());
+            return;
+        }
         if (!m_isStrokeActive) return;
         m_lastX = pkt.x;
         m_lastY = pkt.y;
@@ -178,12 +188,14 @@ void LayerManager::InitInputRouting() {
         m_lastX = pkt.x;
         m_lastY = pkt.y;
         m_lastPressure = pkt.pressure;
+        EndMove();
 
         if (m_isStrokeActive) {
             Folio::FinishedStrokeData fin = m_liveEngine.FinishStroke();
             if (fin.rawModeledPoints.size() >= 2 && m_lastRawSamples.size() >= 2) {
                 m_lastRawModeledPoints = fin.rawModeledPoints;
                 m_lastFinishedPoints = fin.modeledPoints;
+                m_lastWasSnapped = fin.shape.kind != Folio::ShapeKind::None;
                 m_graphRawSamples = m_lastRawSamples;
             }
             m_docFboValid = false; // the next stroke may start before a full pass re-bakes this one in
@@ -326,6 +338,7 @@ double LayerManager::NowStrokeClockSec() const noexcept {
 }
 
 bool LayerManager::HasActiveAnimations() const noexcept {
+    if (m_spreadId != 0) return true;
     if (IsHoldPending()) return true; // a resting pen sends no events, so frames must be driven by time
     if (m_playLive) {
         for (const auto& st : m_documentStrokes) {
@@ -694,6 +707,9 @@ void LayerManager::RebuildSnowScene() {
         for (size_t i = 0; i < stroke.fillLoop.size(); ++i) {
             m_snow.AddSolid(stroke.fillLoop[i], stroke.fillLoop[(i + 1) % stroke.fillLoop.size()], 0.0f);
         }
+        for (const auto& hole : stroke.fillHoles) {
+            for (size_t i = 0; i < hole.size(); ++i) m_snow.AddSolid(hole[i], hole[(i + 1) % hole.size()], 0.0f);
+        }
     }
     m_snow.EndScene();
     m_snowSceneDirty = false;
@@ -752,9 +768,23 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 if (stroke.fillScale != m_canvasState.Scale()) {
                     stroke.fillScale = m_canvasState.Scale();
                     Folio::BuildFill(stroke.fillLoop, stroke.fill, stroke.fillGeometry,
-                                     stroke.hideOutline ? 1.0 / m_canvasState.Scale() : 0.0);
+                                     stroke.hideOutline ? 1.0 / m_canvasState.Scale() : 0.0, stroke.fillHoles);
                 }
                 const Folio::FillGeometry& fill = stroke.fillGeometry;
+                const double flowed = stroke.id == m_spreadId && m_spreadId != 0
+                                          ? (SteadySec() - m_spreadStartSec) / 0.45 : 1.0;
+                if (flowed < 1.0) { // the paint is still on its way
+                    Folio::ColorRgba ink = stroke.fill.color;
+                    const Folio::Backends::CapsuleBrush layer{ .opacity = ink.a / 255.0f, .unionOverlap = true };
+                    ink.a = 255;
+                    std::vector<Folio::CapsuleInstance> paint;
+                    Folio::BuildSpreadInstances(m_spread, 1.0 - (1.0 - flowed) * (1.0 - flowed),
+                                                Folio::InkEngine::PackGpuColor(ink), paint);
+                    m_capsuleRenderer.UploadInstances(paint);
+                    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, layer, false, surfaceTransformMatrix);
+                    continue;
+                }
+                if (stroke.id == m_spreadId) m_spreadId = 0;
                 m_fillRenderer.Render(fill.mesh, transform, vpWidth, vpHeight, surfaceTransformMatrix);
                 if (!fill.lines.empty()) {
                     const Folio::Backends::CapsuleBrush layer{ .opacity = fill.lineOpacity,
@@ -1389,33 +1419,161 @@ Folio::Point2D LayerManager::VisibleCanvasCenter() const noexcept {
              (0.55f * static_cast<float>(m_viewHeight) - m_canvasState.panY) / m_canvasState.Scale() };
 }
 
-void LayerManager::FillAt(double worldX, double worldY) {
-    DocumentStroke* target = nullptr;
-    std::vector<Folio::Point2D> targetLoop;
-    double targetArea = 0.0;
-    for (auto& stroke : m_documentStrokes) {
-        std::vector<Folio::Point2D> loop = stroke.fillLoop; // an outline-less shape keeps its own
-        if (!stroke.hideOutline) {
-            const double width = stroke.points.empty() ? 0.0 : 2.0 * stroke.points.front().r;
-            if (!Folio::FindFillLoop(stroke.points, std::max(1.0, width), loop)) continue;
-        }
-        if (!Folio::PointInFill(loop, { worldX, worldY })) continue;
-        const double area = Folio::FillArea(loop);
-        if (target && area >= targetArea) continue;
-        target = &stroke;
-        targetLoop = std::move(loop);
-        targetArea = area;
-    }
-    if (!target) return;
+namespace {
 
-    const Folio::InfillStyle style = m_inspectorGui.FillStyle();
-    if (!target->fillLoop.empty() && target->fill == style && !target->hideOutline) {
-        target->fillLoop.clear(); // second tap with the same style removes the fill
-    } else {
-        target->fillLoop = std::move(targetLoop);
-        target->fill = style;
+bool InFill(const DocumentStroke& stroke, Folio::Point2D p) {
+    if (!Folio::PointInFill(stroke.fillLoop, p)) return false;
+    for (const auto& hole : stroke.fillHoles) {
+        if (Folio::PointInFill(hole, p)) return false;
     }
-    target->fillScale = 0.0f;
+    return true;
+}
+
+} // namespace
+
+void LayerManager::FillAt(double worldX, double worldY) {
+    const Folio::Point2D at{ worldX, worldY };
+    const Folio::InfillStyle style = m_inspectorGui.FillStyle();
+    auto& status = m_inspectorGui.fillStatus;
+    const auto changed = [&] {
+        m_docFboValid = false;
+        m_snowSceneDirty = true;
+        if (onDocumentDirty) onDocumentDirty();
+    };
+
+    // Tapping a fill again restyles it, or removes it when the style is the same
+    for (size_t i = m_documentStrokes.size(); i-- > 0;) {
+        auto& stroke = m_documentStrokes[i];
+        if (!stroke.isFillObject || !InFill(stroke, at)) continue;
+        if (stroke.fill == style) {
+            m_documentStrokes.erase(m_documentStrokes.begin() + static_cast<std::ptrdiff_t>(i));
+            status = "Fill removed";
+        } else {
+            stroke.fill = style;
+            stroke.fillScale = 0.0f;
+            status = "Fill restyled";
+        }
+        m_addedShapeIndex = SIZE_MAX;
+        changed();
+        return;
+    }
+
+    std::vector<Folio::FillBarrier> barriers;
+    for (auto& stroke : m_documentStrokes) {
+        if (stroke.isFillObject || stroke.recipe.emitsSnow) continue;
+        if (stroke.id == 0) stroke.id = m_nextStrokeId++;
+        const size_t before = barriers.size();
+        if (!stroke.customInstances.empty()) {
+            for (const auto& c : stroke.customInstances) {
+                barriers.push_back({ { c.pointA.x, c.pointA.y }, { c.pointB.x, c.pointB.y },
+                                     std::max(c.radii.x, c.radii.y), stroke.id });
+            }
+        } else if (!stroke.hideOutline) {
+            for (size_t i = 1; i < stroke.points.size(); ++i) {
+                const auto &a = stroke.points[i - 1], &b = stroke.points[i];
+                barriers.push_back({ { a.x, a.y }, { b.x, b.y }, b.r, stroke.id });
+            }
+        }
+        if (barriers.size() == before) { // a shape that is only a fill
+            for (size_t i = 0; i < stroke.fillLoop.size(); ++i) {
+                barriers.push_back({ stroke.fillLoop[i], stroke.fillLoop[(i + 1) % stroke.fillLoop.size()], 0.0, stroke.id });
+            }
+        }
+    }
+
+    Folio::RegionFillSettings settings;
+    settings.gapMm = m_inspectorGui.fillGapMm;
+    settings.maxAreaMm2 = 100.0 * m_inspectorGui.fillMaxAreaCm2;
+    Folio::FillRegion region = Folio::FindFillRegion(barriers, at, settings);
+    switch (region.status) {
+        case Folio::RegionStatus::Unbounded: status = "Not filled: that area is open"; return;
+        case Folio::RegionStatus::TooBig:    status = "Not filled: area is over the size limit"; return;
+        case Folio::RegionStatus::TooSmall:  status = "Not filled: area is too small"; return;
+        case Folio::RegionStatus::OnInk:     status = "Not filled: tap inside, not on a line"; return;
+        case Folio::RegionStatus::Ok:        break;
+    }
+
+    const Folio::ShapeDefinition shape = Folio::ShapeFromRegion(region);
+    DocumentStroke object;
+    object.isFillObject = object.hideOutline = true;
+    object.id = m_nextStrokeId++;
+    object.fillLoop = Folio::BuildOutline(shape);
+    object.fillHoles = Folio::BuildHoles(shape);
+    object.fill = style;
+    object.borderIds = region.sources;
+
+    // Under all ink, over earlier fills
+    size_t index = 0;
+    while (index < m_documentStrokes.size() && m_documentStrokes[index].isFillObject) ++index;
+    m_documentStrokes.insert(m_documentStrokes.begin() + static_cast<std::ptrdiff_t>(index), std::move(object));
+    m_addedShapeIndex = SIZE_MAX;
+
+    char text[64];
+    std::snprintf(text, sizeof(text), "Filled %.1f cm2, %zu border stroke(s)", region.areaMm2 / 100.0, region.sources.size());
+    status = text;
+    m_spreadId = m_documentStrokes[index].id;
+    m_spread = std::move(region);
+    m_spreadStartSec = SteadySec();
+    changed();
+}
+
+void LayerManager::BeginMove(double worldX, double worldY) {
+    m_moving.clear();
+    m_moveFrom = { worldX, worldY };
+    size_t picked = SIZE_MAX;
+    // Ink lies over fills, so look for a stroke first
+    for (size_t i = m_documentStrokes.size(); i-- > 0 && picked == SIZE_MAX;) {
+        const auto& stroke = m_documentStrokes[i];
+        if (stroke.isFillObject) continue;
+        for (const auto& p : stroke.points) {
+            if (std::hypot(p.x - worldX, p.y - worldY) <= p.r + 2.0) { picked = i; break; }
+        }
+    }
+    for (size_t i = m_documentStrokes.size(); i-- > 0 && picked == SIZE_MAX;) {
+        const auto& stroke = m_documentStrokes[i];
+        if (!stroke.fillLoop.empty() && InFill(stroke, m_moveFrom)) picked = i;
+    }
+    if (picked == SIZE_MAX) return;
+
+    m_moving.push_back(picked);
+    if (!m_inspectorGui.lockFills) return;
+    // Everything joined to it through a fill comes along
+    for (size_t head = 0; head < m_moving.size(); ++head) {
+        const auto& from = m_documentStrokes[m_moving[head]];
+        for (size_t i = 0; i < m_documentStrokes.size(); ++i) {
+            const auto& other = m_documentStrokes[i];
+            const auto borders = [](const DocumentStroke& fill, const DocumentStroke& ink) {
+                return ink.id != 0 && std::find(fill.borderIds.begin(), fill.borderIds.end(), ink.id) != fill.borderIds.end();
+            };
+            if ((borders(from, other) || borders(other, from)) &&
+                std::find(m_moving.begin(), m_moving.end(), i) == m_moving.end()) {
+                m_moving.push_back(i);
+            }
+        }
+    }
+}
+
+void LayerManager::ContinueMove(double worldX, double worldY) {
+    const double dx = worldX - m_moveFrom.x, dy = worldY - m_moveFrom.y;
+    m_moveFrom = { worldX, worldY };
+    const auto shift = [dx, dy](auto& points) {
+        for (auto& p : points) { p.x += dx; p.y += dy; }
+    };
+    for (const size_t i : m_moving) {
+        auto& stroke = m_documentStrokes[i];
+        shift(stroke.points);
+        shift(stroke.fillLoop);
+        for (auto& hole : stroke.fillHoles) shift(hole);
+        for (auto& c : stroke.customInstances) {
+            c.pointA.x += static_cast<float>(dx);
+            c.pointA.y += static_cast<float>(dy);
+            c.pointB.x += static_cast<float>(dx);
+            c.pointB.y += static_cast<float>(dy);
+        }
+        stroke.fillScale = 0.0f;
+    }
+    m_spreadId = 0;
+    m_addedShapeIndex = SIZE_MAX;
     m_docFboValid = false;
     m_snowSceneDirty = true;
     if (onDocumentDirty) onDocumentDirty();
@@ -1445,6 +1603,7 @@ void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool fi
 
 void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points) {
     m_lastFinishedPoints = std::move(points);
+    m_lastWasSnapped = false;
     if (!m_documentStrokes.empty() && !m_lastFinishedPoints.empty()) {
         auto& st = m_documentStrokes.back();
         st.points = m_lastFinishedPoints;
@@ -1528,7 +1687,11 @@ void LayerManager::ClearDocument() {
     m_graphRawSamples.clear();
     m_lastRawModeledPoints.clear();
     m_lastFinishedPoints.clear();
+    m_lastWasSnapped = false;
     m_snow.Clear();
+    m_spreadId = 0;
+    m_moving.clear();
+    m_inspectorGui.fillStatus.clear();
     m_snowSceneDirty = true;
     m_isStrokeActive = false;
     m_docFboValid = false;

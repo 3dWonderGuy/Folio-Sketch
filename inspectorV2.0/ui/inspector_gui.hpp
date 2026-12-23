@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 /**
  * =========================================================================================
  * @file inspectorV2.0/ui/inspector_gui.hpp
@@ -37,6 +38,11 @@ struct InspectorGui {
 
     // Shapes and fill (tab 4)
     bool fillTool          = false;                              ///< A tap fills instead of drawing
+    bool moveTool          = false;                              ///< A drag moves a fill or a stroke
+    bool lockFills         = false;                              ///< A fill and its border strokes move together
+    float fillGapMm        = 1.5f;                               ///< Openings the paint does not leak through
+    float fillMaxAreaCm2   = 300.0f;                             ///< This app refuses larger areas
+    std::string fillStatus;                                      ///< What the last tap did
     bool keepShapes        = true;                               ///< Do not clear the canvas on each stroke
     float fillColor[4]     = { 0.0f, 0.47f, 0.83f, 0.45f };
     bool shapeFilled       = true;

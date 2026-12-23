@@ -16,7 +16,12 @@ void RenderTabShapes(InspectorGui& gui, LayerManager& layerManager, bool& needsR
     if (gui.currentWorkspaceTab != 7) return;
 
     ImGui::SeparatorText("Shapes & Fill");
-    ImGui::Checkbox("Fill tool: tap inside a shape to fill it", &gui.fillTool);
+    if (ImGui::Checkbox("Paint bucket: tap an enclosed area", &gui.fillTool) && gui.fillTool) gui.moveTool = false;
+    ImGui::SliderFloat("Bridge gaps up to", &gui.fillGapMm, 0.0f, 5.0f, "%.1f mm");
+    ImGui::SliderFloat("Refuse areas over", &gui.fillMaxAreaCm2, 5.0f, 1000.0f, "%.0f cm2");
+    if (!gui.fillStatus.empty()) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.2f, 1.0f), "%s", gui.fillStatus.c_str());
+    if (ImGui::Checkbox("Move tool: drag a fill or a stroke", &gui.moveTool) && gui.moveTool) gui.fillTool = false;
+    ImGui::Checkbox("Lock fills to their border strokes", &gui.lockFills);
     ImGui::Checkbox("Keep strokes on the canvas", &gui.keepShapes);
     static constexpr const char* kPatterns[] = { "Solid", "Dashed", "Dotted", "Dash-dot" };
     int pattern = static_cast<int>(layerManager.GetActiveStyle().pattern);

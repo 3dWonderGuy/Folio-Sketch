@@ -40,11 +40,11 @@ struct FillMesh {
  * @return false when the loop encloses nothing.
  */
 bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
-                    double featherMm = 0.0);
+                    double featherMm = 0.0, std::span<const std::vector<Point2D>> holes = {});
 
 /// Appends only the fading border that featherMm adds in TessellateFill
 void AppendFillFeather(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, double widthMm,
-                       FillMesh& out);
+                       FillMesh& out, std::span<const std::vector<Point2D>> holes = {});
 
 /// Everything needed to draw one InfillStyle: triangles for solid and gradient fills,
 /// capsules for hatch lines and dots
@@ -59,8 +59,12 @@ struct FillGeometry {
     }
 };
 
+/// Further boundaries inside a loop that are left empty
+using FillHoles = std::span<const std::vector<Point2D>>;
+
 /// Replaces `out`. featherMm softens the edge of a fill that has no outline (see TessellateFill).
-bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0);
+bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0,
+               FillHoles holes = {});
 
 /// Area the loop encloses under the fill rule
 [[nodiscard]] double FillArea(std::span<const Point2D> loop, FillRule rule = FillRule::NonZero);

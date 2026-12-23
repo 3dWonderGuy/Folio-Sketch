@@ -169,7 +169,8 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
                                         9.0f, IM_COL32(255, 60, 60, 255), 16);
         }
 
-        Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
+        Folio::ShapeRecognitionResult shapeResult; // stays empty once the ink already is the shape
+        if (!layerManager.IsStrokeSnapped()) shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
         if (shapeResult.type != Folio::RecognizedShapeType::None) {
             if (gui.showRecognizedShapeOverlay && shapeResult.syntheticPoints.size() >= 2) {
                 const ImU32 cyanGreenCol = IM_COL32(0, 255, 190, 235);

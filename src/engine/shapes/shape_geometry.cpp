@@ -131,6 +131,19 @@ ShapeDefinition ShapeFromPolygon(ShapeKind kind, const std::vector<Point2D>& ver
     return s;
 }
 
+std::vector<std::vector<Point2D>> BuildHoles(const ShapeDefinition& s) {
+    const double cs = std::cos(s.rotationRad), sn = std::sin(s.rotationRad);
+    std::vector<std::vector<Point2D>> holes;
+    for (const auto& unit : s.unitHoles) {
+        auto& hole = holes.emplace_back();
+        for (const auto& p : unit) {
+            const double x = p.x * s.width, y = p.y * s.height;
+            hole.push_back({s.center.x + x * cs - y * sn, s.center.y + x * sn + y * cs});
+        }
+    }
+    return holes;
+}
+
 ShapeDefinition ShapeFromLine(Point2D a, Point2D b) {
     ShapeDefinition s;
     s.kind = ShapeKind::Line;
