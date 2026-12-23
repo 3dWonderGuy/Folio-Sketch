@@ -41,10 +41,22 @@ struct InspectorGui {
 
     std::vector<float> arcLengthPlotSamples;
 
-    void Render(LayerManager& layerManager, int fbWidth, int fbHeight, bool& needsRedraw);
+    /// panelsOnly skips the canvas overlays: used to refresh the windows while a stroke is being drawn
+    void Render(LayerManager& layerManager, int fbWidth, int fbHeight, bool& needsRedraw, bool panelsOnly = false);
     void RenderTelemetryHud(LayerManager& layerManager, bool drawOpaqueBackdrop = false,
                             int* outX = nullptr, int* outY = nullptr, int* outW = nullptr, int* outH = nullptr);
 };
+
+// Shared hover tooltip helper for explaining options physically
+inline void HelpTooltip(const char* text) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_None)) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
 
 // Internal tab renderers (implemented in inspectorV2.0/ui/tabs/)
 void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
@@ -54,6 +66,8 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
 void RenderTabCanvas(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
+void RenderTabStrokeData(LayerManager& layerManager);
+void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw);
 
 // Canvas overlay rendering (implemented in inspectorV2.0/ui/diagnostics_overlay.cpp)
 void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight, bool drawBackgroundGrid = true);

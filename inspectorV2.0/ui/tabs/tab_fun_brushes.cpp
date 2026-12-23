@@ -86,7 +86,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         ImGui::PopStyleColor();
 
         ImGui::SeparatorText("Quick Macro Controls");
-        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.baseWidth, 1.0f, 50.0f, "%.1f px");
+        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,

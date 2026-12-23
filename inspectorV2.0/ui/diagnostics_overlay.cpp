@@ -26,8 +26,8 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
     float scaleY = (static_cast<float>(fbHeight) / winH);
 
     auto toScreen = [&](float wx, float wy) -> ImVec2 {
-        float sx = wx * canvas.zoom + canvas.panX;
-        float sy = wy * canvas.zoom + canvas.panY;
+        float sx = wx * canvas.Scale() + canvas.panX;
+        float sy = wy * canvas.Scale() + canvas.panY;
         return ImVec2(sx / scaleX, sy / scaleY);
     };
 
@@ -36,7 +36,7 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
         float panScreenX = canvas.panX / scaleX;
         float panScreenY = canvas.panY / scaleY;
 
-        const float stepPx = std::clamp(50.0f * canvas.zoom, 16.0f, 200.0f);
+        const float stepPx = std::clamp(10.0f * canvas.Scale(), 16.0f, 200.0f);
         const ImU32 gridCol = IM_COL32(36, 42, 52, 220);
         float startX = std::fmod(panScreenX, stepPx);
         float startY = std::fmod(panScreenY, stepPx);
@@ -125,7 +125,7 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
         const ImU32 discCol = IM_COL32(255, 165, 60, 175);
         for (const auto& pt : activeCenterline) {
             ImVec2 center = toScreen(static_cast<float>(pt.x), static_cast<float>(pt.y));
-            float rScreen = std::max(1.0f, pt.r * canvas.zoom);
+            float rScreen = std::max(1.0f, pt.r * canvas.Scale());
             bgDrawList->AddCircle(center, rScreen, discCol, 24, 1.0f);
         }
     }
@@ -168,6 +168,32 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
     // 8. Shape Snapping & Recognition Overlays (Workspace 4)
     if (gui.currentWorkspaceTab == 3 && (gui.showRecognizedShapeOverlay || gui.showShapeBoundingBox) && !activeCenterline.empty()) {
         const auto activeConfig = liveEngine.GetConfig();
+
+        // Chord from start to pen, plus a red dot where the stroke last stopped counting as a line
+        const auto& first = activeCenterline.front();
+        float travelled = 0.0f;
+        bool isLine = true;
+        size_t brokeAt = 0;
+        for (size_t i = 1; i < activeCenterline.size(); ++i) {
+            const auto& p = activeCenterline[i];
+            travelled += static_cast<float>(std::hypot(p.x - activeCenterline[i - 1].x, p.y - activeCenterline[i - 1].y));
+            const float chord = static_cast<float>(std::hypot(p.x - first.x, p.y - first.y));
+            if (chord < 3.0f) continue; // too short to judge
+            const bool passes = (travelled - chord) / chord <= activeConfig.shapeSnapping.lineStraightnessRatio;
+            if (isLine && !passes) brokeAt = i;
+            if (passes) brokeAt = 0;
+            isLine = passes;
+        }
+        const ImVec2 chordStart = toScreen(static_cast<float>(first.x), static_cast<float>(first.y));
+        const ImVec2 chordEnd = toScreen(static_cast<float>(activeCenterline.back().x),
+                                         static_cast<float>(activeCenterline.back().y));
+        bgDrawList->AddLine(chordStart, chordEnd, IM_COL32(255, 255, 255, 150), 1.0f);
+        if (brokeAt > 0) {
+            bgDrawList->AddCircleFilled(toScreen(static_cast<float>(activeCenterline[brokeAt].x),
+                                                 static_cast<float>(activeCenterline[brokeAt].y)),
+                                        9.0f, IM_COL32(255, 60, 60, 255), 16);
+        }
+
         Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
         if (shapeResult.type != Folio::RecognizedShapeType::None) {
             if (gui.showRecognizedShapeOverlay && shapeResult.syntheticPoints.size() >= 2) {

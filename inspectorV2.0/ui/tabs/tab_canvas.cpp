@@ -75,7 +75,7 @@ void RenderTabCanvas(InspectorGui& gui, LayerManager& layerManager, bool& needsR
         }
 
         ImGui::SeparatorText("Brush Controls");
-        styleDirty |= ImGui::SliderFloat("Stroke Width", &style.baseWidth, 1.0f, 50.0f, "%.1f px");
+        styleDirty |= ImGui::SliderFloat("Stroke Width", &style.baseWidth, 0.1f, 13.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,

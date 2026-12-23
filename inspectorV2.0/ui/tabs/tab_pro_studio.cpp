@@ -129,7 +129,7 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
         ImGui::Columns(1);
 
         ImGui::SeparatorText("Size, Pigment & Tip Silhouette");
-        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.baseWidth, 1.0f, 60.0f, "%.1f mm");
+        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,

@@ -86,20 +86,25 @@ void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool
 
         configDirty |= ImGui::Checkbox("Enable RDP Simplification",
                                        &config.postProcessing.enableSimplification);
+        HelpTooltip("Removes redundant collinear points after pen-up to shrink memory/file size while keeping the stroke's shape.");
 
         if (config.postProcessing.enableSimplification) {
             configDirty |= ImGui::SliderFloat("Simplification Tolerance (mm)",
                                               &config.postProcessing.simplificationToleranceMm,
                                               0.001f, 0.150f, "%.4f mm");
+            HelpTooltip("Maximum distance a point can deviate from the straight line before it must be kept. Higher = fewer points.");
             configDirty |= ImGui::SliderFloat("Max Turn Angle (deg)",
                                               &config.postProcessing.simplificationMaxTurnDeg,
                                               0.5f, 30.0f, "%.1f°");
+            HelpTooltip("Forces a point to be kept if the stroke bends sharper than this angle.");
             configDirty |= ImGui::SliderFloat("Radius Change Tolerance",
                                               &config.postProcessing.simplificationRadiusTolerance,
                                               0.01f, 0.50f, "%.2f");
+            HelpTooltip("Forces a point to be kept if stroke thickness changes by more than this fraction.");
             configDirty |= ImGui::SliderFloat("Min Joint Cap Angle (deg)",
                                               &config.postProcessing.minTurnAngleForJointCapDeg,
                                               0.5f, 20.0f, "%.1f°");
+            HelpTooltip("Minimum corner angle required to draw a rounded joint cap between two segments.");
         }
 
         // 4. Visual Diagnostics Overlays
