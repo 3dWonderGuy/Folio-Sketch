@@ -65,12 +65,7 @@ void RenderPressureCurve(const LayerManager& layerManager, const InkingConfig& c
 } // namespace
 
 void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("2. Width & Dynamics")) {
-        if (gui.currentWorkspaceTab != 1) {
-            gui.currentWorkspaceTab = 1;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 1) {
         auto& liveEngine = layerManager.GetLiveEngine();
         auto config = liveEngine.GetConfig();
         auto& style = layerManager.GetActiveStyle();
@@ -261,7 +256,6 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

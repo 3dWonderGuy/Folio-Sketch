@@ -20,7 +20,7 @@ namespace Folio {
 // =============================================================================
 
 enum class BrushPreset : uint8_t {
-    BallpointPen = 0,
+    BallpointPen = 0, ///< Same as Standard Solid; kept so stored values still load
     Marker,
     FountainPen,
     Highlighter,

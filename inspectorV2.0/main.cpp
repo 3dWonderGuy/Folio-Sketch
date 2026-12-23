@@ -397,8 +397,9 @@ int main(int argc, char* argv[]) {
             SDL_PushEvent(&wake);
         }
         holdWasPending = holdPending;
-        if (uiFramesOwed > 0) {
-            --uiFramesOwed;
+        const bool uiBehind = mgr.NeedsUiFrame(); // pen strokes queue input in ImGui too
+        if (uiFramesOwed > 0 || uiBehind) {
+            if (uiFramesOwed > 0) --uiFramesOwed;
             Folio::Backends::RequestAndroidFrontBufferFlush();
         }
     };
@@ -793,6 +794,7 @@ int main(int argc, char* argv[]) {
         presenter.SetLiveInkingState(isLiveInking);
 
         if (docRefreshDue && presenter.BeginDocPass(&fbWidth, &fbHeight)) {
+            needsRedraw = false; // buttons pressed during this frame set it again
             layerManager.RenderDocumentCanvas(fbWidth, fbHeight);
 
             ImGui_ImplOpenGL3_NewFrame();
@@ -822,7 +824,7 @@ int main(int argc, char* argv[]) {
             telem.inputToSwapMs = static_cast<float>(SDL_GetTicksNS() - newestInputNs) / 1e6f;
             hasNewMotionInput = false;
         }
-        needsRedraw = false;
+        if (layerManager.NeedsUiFrame()) needsRedraw = true;
     }
 
     presenter.Shutdown();

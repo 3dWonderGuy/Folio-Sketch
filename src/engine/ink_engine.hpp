@@ -294,6 +294,10 @@ private:
     /// Maps raw Google Modeler physics result to calibrated, dynamic StrokePoint
     StrokePoint ToStrokePoint(const ink::stroke_model::Result& res) const;
 
+    /// The modeler's copy of a pen sample, on a clock that stops while the pen rests.
+    /// False if the sample should not reach the modeler at all.
+    bool ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out);
+
     /// Ingests new physics samples into live centerline points
     void ProcessPhysicsResults(const std::vector<ink::stroke_model::Result>& results);
 
@@ -324,6 +328,12 @@ private:
     float m_smoothedFlow = 1.0f;
     double m_lastModeledTimeSec = 0.0;
     double m_lastPointTimeSec = 0.0;
+
+    // Rest handling: see ToModelSample
+    double m_modelTimeSec = 0.0;  ///< Clock the modeler runs on
+    double m_fedTimeSec = 0.0;    ///< Real time of the last sample the modeler got
+    double m_restUsedSec = 0.0;   ///< Rest time the modeler has seen in the current pause
+    double m_restX = 0.0, m_restY = 0.0;
     float m_lastHeadingRad = 0.0f;
     bool m_hasHeading = false;
     float m_currentTurnAngleRad = 0.0f;

@@ -45,6 +45,7 @@ struct CanvasState {
 struct DocumentStroke {
     std::vector<Folio::StrokePoint> points;
     uint32_t color = 0;
+    float baseWidth = 1.0f;          ///< Brush size the recipe was built with
     Folio::Backends::CapsuleBrush brush{};
     Folio::BrushRecipe recipe{};
     std::vector<Folio::CapsuleInstance> customInstances{};
@@ -154,6 +155,8 @@ public:
     // Callbacks
     std::function<void()> onDocumentDirty; ///< Triggered when strokes commit or canvas pans
 
+    void RenderGrid(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
+
     // Render Passes
     void RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool renderStrokes = true);
     void RenderLiveInking(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr);
@@ -179,9 +182,17 @@ public:
     [[nodiscard]] bool HoldBarRect(int& x, int& y, int& w, int& h) const noexcept; ///< False while hidden
     void RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix); ///< Mid-stroke UI update
     bool HandleTouchForImGui(float x, float y, InputPhase phase);
+
+    /// True while the UI still needs frames: ImGui takes queued input one step per frame,
+    /// so an event-driven host must keep drawing until it has caught up.
+    [[nodiscard]] bool NeedsUiFrame() noexcept;
     void ShutdownImGui();
 
     void ClearDocument();
+
+    /// Replays the committed brush strokes in order, as they were drawn, with their animations
+    void PlayAnimations();
+    [[nodiscard]] bool IsPlaying() const noexcept { return m_playStartSec >= 0.0; }
 
     // Shapes and fill
     void FillAt(double worldX, double worldY);      ///< Toggles the fill of the smallest closed shape there
@@ -255,8 +266,10 @@ private:
     bool   m_isTestbedMode = true;
     bool   m_glInitialized = false;
     bool   m_imguiInitialized = false;
+    int m_uiSettleFrames = 0; // one frame after the queue empties, to show the result
     bool   m_touchCapturedByImGui = false;
     float  m_holdProgress = 0.0f;
+    double m_playStartSec = -1.0;   ///< Steady clock; negative while not replaying
     bool   m_snapRepaint = false;   ///< The freehand ink on screen must be replaced by the shape
     InspectorGui m_inspectorGui{};
 

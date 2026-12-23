@@ -198,9 +198,10 @@ std::string BuildStrokeReport(LayerManager& layerManager) {
     AppendLine(out, "thinning: start=%.0f full=%.0f minRatio=%.2f filterMs=%.0f thinMm=%.1f recoverMm=%.1f",
                d.velocityDeadzoneSpeed, d.velocityThinningMaxSpeed, d.velocityMinWidthRatio,
                d.speedSmoothingMs, d.thinningDistanceMm, d.recoveryDistanceMm);
-    AppendLine(out, "physics: spring=%.6f drag=%.1f outputHz=%.0f normalProjection=%d",
+    AppendLine(out, "physics: spring=%.6f drag=%.1f outputHz=%.0f normalProjection=%d restLimitMs=%.0f restRadius=%.3f",
                config.physics.springMassConstant, config.physics.dragConstant,
-               config.physics.minOutputRateHz, config.physics.useStrokeNormalProjection);
+               config.physics.minOutputRateHz, config.physics.useStrokeNormalProjection,
+               config.physics.restTimeLimitMs, config.physics.restRadiusMm);
     AppendLine(out, "filters: wobble=%d loopMitigation=%d loopSpeed=%.0f..%.0f loopStrength=%.2f..%.2f",
                config.filters.enableWobble, config.filters.enableLoopMitigation,
                config.filters.loopSpeedLowerBound, config.filters.loopSpeedUpperBound,
@@ -224,8 +225,8 @@ std::string BuildStrokeReport(LayerManager& layerManager) {
 
 } // namespace
 
-void RenderTabStrokeData(LayerManager& layerManager) {
-    if (!ImGui::BeginTabItem("8. Stroke Data")) return;
+void RenderTabStrokeData(InspectorGui& gui, LayerManager& layerManager) {
+    if (gui.currentWorkspaceTab != 8) return;
 
     const auto& raw = layerManager.GetGraphRawSamples();
     if (raw.size() < 2) {
@@ -247,8 +248,6 @@ void RenderTabStrokeData(LayerManager& layerManager) {
         ImGui::Text("Last stroke: %zu events", raw.size());
         if (copiedChars > 0) ImGui::Text(kExportDone, copiedChars);
     }
-
-    ImGui::EndTabItem();
 }
 
 } // namespace Folio::V2

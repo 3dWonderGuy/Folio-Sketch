@@ -14,12 +14,7 @@
 namespace Folio::V2 {
 
 void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("1. Modeler (Centerline & Filters)")) {
-        if (gui.currentWorkspaceTab != 0) {
-            gui.currentWorkspaceTab = 0;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 0) {
         auto& inkEngine = layerManager.GetLiveEngine();
         auto config = inkEngine.GetConfig();
         bool configDirty = false;
@@ -46,11 +41,17 @@ void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needs
                                               0.00005f, 0.00500f, "%.5f");
             HelpTooltip("Stiffness of the virtual spring pulling the ink tip toward your pen. Higher = snappier and closer to raw input; lower = heavier, smoother lag.");
             configDirty |= ImGui::SliderFloat("drag_coefficient (gamma)", &config.physics.dragConstant,
-                                              10.0f, 200.0f, "%.1f");
+                                              10.0f, 300.0f, "%.1f");
             HelpTooltip("Air/paper friction damping the spring. Higher = less overshoot and wobble around sharp turns; lower = bouncier curves.");
             configDirty |= ImGui::SliderFloat("min_output_rate (Hz)", &config.physics.minOutputRateHz,
                                               60.0f, 480.0f, "%.0f Hz");
             HelpTooltip("Minimum number of modeled ink samples generated per second. Higher = smoother curves on fast strokes, slightly more CPU work.");
+            configDirty |= ImGui::SliderFloat("rest_time_limit (ms)", &config.physics.restTimeLimitMs,
+                                              0.0f, 50.0f, "%.0f ms");
+            HelpTooltip("How much of a pen pause the model sees. Higher lets the tip spring back to the resting pen, which draws a hook. 0 turns this fix off.");
+            configDirty |= ImGui::SliderFloat("rest_radius (mm)", &config.physics.restRadiusMm,
+                                              0.0f, 0.5f, "%.3f mm");
+            HelpTooltip("Pen movement smaller than this counts as resting. Raise it if a jittery pen still hooks; too high affects slow writing.");
             configDirty |= ImGui::SliderFloat("endOfStrokeStoppingDist (mm)", &config.physics.endOfStrokeStoppingDistanceMm,
                                               0.001f, 0.100f, "%.4f mm");
             HelpTooltip("How close the trailing spring tip must get to your lift point before stopping when you pick up the pen. Smaller = tighter tail snap.");
@@ -204,7 +205,6 @@ void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needs
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

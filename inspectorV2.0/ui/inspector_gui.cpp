@@ -17,13 +17,11 @@ namespace Folio::V2 {
 void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight, bool& needsRedraw, bool panelsOnly) {
     ImGuiIO& io = ImGui::GetIO();
 
-    // Sync testbed mode: Tabs 0, 1, 2, 3 are single-stroke testbeds.
-    // Tab 4 (Canvas & Document) is multi-stroke artwork canvas.
-    // Tab 5 (Brush Studio) & Tab 6 (Pro Studio) respect funBrushMultiStroke toggle.
-    bool isArtworkTab = (currentWorkspaceTab == 4) ||
-                        ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
-                        (currentWorkspaceTab == 3 && keepShapes);
-    if (currentWorkspaceTab != 3) fillTool = false; // its switch is only visible there
+    // Sync testbed mode: most tabs are single-stroke testbeds.
+    // Brushes (5) and Materials (6) respect funBrushMultiStroke, Shapes (7) respects keepShapes.
+    bool isArtworkTab = ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
+                        (currentWorkspaceTab == 7 && keepShapes);
+    if (currentWorkspaceTab != 7) fillTool = false; // its switch is only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
 
@@ -93,17 +91,36 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         }
         ImGui::NewLine();
 
-        if (ImGui::BeginTabBar("InspectorWorkspaces", ImGuiTabBarFlags_None)) {
-            RenderTabModeler(*this, layerManager, needsRedraw);
-            RenderTabDynamics(*this, layerManager, needsRedraw);
-            RenderTabPostProcessing(*this, layerManager, needsRedraw);
-            RenderTabShapeSnapping(*this, layerManager, needsRedraw);
-            RenderTabCanvas(*this, layerManager, needsRedraw);
-            RenderTabFunBrushes(*this, layerManager, needsRedraw);
-            RenderTabProStudio(*this, layerManager, needsRedraw);
-            RenderTabStrokeData(layerManager);
-            ImGui::EndTabBar();
+        // Two rows of workspace buttons: a single tab bar needs scrolling to reach the last ones
+        static constexpr struct { const char* label; int tab; } kWorkspaces[] = {
+            {"Modeler", 0}, {"Width", 1}, {"Post-process", 2}, {"Shapes", 7}, {"Recognizer", 3},
+            {"Brushes", 5}, {"Materials", 6}, {"Stroke Data", 8},
+        };
+        constexpr int kPerRow = 5;
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float buttonWidth = (ImGui::GetContentRegionAvail().x - gap * (kPerRow - 1)) / kPerRow;
+        ImGui::Separator();
+        for (int i = 0; i < IM_ARRAYSIZE(kWorkspaces); ++i) {
+            if (i % kPerRow != 0) ImGui::SameLine();
+            const bool selected = currentWorkspaceTab == kWorkspaces[i].tab;
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
+            if (ImGui::Button(kWorkspaces[i].label, ImVec2(buttonWidth, 0.0f)) && !selected) {
+                currentWorkspaceTab = kWorkspaces[i].tab;
+                needsRedraw = true;
+            }
+            ImGui::PopStyleColor();
         }
+        ImGui::Separator();
+
+        RenderTabModeler(*this, layerManager, needsRedraw);
+        RenderTabDynamics(*this, layerManager, needsRedraw);
+        RenderTabPostProcessing(*this, layerManager, needsRedraw);
+        RenderTabShapes(*this, layerManager, needsRedraw);
+        RenderTabShapeSnapping(*this, layerManager, needsRedraw);
+        RenderTabFunBrushes(*this, layerManager, needsRedraw);
+        RenderTabProStudio(*this, layerManager, needsRedraw);
+        RenderTabStrokeData(*this, layerManager);
 
         ImGui::End();
     }

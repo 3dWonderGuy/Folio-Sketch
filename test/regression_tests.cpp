@@ -2,6 +2,7 @@
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
 #include "engine/ink_engine.hpp"
+#include "engine/brush/brush_composer.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
@@ -235,6 +236,62 @@ int main() {
         assert(std::abs(tipRadius(30.0) - 0.5f) < 1e-3f);
         assert(tipRadius(500.0) < 0.3f);
         std::cout << "  ✓ Speed thinning: slow strokes unchanged, fast strokes thinned." << std::endl;
+    }
+
+    // A pause mid-stroke: its length must not change the ink, so the tip never settles and hooks
+    {
+        const auto turn = [](double pauseSec, bool samplesWhileResting) {
+            Folio::InkingConfig config;
+            config.prediction.enable = false;
+            Folio::InkEngine engine;
+            engine.SetConfig(config);
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, Folio::StrokeStyle{});
+            double t = 1.0, x = 0.0;
+            for (int i = 0; i < 20; ++i) engine.AppendPoint(x += 1.0, 0.0, 0.5f, t += 0.004);
+            const double resumeAt = t + pauseSec;
+            while (samplesWhileResting && t + 0.004 < resumeAt - 1e-9) engine.AppendPoint(x, 0.0, 0.5f, t += 0.004);
+            t = resumeAt;
+            for (int i = 1; i <= 20; ++i) engine.AppendPoint(x, i * 1.0, 0.5f, t += 0.004);
+            return engine.FinishStroke().modeledPoints;
+        };
+        for (const bool resting : {false, true}) {
+            const auto shortPause = turn(0.1, resting);
+            const auto longPause = turn(0.5, resting);
+            assert(shortPause.size() == longPause.size());
+            for (size_t i = 0; i < shortPause.size(); ++i) {
+                assert(std::hypot(shortPause[i].x - longPause[i].x, shortPause[i].y - longPause[i].y) < 0.01);
+            }
+            assert(longPause.back().timestampSec > 1.6); // points keep the pen's clock
+        }
+        std::cout << "  ✓ Pen pauses: the tip does not spring back during a rest." << std::endl;
+    }
+
+    // Brushes: waves keep their shape on sparse strokes, and a flat nib does not turn with the path
+    {
+        const auto presets = Folio::BrushComposer::CreateFolioPresets();
+        const auto build = [&](const char* name, double toX, double toY) {
+            const auto it = std::find_if(presets.begin(), presets.end(), [&](const auto& r) { return r.name == name; });
+            assert(it != presets.end());
+            const std::vector<Folio::StrokePoint> sparse{ { 0.0, 0.0, 1.5f, 0.8f }, { toX, toY, 1.5f, 0.8f } };
+            std::vector<Folio::CapsuleInstance> out;
+            Folio::InkEngine::BuildBrushCapsules(sparse, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *it, 0.0, out);
+            return out;
+        };
+
+        float highest = 0.0f;
+        for (const auto& c : build("Lace Ribbon", 60.0, 0.0)) highest = std::max(highest, std::abs(c.pointA.y));
+        assert(highest > 0.9f); // the strands swing 1.05 mm; two points alone would give a straight line
+
+        for (const auto& [x, y] : { std::pair{ 20.0, 0.0 }, std::pair{ 0.0, 20.0 }, std::pair{ 14.0, -14.0 } }) {
+            const auto nib = build("Calligraphy Chisel", x, y);
+            for (size_t i = 0; i < nib.size(); ++i) {
+                assert(std::abs((nib[i].pointB.x - nib[i].pointA.x) + (nib[i].pointB.y - nib[i].pointA.y)) < 1e-3f);
+                if (i > 0) assert(std::hypot(nib[i].pointA.x - nib[i - 1].pointA.x, nib[i].pointA.y - nib[i - 1].pointA.y)
+                                  <= nib[i].radii.x); // neighbouring stamps overlap: no gaps
+            }
+        }
+        for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
+        std::cout << "  ✓ Brushes: waves on sparse strokes, flat nib, preset list." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

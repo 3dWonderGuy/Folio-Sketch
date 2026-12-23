@@ -216,25 +216,17 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     {
         BrushRecipe r;
         r.name = "Calligraphy Chisel";
-        r.description = "Google Calligraphy: Direction-sensitive chisel nib with thick downstrokes and thin cross-strokes.";
+        r.description = "Broad-edge nib held at 45 degrees: thick going down-right, thin going up-right.";
+        r.unionOverlap = true;
 
-        r.AddCoat("Chisel Nib", CoatRole::BasePigment, 0.50f)
-         .BindDirectionToWidth(1.15f, 0.85f, -0.785398f);
+        r.AddCoat("Chisel Nib", CoatRole::BasePigment, 1.2f).SetChiselNib(3.5f);
 
         presets.push_back(r);
     }
 
     // =========================================================================
-    // 8-11. Standard Pens: Ballpoint, Marker, Fountain, Highlighter
+    // 8-10. Standard Pens: Marker, Fountain, Highlighter
     // =========================================================================
-    {
-        BrushRecipe r;
-        r.name = "Ballpoint Pen";
-        r.description = "Thin, crisp, near-constant-width line.";
-        r.usePressure = true;
-        r.AddCoat("Ink", CoatRole::BasePigment, 0.40f);
-        presets.push_back(r);
-    }
     {
         BrushRecipe r;
         r.name = "Marker";
@@ -416,7 +408,7 @@ BrushRecipe BrushComposer::GetPresetRecipe(BrushPreset preset) {
     };
 
     switch (preset) {
-        case BrushPreset::BallpointPen:  return findByName("Ballpoint Pen");
+        case BrushPreset::BallpointPen:  return findByName("Standard Solid");
         case BrushPreset::Marker:        return findByName("Marker");
         case BrushPreset::FountainPen:   return findByName("Fountain Pen");
         case BrushPreset::Highlighter:       return findByName("Highlighter");
@@ -434,7 +426,7 @@ BrushRecipe BrushComposer::GetPresetRecipe(BrushPreset preset) {
             return r;
         }
     }
-    return findByName("Ballpoint Pen");
+    return findByName("Standard Solid");
 }
 
 BrushRecipe BrushComposer::CreateBallpoint() { return GetPresetRecipe(BrushPreset::BallpointPen); }

@@ -16,12 +16,7 @@
 namespace Folio::V2 {
 
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("7. Pro Studio (Materials)")) {
-        if (gui.currentWorkspaceTab != 6) {
-            gui.currentWorkspaceTab = 6;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 6) {
         auto& material = layerManager.GetCanvasMaterial();
         auto& brush = layerManager.GetActiveRasterBrush();
         auto& style = layerManager.GetActiveStyle();
@@ -188,7 +183,6 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

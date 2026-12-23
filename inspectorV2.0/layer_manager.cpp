@@ -92,6 +92,10 @@ void LayerManager::InitInputRouting() {
                    (pkt.y - m_canvasState.panY) / m_canvasState.Scale());
             return;
         }
+        if (IsPlaying()) { // drawing ends a replay
+            m_playStartSec = -1.0;
+            m_docFboValid = false;
+        }
         m_isStrokeActive = true;
         m_wetUploadedModeledCount = 0;
         m_prevPredictionDirtyRect.valid = false;
@@ -181,6 +185,7 @@ void LayerManager::InitInputRouting() {
                 stroke.color  = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
                 stroke.brush  = m_activeBrush;
                 stroke.recipe = m_activeRecipe;
+                stroke.baseWidth = m_activeStyle.baseWidth;
                 stroke.finishTimestampSec = pkt.timestampSec;
                 stroke.pattern = m_activeStyle.pattern;
                 if (m_useProRasterPipeline) {
@@ -206,6 +211,7 @@ void LayerManager::InitInputRouting() {
                 stroke.color  = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
                 stroke.brush  = m_activeBrush;
                 stroke.recipe = m_activeRecipe;
+                stroke.baseWidth = m_activeStyle.baseWidth;
                 if (m_useProRasterPipeline) {
                     stroke.isRasterStroke = true;
                     stroke.rasterBrush = m_activeRasterBrush;
@@ -308,6 +314,7 @@ double LayerManager::NowStrokeClockSec() const noexcept {
 
 bool LayerManager::HasActiveAnimations() const noexcept {
     if (IsHoldPending()) return true; // a resting pen sends no events, so frames must be driven by time
+    if (IsPlaying()) return true;
     if (m_isStrokeActive && (m_activeRecipe.isAnimated || m_activeRecipe.settlingDurationSec > 0.0f)) {
         return true;
     }
@@ -331,7 +338,7 @@ void LayerManager::RefreshSettlingStroke() {
         st.points, Folio::ColorRgba(
             static_cast<uint8_t>(st.color & 0xFF), static_cast<uint8_t>((st.color >> 8) & 0xFF),
             static_cast<uint8_t>((st.color >> 16) & 0xFF), 255),
-        m_activeStyle.baseWidth, st.recipe, now, st.customInstances, st.finishTimestampSec
+        st.baseWidth, st.recipe, now, st.customInstances, st.finishTimestampSec
     );
 }
 
@@ -519,6 +526,17 @@ void LayerManager::DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTr
     glDisable(GL_SCISSOR_TEST);
 }
 
+bool LayerManager::NeedsUiFrame() noexcept {
+    if (!m_imguiInitialized || ImGui::GetCurrentContext() == nullptr) return false;
+    if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) {
+        m_uiSettleFrames = 1;
+        return true;
+    }
+    if (m_uiSettleFrames == 0) return false;
+    --m_uiSettleFrames;
+    return true;
+}
+
 bool LayerManager::HandleTouchForImGui(float x, float y, InputPhase phase) {
     // Only the render thread may create the UI (it owns the GL context); touches before the first frame pass through
     if (!m_imguiInitialized) return false;
@@ -620,6 +638,65 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
     DrawHoldBar(vpWidth, vpHeight, surfaceTransformMatrix);
 }
 
+namespace {
+
+double SteadySec() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The part of a stroke that had been drawn `seconds` after it started
+std::vector<Folio::StrokePoint> DrawnSoFar(const std::vector<Folio::StrokePoint>& points, double seconds) {
+    const double until = points.front().timestampSec + seconds;
+    size_t n = 1;
+    while (n < points.size() && points[n].timestampSec <= until) ++n;
+    std::vector<Folio::StrokePoint> drawn(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(n));
+    if (n < points.size()) { // part way into the next segment
+        const auto &a = points[n - 1], &b = points[n];
+        const double span = b.timestampSec - a.timestampSec;
+        const double t = span > 0.0 ? std::clamp((until - a.timestampSec) / span, 0.0, 1.0) : 0.0;
+        Folio::StrokePoint tip = a;
+        tip.x += (b.x - a.x) * t;
+        tip.y += (b.y - a.y) * t;
+        tip.r += (b.r - a.r) * static_cast<float>(t);
+        tip.timestampSec += span * t;
+        drawn.push_back(tip);
+    }
+    return drawn;
+}
+
+} // namespace
+
+void LayerManager::PlayAnimations() {
+    if (m_documentStrokes.empty()) return;
+    m_playStartSec = SteadySec();
+    m_docFboValid = false;
+    if (onDocumentDirty) onDocumentDirty();
+}
+
+// Part of the paper, so it is drawn before the ink
+void LayerManager::RenderGrid(int vpWidth, int vpHeight, const float* surfaceTransformMatrix) {
+    const float scale = std::max(m_canvasState.Scale(), 1e-4f);
+    const float stepPx = std::clamp(10.0f * scale, 16.0f, 200.0f);
+    const uint32_t color = Folio::InkEngine::PackGpuColor(Folio::ColorRgba(36, 42, 52, 255));
+
+    std::vector<Folio::CapsuleInstance> lines;
+    const auto add = [&](float ax, float ay, float bx, float by) { // screen pixels
+        Folio::CapsuleInstance line{};
+        line.pointA = { (ax - m_canvasState.panX) / scale, (ay - m_canvasState.panY) / scale };
+        line.pointB = { (bx - m_canvasState.panX) / scale, (by - m_canvasState.panY) / scale };
+        line.radii = { 0.5f / scale, 0.5f / scale };
+        line.colorRgba = line.colorRgbaEnd = color;
+        lines.push_back(line);
+    };
+    const auto first = [&](float pan) { return std::fmod(std::fmod(pan, stepPx) + stepPx, stepPx); };
+    for (float x = first(m_canvasState.panX); x < vpWidth; x += stepPx) add(x, 0.0f, x, static_cast<float>(vpHeight));
+    for (float y = first(m_canvasState.panY); y < vpHeight; y += stepPx) add(0.0f, y, static_cast<float>(vpWidth), y);
+
+    const Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, scale);
+    m_capsuleRenderer.UploadInstances(lines);
+    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, Folio::Backends::CapsuleBrush{}, false, surfaceTransformMatrix);
+}
+
 void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix, bool renderStrokes) {
     EnsureGl();
     RefreshSettlingStroke();
@@ -634,6 +711,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
         static_cast<float>(m_canvasState.paperColor.a) / 255.0f
     );
     glClear(GL_COLOR_BUFFER_BIT);
+    RenderGrid(vpWidth, vpHeight, surfaceTransformMatrix);
 
     bool isModeler = (m_inspectorGui.currentWorkspaceTab == 0);
     bool shouldRenderStrokes = renderStrokes && (!isModeler || m_inspectorGui.showSolidMeshInModeler);
@@ -641,7 +719,23 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
     if (shouldRenderStrokes) {
         Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
 
+        // A replay draws one stroke after another, each with its own clock
+        const bool playing = IsPlaying();
+        const double playSec = playing ? SteadySec() - m_playStartSec : 0.0;
+        double startAt = 0.0;
+        bool stillPlaying = false;
+
         for (auto& stroke : m_documentStrokes) {
+            const bool replayed = playing && !stroke.recipe.empty() && !stroke.isRasterStroke && stroke.points.size() > 1;
+            double local = 0.0, duration = 0.0, settledAt = 0.0;
+            if (replayed) {
+                duration = std::max(0.0, stroke.points.back().timestampSec - stroke.points.front().timestampSec);
+                local = playSec - startAt;
+                startAt += duration + 0.2;
+                settledAt = duration + stroke.recipe.settlingDurationSec + 0.1;
+                stillPlaying |= local < settledAt;
+                if (local <= 0.0) continue; // not started yet
+            }
             if (!stroke.fillLoop.empty()) {
                 if (stroke.fillScale != m_canvasState.Scale()) {
                     stroke.fillScale = m_canvasState.Scale();
@@ -658,6 +752,21 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 }
             }
             if (stroke.hideOutline) continue;
+            if (replayed) {
+                const double t = std::min(local, settledAt);
+                const double began = stroke.points.front().timestampSec;
+                std::vector<Folio::CapsuleInstance> frame;
+                Folio::InkEngine::BuildBrushCapsules(
+                    DrawnSoFar(stroke.points, t),
+                    Folio::ColorRgba(static_cast<uint8_t>(stroke.color & 0xFF), static_cast<uint8_t>((stroke.color >> 8) & 0xFF),
+                                     static_cast<uint8_t>((stroke.color >> 16) & 0xFF), 255),
+                    stroke.baseWidth, stroke.recipe, began + t, frame, local >= duration ? began + duration : 0.0);
+                if (local >= settledAt) stroke.customInstances = frame; // keep the finished pose
+                m_capsuleRenderer.UploadInstances(frame);
+                m_capsuleRenderer.Render(transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
+                                         surfaceTransformMatrix);
+                continue;
+            }
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
                 m_rasterDabRenderer.UploadDabs(stroke.rasterDabs);
                 m_rasterDabRenderer.Render(
@@ -690,6 +799,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 );
             }
         }
+        if (playing && !stillPlaying) m_playStartSec = -1.0;
     }
 
     glFlush();
@@ -1129,7 +1239,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         ImGui_ImplOpenGL3_SetSurfaceTransform(mat);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
-        RenderDiagnosticsOverlay(m_inspectorGui, *this, vpWidth, vpHeight, /*drawBackgroundGrid=*/false);
+        RenderDiagnosticsOverlay(m_inspectorGui, *this, vpWidth, vpHeight);
         ImGui::Render();
         ApplyTransformedScissor(unionRect, vpWidth, vpHeight, mat);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1204,6 +1314,7 @@ void LayerManager::ReplayRawStroke() {
         st.brush = m_activeBrush;
         st.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         st.recipe = m_activeRecipe;
+        st.baseWidth = m_activeStyle.baseWidth;
         if (m_useProRasterPipeline) {
             st.isRasterStroke = true;
             st.rasterBrush = m_activeRasterBrush;
@@ -1229,6 +1340,7 @@ void LayerManager::ReplayRawStroke() {
         stroke.brush = m_activeBrush;
         stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         stroke.recipe = m_activeRecipe;
+        stroke.baseWidth = m_activeStyle.baseWidth;
         if (m_useProRasterPipeline) {
             stroke.isRasterStroke = true;
             stroke.rasterBrush = m_activeRasterBrush;
@@ -1314,6 +1426,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
         st.brush = m_activeBrush;
         st.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         st.recipe = m_activeRecipe;
+        st.baseWidth = m_activeStyle.baseWidth;
         if (m_useProRasterPipeline) {
             st.isRasterStroke = true;
             st.rasterBrush = m_activeRasterBrush;
@@ -1339,6 +1452,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
         stroke.brush = m_activeBrush;
         stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         stroke.recipe = m_activeRecipe;
+        stroke.baseWidth = m_activeStyle.baseWidth;
         if (m_useProRasterPipeline) {
             stroke.isRasterStroke = true;
             stroke.rasterBrush = m_activeRasterBrush;
@@ -1381,7 +1495,13 @@ void LayerManager::AddDocumentStroke(DocumentStroke stroke) {
 void LayerManager::ClearDocument() {
     m_liveEngine.CancelStroke();
     m_documentStrokes.clear();
-            m_addedShapeIndex = SIZE_MAX;
+    m_addedShapeIndex = SIZE_MAX;
+    // The diagnostic overlays draw the last stroke from these
+    m_lastRawSamples.clear();
+    m_graphRawSamples.clear();
+    m_lastRawModeledPoints.clear();
+    m_lastFinishedPoints.clear();
+    m_playStartSec = -1.0;
     m_isStrokeActive = false;
     m_docFboValid = false;
 
@@ -1410,6 +1530,7 @@ void LayerManager::RebuildDocumentCustomInstances() {
     } else {
         auto& stroke = m_documentStrokes.back();
         stroke.recipe = m_activeRecipe;
+        stroke.baseWidth = m_activeStyle.baseWidth;
         if (!m_activeRecipe.empty() && !stroke.points.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,

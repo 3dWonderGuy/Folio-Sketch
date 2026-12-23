@@ -9,18 +9,40 @@
 #include "inspectorV2.0/layer_manager.hpp"
 #include "engine/ink_engine.hpp"
 #include <imgui.h>
+#include <algorithm>
 #include <vector>
 #include <string>
 
 namespace Folio::V2 {
 
-void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("6. Brush Studio (Cahier)")) {
-        if (gui.currentWorkspaceTab != 5) {
-            gui.currentWorkspaceTab = 5;
-            needsRedraw = true;
-        }
+namespace {
 
+// Adds or removes the travelling wave of the Jelly Wobble brush, on any brush
+void SetWobble(Folio::BrushRecipe& recipe, bool on) {
+    bool timed = false;
+    for (auto& coat : recipe.coats) {
+        std::erase_if(coat.modulators, [](const Folio::BrushModulator& m) {
+            return m.waveform == Folio::ModulatorWaveform::TravelingWaveJelly;
+        });
+        if (on && coat.emissionMode == Folio::CoatEmissionMode::ContinuousRibbon) {
+            coat.Bind(Folio::ModulatorSource::TimeSinceInput, Folio::ModulatorTarget::RadiusScale,
+                      Folio::ModulatorWaveform::TravelingWaveJelly, 1.0f, 0.25f, 0.5f);
+        }
+        for (const auto& m : coat.modulators) {
+            timed |= m.source == Folio::ModulatorSource::TimeSinceInput ||
+                     m.source == Folio::ModulatorSource::TimeSinceStrokeEnd ||
+                     m.source == Folio::ModulatorSource::TimeSeconds;
+        }
+    }
+    recipe.isAnimated = timed;
+    if (on) recipe.settlingDurationSec = std::max(recipe.settlingDurationSec, 0.95f);
+    else if (!timed) recipe.settlingDurationSec = 0.0f;
+}
+
+} // namespace
+
+void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
+    if (gui.currentWorkspaceTab == 5) {
         static std::vector<Folio::BrushRecipe> s_presets = Folio::InkEngine::GetBuiltInBrushPresets();
         auto& activeRecipe = layerManager.GetActiveRecipe();
         int activeIdx = layerManager.GetActivePresetIndex();
@@ -49,6 +71,11 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         ImGui::SameLine();
         if (ImGui::Checkbox("Multi-Stroke Mode", &gui.funBrushMultiStroke)) {
             layerManager.SetTestbedMode(!gui.funBrushMultiStroke);
+            needsRedraw = true;
+        }
+        if (ImGui::Button(layerManager.IsPlaying() ? "Restart animation" : "Play drawing & animations",
+                          ImVec2(-1.0f, 30.0f))) {
+            layerManager.PlayAnimations();
             needsRedraw = true;
         }
 
@@ -134,7 +161,14 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             s_freqMultiplier = 1.0f;
         }
 
-        ImGui::Checkbox("Live Wobble Animation", &activeRecipe.isAnimated);
+        bool wobble = false;
+        for (const auto& coat : activeRecipe.coats) {
+            for (const auto& m : coat.modulators) wobble |= m.waveform == Folio::ModulatorWaveform::TravelingWaveJelly;
+        }
+        if (ImGui::Checkbox("Wobble animation", &wobble)) {
+            SetWobble(activeRecipe, wobble);
+            recipeModified = true;
+        }
 
         ImGui::SeparatorText("Pen Behavior (applies to every brush)");
         recipeModified |= ImGui::Checkbox("Pressure", &activeRecipe.usePressure);
@@ -323,7 +357,6 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

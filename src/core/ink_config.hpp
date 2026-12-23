@@ -55,6 +55,10 @@ struct InkingConfig {
         float minOutputRateHz              = 180.0f;           // Minimum physics update frequency; upsamples slow stylus movements to eliminate stepped corners
         float endOfStrokeStoppingDistanceMm = 0.01f;           // Euclidean distance threshold to consider the trailing pen tip fully settled at stroke lift (for internal model system)
         int   endOfStrokeMaxIterations     = 40;               // Maximum relaxation iterations executed on pen-up (Hard limit on interations to avoid infinite loops in case of numerical instability)
+        // Pen pauses. A pen that stops mid-stroke (at a corner) lets the spring pull the tip back onto it,
+        // which draws a hook when the pen leaves again. So the model's clock stops while the pen rests.
+        float restTimeLimitMs              = 8.0f;             // How much of one pause the model sees. Higher = tip settles back more (hook); 0 = fix off
+        float restRadiusMm                 = 0.05f;            // Movement smaller than this is resting. Raise if a jittery pen still hooks; too high affects slow writing
         bool  enableAngleUpsampling        = true;             // Inserts intermediate vertices on sharp turn, prevents corner cutting
         float maxEstimatedAngleRad         = 0.06f;            // Angular turn threshold (~3.4 deg) triggering intermediate curve subdivision
         bool  useStrokeNormalProjection    = false;            // Projects spring-mass offset perpendicular to stroke tangent to mitigate corner cutting (recommended for high-damping, low-mass configurations)

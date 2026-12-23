@@ -1,7 +1,7 @@
 /**
  * =========================================================================================
  * @file inspectorV2.0/ui/diagnostics_overlay.cpp
- * @brief Canvas Background DrawList Diagnostics (Splines, Predictions, Nodes, Shapes)
+ * @brief Canvas Background DrawList Diagnostics (Splines, Predictions, Nodes, Shapes; the grid is part of the canvas)
  * =========================================================================================
  */
 
@@ -15,7 +15,7 @@
 
 namespace Folio::V2 {
 
-void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight, bool drawBackgroundGrid) {
+void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight) {
     ImDrawList* bgDrawList = ImGui::GetBackgroundDrawList();
     ImGuiIO& io = ImGui::GetIO();
     const auto& canvas = layerManager.GetCanvasState();
@@ -30,31 +30,6 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
         float sy = wy * canvas.Scale() + canvas.panY;
         return ImVec2(sx / scaleX, sy / scaleY);
     };
-
-    // 0. Blueprint Background Grid
-    if (drawBackgroundGrid) {
-        float panScreenX = canvas.panX / scaleX;
-        float panScreenY = canvas.panY / scaleY;
-
-        const float stepPx = std::clamp(10.0f * canvas.Scale(), 16.0f, 200.0f);
-        const ImU32 gridCol = IM_COL32(36, 42, 52, 220);
-        float startX = std::fmod(panScreenX, stepPx);
-        float startY = std::fmod(panScreenY, stepPx);
-        if (startX < 0.0f) startX += stepPx;
-        if (startY < 0.0f) startY += stepPx;
-
-        for (float x = startX; x < winW; x += stepPx) {
-            bgDrawList->AddLine(ImVec2(x, 0.0f), ImVec2(x, winH), gridCol, 1.0f);
-        }
-        for (float y = startY; y < winH; y += stepPx) {
-            bgDrawList->AddLine(ImVec2(0.0f, y), ImVec2(winW, y), gridCol, 1.0f);
-        }
-    }
-
-    // Workspace 5 (Canvas & Document) is pure artwork mode: skip all testbed diagnostic overlays
-    if (gui.currentWorkspaceTab == 4) {
-        return;
-    }
 
     auto& liveEngine = layerManager.GetLiveEngine();
     const auto& livePoints = liveEngine.GetLiveModeledPoints();

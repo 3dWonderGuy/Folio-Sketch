@@ -65,8 +65,7 @@ struct InspectorGui {
     }
 
     // Workspace & theme selection
-    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 4: Canvas & Document, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials)
-    int canvasThemePreset         = 0; // 0: Dark Charcoal Grid (#171A1F), 1: AMOLED Black, 2: Blueprint Blue, 3: Light Paper
+    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials), 7: Shapes & Fill, 8: Stroke Data
     bool funBrushMultiStroke      = true; // Allow multi-stroke drawing while in Brush Studio / Pro Studio tabs
 
     std::vector<float> arcLengthPlotSamples;
@@ -92,14 +91,14 @@ inline void HelpTooltip(const char* text) {
 void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
+void RenderTabShapes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
-void RenderTabCanvas(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
-void RenderTabStrokeData(LayerManager& layerManager);
+void RenderTabStrokeData(InspectorGui& gui, LayerManager& layerManager);
 void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw);
 
 // Canvas overlay rendering (implemented in inspectorV2.0/ui/diagnostics_overlay.cpp)
-void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight, bool drawBackgroundGrid = true);
+void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight);
 
 } // namespace Folio::V2

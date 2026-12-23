@@ -12,12 +12,7 @@
 namespace Folio::V2 {
 
 void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("3. Post-Processing & Simplification")) {
-        if (gui.currentWorkspaceTab != 2) {
-            gui.currentWorkspaceTab = 2;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 2) {
         auto& liveEngine = layerManager.GetLiveEngine();
         auto config = liveEngine.GetConfig();
         bool configDirty = false;
@@ -132,7 +127,6 @@ void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

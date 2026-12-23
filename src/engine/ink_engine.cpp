@@ -71,6 +71,10 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
     m_smoothedFlow = 1.0f;
     m_lastPointTimeSec = timeSec;
     m_lastModeledTimeSec = timeSec;
+    m_modelTimeSec = m_fedTimeSec = timeSec;
+    m_restUsedSec = 0.0;
+    m_restX = worldX;
+    m_restY = worldY;
     m_lastHeadingRad = 0.0f;
     m_hasHeading = false;
     m_currentTurnAngleRad = 0.0f;
@@ -131,7 +135,8 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
     m_activeStrokePoints.push_back(pt);
 
     // 3. Feed physics modeler (kinematic speed, heading, and turn-angle state are updated on modeled results)
-    if (m_physicsBridge->ProcessMotion(pt, m_physicsResultsBuffer)) {
+    StylusInputPoint modelPt;
+    if (ToModelSample(pt, modelPt) && m_physicsBridge->ProcessMotion(modelPt, m_physicsResultsBuffer)) {
         ProcessPhysicsResults(m_physicsResultsBuffer);
     }
 
@@ -139,6 +144,38 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
     if (m_config.prediction.enable) {
         m_predictionDirty = true;
     }
+}
+
+bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out) {
+    // A pen that stops mid-stroke lets the spring carry the tip back onto it, and leaving again
+    // from there draws a hook. So the modeler only sees the first few milliseconds of a pause.
+    constexpr double kEventsStoppedSec = 0.02;  // a longer silence means the pen sent nothing while resting
+    constexpr double kResumeStepSec = 0.004;
+
+    const double limit = m_config.physics.restTimeLimitMs * 0.001;
+    const double nowSec = pt.TimeSec();
+    double step = std::max(0.0, nowSec - m_fedTimeSec);
+    bool feed = true;
+
+    if (limit > 0.0) {
+        if (std::hypot(pt.x - m_restX, pt.y - m_restY) < m_config.physics.restRadiusMm) {
+            step = std::clamp(limit - m_restUsedSec, 0.0, step);
+            feed = step > 1e-6;
+            m_restUsedSec += step;
+        } else {
+            if (step > kEventsStoppedSec) step = std::max(limit - m_restUsedSec, kResumeStepSec);
+            m_restUsedSec = 0.0;
+            m_restX = pt.x;
+            m_restY = pt.y;
+        }
+    }
+
+    if (feed) {
+        m_fedTimeSec = nowSec;
+        m_modelTimeSec += step;
+    }
+    out = StylusInputPoint(pt.x, pt.y, pt.pressure, m_modelTimeSec, 0.0f, pt.tiltX, pt.tiltY);
+    return feed;
 }
 
 void InkEngine::HidePrediction() noexcept {
@@ -174,7 +211,9 @@ FinishedStrokeData InkEngine::FinishStroke() {
     if (!m_activeStrokePoints.empty()) {
     
         m_predictedPointsBuffer.clear();
-        if (m_physicsBridge->ProcessTouchUp(m_activeStrokePoints.back(), m_physicsResultsBuffer)) {
+        StylusInputPoint upPt;
+        ToModelSample(m_activeStrokePoints.back(), upPt); // the lift always reaches the modeler
+        if (m_physicsBridge->ProcessTouchUp(upPt, m_physicsResultsBuffer)) {
 
             ProcessPhysicsResults(m_physicsResultsBuffer);
         }
@@ -645,7 +684,8 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
     const float tiltAmount = StylusDynamics::EvaluateTilt(tiltX, tiltY, m_evalConfig).magnitude;
     dynamicWidth *= 1.0f + tiltAmount * (std::max(1.0f, m_evalConfig.dynamics.maxTiltWidthMultiplier) - 1.0f);
 
-    return StrokePoint(res.position.x, res.position.y, dynamicWidth * 0.5f, effectivePressure, tiltX, tiltY, res.time.Value());
+    return StrokePoint(res.position.x, res.position.y, dynamicWidth * 0.5f, effectivePressure, tiltX, tiltY,
+                       res.time.Value() + (m_fedTimeSec - m_modelTimeSec)); // back to the pen's clock
 }
 
 // Basicaly all magic happens here

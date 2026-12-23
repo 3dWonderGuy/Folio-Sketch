@@ -300,7 +300,7 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_dynamics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_postprocessing.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_shape_snapping.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_canvas.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_shapes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_fun_brushes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_pro_studio.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_stroke_data.cpp"

@@ -15,6 +15,60 @@ namespace Folio {
 
 namespace {
 constexpr float kTwoPi = 6.28318530717958647692f;
+
+// Spacing along the path that a recipe's ribbons need; 0 means the stroke's own points are enough.
+// Waves are only as smooth as the points they are evaluated at, and a fast stroke has few.
+double RecipeStepMm(const BrushRecipe& recipe, float baseWidth) {
+    const double width = std::max(baseWidth, 0.1f);
+    double step = 0.0;
+    const auto need = [&](double s) { step = step == 0.0 ? s : std::min(step, s); };
+    for (const auto& coat : recipe.coats) {
+        if (coat.emissionMode != CoatEmissionMode::ContinuousRibbon) continue;
+        if (coat.nib.shape != NibShape::Round) {
+            need(0.25 * width * coat.widthScale / std::max(coat.nib.aspectRatio, 1.0f)); // stamps must overlap
+        }
+        for (const auto& mod : coat.modulators) {
+            if (mod.waveform == ModulatorWaveform::TravelingWaveJelly) {
+                need(0.25 * width);
+            } else if (mod.source == ModulatorSource::ArcLength) {
+                const double period = mod.periodInBrushSizes > 0.0f ? mod.periodInBrushSizes * width
+                                    : mod.frequency > 0.0f          ? 1.0 / mod.frequency
+                                                                    : 0.0;
+                if (period > 0.0) need(period / 16.0);
+            }
+        }
+    }
+    return step == 0.0 ? 0.0 : std::max(step, 0.1);
+}
+
+std::vector<StrokePoint> Resample(std::span<const StrokePoint> points, double stepMm) {
+    constexpr double kMaxPoints = 40000.0;
+    double total = 0.0;
+    for (size_t i = 1; i < points.size(); ++i) {
+        total += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    stepMm = std::max(stepMm, total / kMaxPoints);
+
+    std::vector<StrokePoint> out{ points.front() };
+    for (size_t i = 1; i < points.size(); ++i) {
+        const StrokePoint &a = points[i - 1], &b = points[i];
+        const int parts = std::max(1, static_cast<int>(std::ceil(std::hypot(b.x - a.x, b.y - a.y) / stepMm)));
+        for (int k = 1; k <= parts; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(parts);
+            StrokePoint p = b;
+            p.x = a.x + (b.x - a.x) * t;
+            p.y = a.y + (b.y - a.y) * t;
+            p.r = a.r + (b.r - a.r) * t;
+            p.pressure = a.pressure + (b.pressure - a.pressure) * t;
+            p.tiltX = a.tiltX + (b.tiltX - a.tiltX) * t;
+            p.tiltY = a.tiltY + (b.tiltY - a.tiltY) * t;
+            p.speed = a.speed + (b.speed - a.speed) * t;
+            p.timestampSec = a.timestampSec + (b.timestampSec - a.timestampSec) * t;
+            out.push_back(p);
+        }
+    }
+    return out;
+}
 } // namespace
 
 void CapsuleBuilder::BuildPatternedCapsules(std::span<const StrokePoint> points,
@@ -166,6 +220,12 @@ void CapsuleBuilder::BuildRecipeInstances(
         return;
     }
 
+    std::vector<StrokePoint> resampled;
+    if (const double step = RecipeStepMm(recipe, baseWidth); step > 0.0) {
+        resampled = Resample(points, step);
+        points = resampled;
+    }
+
     const size_t N = points.size();
 
     // 1. Arc length, normal, and telemetry pre-pass
@@ -284,7 +344,34 @@ void CapsuleBuilder::BuildRecipeInstances(
             }
             continue;
         }
-        if (coat.emissionMode == CoatEmissionMode::ContinuousRibbon) {
+        if (coat.emissionMode == CoatEmissionMode::ContinuousRibbon && coat.nib.shape != NibShape::Round) {
+            // Flat nib: the same bar stamped along the path. Its width comes from its shape, so it
+            // does not depend on how well the direction of travel is known.
+            const float aspect = std::max(coat.nib.aspectRatio, 1.0f);
+            for (size_t i = 0; i < N; ++i) {
+                const auto& pt = points[i];
+                const float travel = std::atan2(tangents[i].y, tangents[i].x);
+                const PointContext ctx{
+                    arcLengths[i], totalLen - arcLengths[i], pt.pressure, pIntegrals[i], speeds[i],
+                    std::sqrt(pt.tiltX * pt.tiltX + pt.tiltY * pt.tiltY), travel,
+                    arcLengths[i] * invTotalLen,
+                    0.0f, timeSeconds, ageOf(pt.timestampSec), tEnd, baseWidth,
+                    flows[i], turnAngles[i]
+                };
+                const EvaluatedMods mod = ModulatorEvaluator::EvaluateCoatModulators(coat, ctx, baseWidth);
+                const float width = 2.0f * ((pt.r > 0.01f) ? pt.r : baseWidth * 0.5f) * coat.widthScale * mod.radiusScale;
+                const float radius = 0.5f * width / aspect;
+                const float reach = 0.5f * width - radius;
+                const float angle = coat.nib.angleRad + (coat.nib.followPath ? travel : 0.0f);
+                const float dx = std::cos(angle) * reach, dy = std::sin(angle) * reach;
+                const float x = static_cast<float>(pt.x) + normals[i].x * mod.lateralOffset + mod.worldOffsetX;
+                const float y = static_cast<float>(pt.y) + normals[i].y * mod.lateralOffset + mod.worldOffsetY;
+                float alpha = 1.0f;
+                const ColorRgba col = ModulatorEvaluator::ComputeCoatColor(coat, baseColor, mod.hueShiftDeg, mod.lightnessShift, alpha);
+                emit({ x - dx, y - dy }, { x + dx, y + dy }, radius, radius,
+                     PackPremultipliedGpuColor(col, alpha * mod.opacityScale));
+            }
+        } else if (coat.emissionMode == CoatEmissionMode::ContinuousRibbon) {
             for (size_t i = 0; i < N - 1; ++i) {
                 const auto& ptA = points[i];
                 const auto& ptB = points[i + 1];
