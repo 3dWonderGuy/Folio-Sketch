@@ -27,6 +27,8 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
+#include <optional>
 
 #include "pipelines/vector/ink_path.hpp"
 #include "pipelines/vector/ink_generator.hpp"
@@ -256,6 +258,24 @@ public:
     [[nodiscard]] static std::vector<BrushRecipe> GetBuiltInBrushPresets();
     [[nodiscard]] static BrushRecipe GetBrushPreset(BrushPreset preset);
     [[nodiscard]] static BrushRecipe CreateRecipeFromStyle(const StrokeStyle& style);
+    /// A brush definition as text to store with the document, and back again
+    [[nodiscard]] static std::string SaveBrush(const BrushRecipe& recipe);
+    [[nodiscard]] static std::optional<BrushRecipe> LoadBrush(std::string_view text);
+
+    /**
+     * @brief The box around everything a finished brush stroke draws: notes, drips and lights
+     *        reach past the centerline. Use it for selection, tapping and redraw areas.
+     */
+    [[nodiscard]] static BoundingBox2D ComputeBrushBounds(std::span<const StrokePoint> points,
+                                                          float baseWidth, const BrushRecipe& recipe);
+
+    /**
+     * @brief Outline of a finished brush stroke, nib included, for hit testing and export.
+     *        One closed contour per piece; fill or test it with the non-zero rule.
+     */
+    [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
+                                                   float baseWidth, const BrushRecipe& recipe);
+
     static void BuildBrushCapsules(std::span<const StrokePoint> points,
                                    ColorRgba baseColor,
                                    float baseWidth,

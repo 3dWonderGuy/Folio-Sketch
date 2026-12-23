@@ -40,11 +40,13 @@ else()
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         desktop/desktop_presenter.cpp
         sdl_gpu/sdl_gpu_presenter.cpp
+        sdl_gpu/sdl_gpu_ink_renderer.cpp
     )
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         desktop/desktop_presenter.hpp
         sdl_gpu/sdl_gpu_presenter.hpp
-        sdl_gpu/capsule_shaders_spv.hpp
+        sdl_gpu/sdl_gpu_ink_renderer.hpp
+        sdl_gpu/sdl_gpu_shaders_spv.hpp
     )
 endif()
 

@@ -364,16 +364,46 @@ void CapsuleBuilder::BuildRecipeInstances(
                 };
                 const EvaluatedMods mod = ModulatorEvaluator::EvaluateCoatModulators(coat, ctx, baseWidth);
                 const float width = 2.0f * ((pt.r > 0.01f) ? pt.r : baseWidth * 0.5f) * coat.widthScale * mod.radiusScale;
-                const float radius = 0.5f * width / aspect;
-                const float reach = 0.5f * width - radius;
                 const float angle = coat.nib.angleRad + (coat.nib.followPath ? travel : 0.0f);
-                const float dx = std::cos(angle) * reach, dy = std::sin(angle) * reach;
+                const float ux = std::cos(angle), uy = std::sin(angle);
                 const float x = static_cast<float>(pt.x) + normals[i].x * mod.lateralOffset + mod.worldOffsetX;
                 const float y = static_cast<float>(pt.y) + normals[i].y * mod.lateralOffset + mod.worldOffsetY;
                 float alpha = 1.0f;
                 const ColorRgba col = ModulatorEvaluator::ComputeCoatColor(coat, baseColor, mod.hueShiftDeg, mod.lightnessShift, alpha);
-                emit({ x - dx, y - dy }, { x + dx, y + dy }, radius, radius,
-                     PackPremultipliedGpuColor(col, alpha * mod.opacityScale));
+                const uint32_t packed = PackPremultipliedGpuColor(col, alpha * mod.opacityScale);
+
+                // A capsule in the nib's own frame: u along its long side, v across it
+                const auto bar = [&](float u0, float v0, float u1, float v1, float r0, float r1) {
+                    emit({ x + ux * u0 - uy * v0, y + uy * u0 + ux * v0 },
+                         { x + ux * u1 - uy * v1, y + uy * u1 + ux * v1 }, r0, r1, packed);
+                };
+                const float longHalf = 0.5f * width, shortHalf = longHalf / aspect;
+                if (coat.nib.shape == NibShape::Oval) {
+                    // Tapered pieces whose radii follow the ellipse
+                    const float at[] = { 0.0f, 0.4f, 0.7f, 0.88f };
+                    float u0 = 0.0f, r0 = shortHalf;
+                    for (int k = 1; k <= 4; ++k) {
+                        const float u1 = k < 4 ? at[k] * longHalf : longHalf - 0.25f * shortHalf;
+                        const float r1 = k < 4 ? shortHalf * std::sqrt(1.0f - at[k] * at[k]) : 0.25f * shortHalf;
+                        bar(u0, 0.0f, u1, 0.0f, r0, r1);
+                        bar(-u0, 0.0f, -u1, 0.0f, r0, r1);
+                        u0 = u1;
+                        r0 = r1;
+                    }
+                } else if (coat.nib.shape == NibShape::Square) {
+                    // A rectangle with rounded corners: lines side by side, and one across each end
+                    const float corner = std::max(coat.nib.roundness, 0.12f) * shortHalf;
+                    const float u = longHalf - corner, v = shortHalf - corner;
+                    const int lines = v > 1e-4f ? std::min(12, static_cast<int>(std::ceil(v / (0.8f * corner))) + 1) : 1;
+                    for (int k = 0; k < lines; ++k) {
+                        const float at = lines > 1 ? -v + 2.0f * v * k / (lines - 1) : 0.0f;
+                        bar(-u, at, u, at, corner, corner);
+                    }
+                    bar(-u, -v, -u, v, corner, corner);
+                    bar(u, -v, u, v, corner, corner);
+                } else { // Chisel (and Custom): a flat blade with rounded ends
+                    bar(-(longHalf - shortHalf), 0.0f, longHalf - shortHalf, 0.0f, shortHalf, shortHalf);
+                }
             }
         } else if (coat.emissionMode == CoatEmissionMode::ContinuousRibbon) {
             for (size_t i = 0; i < N - 1; ++i) {

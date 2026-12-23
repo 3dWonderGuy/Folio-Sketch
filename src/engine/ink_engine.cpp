@@ -6,6 +6,7 @@
  */
 
 #include "engine/ink_engine.hpp"
+#include "engine/brush/brush_serialization.hpp"
 #include "engine/stylus_dynamics.hpp"
 #include "engine/brush/brush_composer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
@@ -846,6 +847,79 @@ void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points,
     std::vector<uint32_t>* coatEnds) {
     BrushComposer::BuildRecipeInstances(
         points, baseColor, baseWidth, recipe, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds);
+}
+
+std::string InkEngine::SaveBrush(const BrushRecipe& recipe) { return SerializeBrush(recipe); }
+
+std::optional<BrushRecipe> InkEngine::LoadBrush(std::string_view text) { return ParseBrush(text); }
+
+namespace {
+
+// The stroke as it looks long after the pen lifted: nothing left to drip, blink or wobble
+std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points, float baseWidth,
+                                                  const BrushRecipe& recipe) {
+    std::vector<CapsuleInstance> instances;
+    if (points.empty()) return instances;
+    const double ended = std::max(points.back().timestampSec, 1e-3);
+    InkEngine::BuildBrushCapsules(points, ColorRgba(0, 0, 0, 255), baseWidth, recipe, ended + 3600.0,
+                                  instances, ended);
+    std::erase_if(instances, [](const CapsuleInstance& c) {
+        return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;
+    });
+    return instances;
+}
+
+} // namespace
+
+BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points, float baseWidth,
+                                            const BrushRecipe& recipe) {
+    BoundingBox2D box;
+    bool first = true;
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, baseWidth, recipe)) {
+        for (const auto& [p, r] : { std::pair{ c.pointA, c.radii.x }, std::pair{ c.pointB, c.radii.y } }) {
+            const BoundingBox2D end(p.x - r, p.y - r, p.x + r, p.y + r);
+            box = first ? end : BoundingBox2D(std::min(box.x0, end.x0), std::min(box.y0, end.y0),
+                                              std::max(box.x1, end.x1), std::max(box.y1, end.y1));
+            first = false;
+        }
+    }
+    return box;
+}
+
+InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, float baseWidth,
+                                     const BrushRecipe& recipe) {
+    constexpr double kPi = 3.14159265358979323846;
+    InkPath path;
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, baseWidth, recipe)) {
+        const double ax = c.pointA.x, ay = c.pointA.y, bx = c.pointB.x, by = c.pointB.y;
+        const double ra = c.radii.x, rb = c.radii.y;
+        const double length = std::hypot(bx - ax, by - ay);
+        // Every contour turns the same way, so overlapping pieces join instead of cancelling
+        bool started = false;
+        const auto arc = [&](double cx, double cy, double r, double from, double to) {
+            const int full = std::clamp(static_cast<int>(2.0 * kPi * r / 0.3) + 8, 8, 48);
+            const int steps = std::max(1, static_cast<int>(std::ceil(full * (to - from) / (2.0 * kPi))));
+            for (int i = 0; i <= steps; ++i) {
+                const double a = from + (to - from) * i / steps;
+                const double x = cx + r * std::cos(a), y = cy + r * std::sin(a);
+                if (started) path.lineTo(x, y);
+                else path.moveTo(x, y);
+                started = true;
+            }
+        };
+        if (length <= std::abs(ra - rb) + 1e-6) { // one end swallows the other
+            const bool a = ra >= rb;
+            if (std::max(ra, rb) <= 0.0) continue;
+            arc(a ? ax : bx, a ? ay : by, std::max(ra, rb), 0.0, 2.0 * kPi);
+        } else {
+            const double along = std::atan2(by - ay, bx - ax);
+            const double side = std::acos(std::clamp((ra - rb) / length, -1.0, 1.0)); // tangent angle
+            arc(bx, by, rb, along - side, along + side);
+            arc(ax, ay, ra, along + side, along - side + 2.0 * kPi);
+        }
+        path.close();
+    }
+    return path;
 }
 
 BrushCoatSpec& InkEngine::AddBrushLayer(BrushRecipe& recipe,

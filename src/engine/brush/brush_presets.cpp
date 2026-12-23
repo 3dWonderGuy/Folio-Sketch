@@ -115,7 +115,6 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
 
         auto& bulbs = r.AddParticleCoat("Glowing Bulbs", 0.40f, 2.0f, 0.80f, ParticleOrientation::PerpendicularAlternate);
         bulbs.role = CoatRole::Highlight;
-        bulbs.blendMode = CoatBlendMode::Add;
         bulbs.startSkipBrushSizes = 1.0f;
         bulbs.lateralOffsetRatio = 0.45f;
         bulbs.alternateLateralByParticle = true;

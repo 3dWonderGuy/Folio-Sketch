@@ -9,6 +9,7 @@
 #include "inspectorV2.0/layer_manager.hpp"
 #include "engine/ink_engine.hpp"
 #include <imgui.h>
+#include <algorithm>
 #include <vector>
 #include <string>
 
@@ -197,6 +198,34 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                     if (ImGui::Combo("Emission Mode", &curMode, modes, IM_ARRAYSIZE(modes))) {
                         coat.emissionMode = static_cast<Folio::CoatEmissionMode>(curMode);
                         recipeModified = true;
+                    }
+
+                    const char* blends[] = { "Normal", "Multiply", "Add (glow)", "Max union (no self-darkening)" };
+                    int blend = static_cast<int>(coat.blendMode);
+                    if (ImGui::Combo("Blend Mode", &blend, blends, IM_ARRAYSIZE(blends))) {
+                        coat.blendMode = static_cast<Folio::CoatBlendMode>(blend);
+                        recipeModified = true;
+                    }
+
+                    if (coat.emissionMode == Folio::CoatEmissionMode::ContinuousRibbon) {
+                        const char* nibs[] = { "Round", "Oval", "Square", "Chisel" };
+                        int nib = std::min(static_cast<int>(coat.nib.shape), 3);
+                        if (ImGui::Combo("Nib Shape", &nib, nibs, IM_ARRAYSIZE(nibs))) {
+                            coat.nib.shape = static_cast<Folio::NibShape>(nib);
+                            if (coat.nib.shape != Folio::NibShape::Round && coat.nib.aspectRatio < 1.01f) {
+                                coat.nib.aspectRatio = 3.0f; // a 1:1 nib hides the difference
+                                coat.nib.angleRad = -0.785398f;
+                            }
+                            recipeModified = true;
+                        }
+                        if (coat.nib.shape != Folio::NibShape::Round) {
+                            recipeModified |= ImGui::SliderFloat("Nib Width : Thickness", &coat.nib.aspectRatio, 1.0f, 10.0f, "%.1f : 1");
+                            recipeModified |= ImGui::SliderAngle("Nib Angle", &coat.nib.angleRad, -90.0f, 90.0f);
+                            recipeModified |= ImGui::Checkbox("Nib Turns With The Stroke", &coat.nib.followPath);
+                        }
+                        if (coat.nib.shape == Folio::NibShape::Square) {
+                            recipeModified |= ImGui::SliderFloat("Corner Roundness", &coat.nib.roundness, 0.0f, 1.0f, "%.2f");
+                        }
                     }
 
                     recipeModified |= ImGui::SliderFloat("Width Scale", &coat.widthScale, 0.05f, 4.0f, "%.2fx");

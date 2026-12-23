@@ -651,7 +651,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         }
         m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
             transform, vpWidth, vpHeight,
-            m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, surfaceTransformMatrix
+            m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, surfaceTransformMatrix, m_activeRecipe.coats
         );
     } else {
         m_capsuleRenderer.RenderStroke(
@@ -802,7 +802,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                                                      stroke.recipe, stroke.points.back().timestampSec + liveSec, frame, 0.0, &frameEnds);
                 m_capsuleRenderer.RenderCoats(frame, frameEnds,
                     transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
-                                         surfaceTransformMatrix);
+                                         surfaceTransformMatrix, stroke.recipe.coats);
                 continue;
             }
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
@@ -814,7 +814,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
             } else if (!stroke.customInstances.empty()) {
                 m_capsuleRenderer.RenderCoats(stroke.customInstances, stroke.coatEnds,
                     transform, vpWidth, vpHeight,
-                    stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix
+                    stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix, stroke.recipe.coats
                 );
             } else if (stroke.pattern != Folio::StrokePattern::Solid) {
                 std::vector<Folio::CapsuleInstance> dashes;
@@ -1275,7 +1275,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             m_rasterDabRenderer.Render(transform, vpWidth, vpHeight, m_activeRasterBrush, m_canvasMaterial, mat);
         } else if (!wetInstances.empty()) {
             m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
-                transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
+                transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat, m_activeRecipe.coats);
         } else {
             m_capsuleRenderer.RenderStroke(
                 combined, Folio::InkEngine::PackGpuColor(m_activeStyle.color), transform,

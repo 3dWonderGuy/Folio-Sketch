@@ -9,6 +9,7 @@
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
 #include <cassert>
+#include <cstring>
 #include <cmath>
 
 int main() {
@@ -293,6 +294,51 @@ int main() {
             }
         }
         for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
+
+        // Every preset survives being saved and loaded, and its box and outline cover what it draws
+        {
+            std::vector<Folio::StrokePoint> line;
+            for (int i = 0; i <= 60; ++i) line.emplace_back(2.0 * i, 8.0 * std::sin(i * 0.15), 1.25f, 0.8f, 0.0f, 0.0f, 0.01 * i);
+            for (const auto& recipe : presets) {
+                const std::string text = Folio::InkEngine::SaveBrush(recipe);
+                const auto loaded = Folio::InkEngine::LoadBrush(text);
+                assert(loaded && Folio::InkEngine::SaveBrush(*loaded) == text);
+                std::vector<Folio::CapsuleInstance> before, after;
+                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, recipe, 100.0, before, 1.0);
+                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, *loaded, 100.0, after, 1.0);
+                assert(before.size() == after.size());
+                assert(std::memcmp(before.data(), after.data(), before.size() * sizeof(Folio::CapsuleInstance)) == 0);
+
+                const auto box = Folio::InkEngine::ComputeBrushBounds(line, 2.5f, recipe);
+                const auto outline = Folio::InkEngine::BuildBrushOutline(line, 2.5f, recipe);
+                assert(!box.empty() && !outline.empty());
+                const auto drawn = outline.bounds();
+                assert(drawn.x0 >= box.x0 - 0.05 && drawn.x1 <= box.x1 + 0.05 && drawn.y0 >= box.y0 - 0.05 && drawn.y1 <= box.y1 + 0.05);
+                assert(box.width() - drawn.width() < 0.5 && box.height() - drawn.height() < 0.5);
+            }
+            // Text with line breaks, unknown keys, and things that are not brushes
+            Folio::BrushRecipe odd;
+            odd.name = "two\nlines \\ and = signs";
+            assert(Folio::InkEngine::LoadBrush(Folio::InkEngine::SaveBrush(odd))->name == odd.name);
+            assert(Folio::InkEngine::LoadBrush("folio-brush 1\nfuture=9\nopacity=0.5\n")->opacity == 0.5f);
+            assert(!Folio::InkEngine::LoadBrush("") && !Folio::InkEngine::LoadBrush("folio-brush 2\n"));
+        }
+
+        // Every nib shape keeps to its size: 4 mm wide, 1 mm thick, held flat
+        for (const auto shape : { Folio::NibShape::Oval, Folio::NibShape::Square, Folio::NibShape::Chisel }) {
+            Folio::BrushRecipe nib;
+            nib.usePressure = false;
+            nib.AddCoat("Nib").SetNib(shape, 4.0f, 0.0f);
+            const std::vector<Folio::StrokePoint> dot{ { 0.0, 0.0, 2.0f, 0.8f }, { 0.01, 0.0, 2.0f, 0.8f } };
+            std::vector<Folio::CapsuleInstance> stamp;
+            Folio::InkEngine::BuildBrushCapsules(dot, Folio::ColorRgba(0, 0, 0, 255), 4.0f, nib, 0.0, stamp);
+            float wide = 0.0f, tall = 0.0f;
+            for (const auto& cap : stamp) {
+                wide = std::max({ wide, std::abs(cap.pointA.x) + cap.radii.x, std::abs(cap.pointB.x) + cap.radii.y });
+                tall = std::max({ tall, std::abs(cap.pointA.y) + cap.radii.x, std::abs(cap.pointB.y) + cap.radii.y });
+            }
+            assert(std::abs(wide - 2.0f) < 0.05f && std::abs(tall - 0.5f) < 0.05f);
+        }
 
         // Each coat reports where it ends, so a see-through one can be layered by itself
         const auto shadow = std::find_if(presets.begin(), presets.end(), [](const auto& r) { return r.name == "3D Drop Shadow"; });

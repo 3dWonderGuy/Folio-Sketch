@@ -125,6 +125,7 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_presets.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.cpp"
 
     # Pipeline 1: GPU SDF Capsule Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule_builder.cpp"
@@ -163,6 +164,7 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_recipe.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.hpp"
 
     # Output Pipelines (Capsule, Vector, Raster)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule.hpp"
