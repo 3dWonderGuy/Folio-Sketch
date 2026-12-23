@@ -21,3 +21,21 @@ Makefile
 compile_commands.json
 CTestTestfile.cmake
 Testing/
+
+# Android / Gradle build output and per-machine files
+.gradle/
+.cxx/
+local.properties
+
+# Crash logs and UI layout written at runtime
+hs_err_pid*.log
+replay_pid*.log
+imgui.ini
+
+# Signing keys and secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*

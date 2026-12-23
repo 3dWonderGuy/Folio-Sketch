@@ -1,130 +1,0 @@
-C/C++ Structured Log?
-=
-;/home/odysseus/Documents/GitHub/Folio-Sketch/CMakeLists.txtC
-A
-?com.android.build.gradle.internal.cxx.io.EncodedFileFingerPrint	Íò—Šª4¶€ ëåŸ‚ª4N
-L
-J/home/odysseus/Documents/GitHub/Folio-Sketch/folio_backends/CMakeLists.txt	Íò—Šª4» ÎÖ¤¢4
-
-Š/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/additional_project_files.txt	Íò—Šª4£Ó ïîï‡ª4
-Š
-‡/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/android_gradle_build.json	Îò—Šª4Õæ òîï‡ª4’
-
-Œ/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/android_gradle_build_mini.json	Îò—Šª4ùİ ¦ïï‡ª4}
-{
-y/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/build.ninja	Îò—Šª4ç[ Øíï‡ª4
-
-}/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/build.ninja.txt	Îò—Šª4ˆ
-…
-‚/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/build_file_index.txt	Îò—Šª4	ü$ ¨ïï‡ª4‰
-†
-ƒ/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/compile_commands.json	Îò—Šª4
-÷±7 Øíï‡ª4
-Š
-‡/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/compile_commands.json.bin	Îò—Šª4ÑŠ Øíï‡ª4“
-
-/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/metadata_generation_command.txt	Îò—Šª4å	 §ïï‡ª4†
-ƒ
-€/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/prefab_config.json	Îò—Šª4( ¨ïï‡ª4‹
-ˆ
-…/home/odysseus/Documents/GitHub/Folio-Sketch/inspectorV2.0/android/app/.cxx/RelWithDebInfo/3zm1u1m4/arm64-v8a/symbol_folder_index.txt	Îò—Šª4„ ¨ïï‡ª4O
-M
-K/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/CMakeLists.txt	Îò—Šª4Á·	 üÕØ¡š4U
-S
-Q/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/3rdparty.cmake	Îò—Šª4 ıÕØ¡š4W
-U
-S/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/FindLibUSB.cmake	Îò—Šª4… ıÕØ¡š4f
-d
-b/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/GetGitRevisionDescription.cmake	Îò—Šª4áN ıÕØ¡š4i
-g
-e/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/GetGitRevisionDescription.cmake.in	Îò—Šª4š ıÕØ¡š4\
-Z
-X/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/PreseedDOSCache.cmake	Îò—Šª4º  şÕØ¡š4c
-a
-_/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/PreseedEmscriptenCache.cmake	Îò—Šª4—š şÕØ¡š4^
-\
-Z/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/PreseedHaikuCache.cmake	Îò—Šª4Ğª şÕØ¡š4]
-[
-Y/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/PreseedMSVCCache.cmake	Îò—Šª4ª şÕØ¡š4c
-a
-_/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/PreseedNokiaNGageCache.cmake	Îò—Šª4é” şÕØ¡š4Z
-X
-V/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/SDL3Config.cmake.in	Îò—Šª4ä ÿÕØ¡š4S
-Q
-O/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/macros.cmake	Îò—Šª4Ü‹ ÿÕØ¡š4V
-T
-R/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlchecks.cmake	Îò—Šª4˜œ €ÖØ¡š4X
-V
-T/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlcommands.cmake	Îò—Šª4Ğ €ÖØ¡š4Y
-W
-U/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlcompilers.cmake	Îò—Šª4¡D €ÖØ¡š4S
-Q
-O/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlcpu.cmake	Îò—Šª4Â+ ÖØ¡š4X
-V
-T/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlmanpages.cmake	Îò—Šª4— ÖØ¡š4X
-V
-T/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/cmake/sdlplatform.cmake	Îò—Šª4 ï ÖØ¡š4n
-l
-j/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/include/build_config/SDL_build_config.h.cmake	Îò—Šª4!  œÖØ¡š4j
-h
-f/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/SDL/include/build_config/SDL_revision.h.cmake	Îò—Šª4"…
- ÖØ¡š4^
-\
-Z/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/CMakeLists.txt	Îò—Šª4#Ÿ& ›ë‚ç”4o
-m
-k/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/cmake/InkBazelEquivalents.cmake	Îò—Šª4$ ›ë‚ç”4q
-o
-m/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/ink_stroke_modeler/CMakeLists.txt	Îò—Šª4%› œë‚ç”4z
-x
-v/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/ink_stroke_modeler/internal/CMakeLists.txt	Îò—Šª4&â œë‚ç”4‡
-„
-/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/ink_stroke_modeler/internal/prediction/CMakeLists.txt	Îò—Šª4'Â œë‚ç”4•
-’
-/home/odysseus/Documents/GitHub/Folio-Sketch/third_party/ink-stroke-modeler/ink_stroke_modeler/internal/prediction/kalman_filter/CMakeLists.txt	Îò—Šª4(— œë‚ç”4S
-Q
-O/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/CMakeLists.txt	Îò—Šª4)¸P ´şÛ³4X
-V
-T/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/CMakeLists.txt	Îò—Šª4*…
- µşÛ³4b
-`
-^/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/algorithm/CMakeLists.txt	Îò—Šª4+» µşÛ³4]
-[
-Y/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/base/CMakeLists.txt	Îò—Šª4,òu ¶şÛ³4`
-^
-\/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/cleanup/CMakeLists.txt	Îò—Šª4-¹	 ¾şÛ³4b
-`
-^/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/container/CMakeLists.txt	Îò—Šª4.¡² ¾şÛ³4\
-Z
-X/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/crc/CMakeLists.txt	Îò—Šª4/Ë ÉşÛ³4b
-`
-^/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/debugging/CMakeLists.txt	Îò—Šª40¦< ËşÛ³4^
-\
-Z/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/flags/CMakeLists.txt	Îò—Šª41áC ÏşÛ³4c
-a
-_/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/functional/CMakeLists.txt	Îò—Šª42 ÓşÛ³4]
-[
-Y/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/hash/CMakeLists.txt	Îò—Šª43ä ÔşÛ³4\
-Z
-X/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/log/CMakeLists.txt	Îò—Šª44á¦ ÖşÛ³4_
-]
-[/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/memory/CMakeLists.txt	Îò—Šª45‰ ÜşÛ³4]
-[
-Y/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/meta/CMakeLists.txt	Îò—Šª46Ú ÜşÛ³4`
-^
-\/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/numeric/CMakeLists.txt	Îò—Šª47ö İşÛ³4b
-`
-^/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/profiling/CMakeLists.txt	Îò—Šª48³ ŞşÛ³4_
-]
-[/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/random/CMakeLists.txt	Îò—Šª49áÆ ßşÛ³4_
-]
-[/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/status/CMakeLists.txt	Îò—Šª4:ˆ# çşÛ³4`
-^
-\/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/strings/CMakeLists.txt	Îò—Šª4;‹µ éşÛ³4h
-f
-d/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/synchronization/CMakeLists.txt	Îò—Šª4<À* øşÛ³4]
-[
-Y/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/time/CMakeLists.txt	Îò—Šª4=è# ûşÛ³4^
-\
-Z/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/types/CMakeLists.txt	Îò—Šª4>Å" ÿÛ³4`
-^
-\/home/odysseus/Documents/GitHub/FolioNote/third_party/abseil-cpp/absl/utility/CMakeLists.txt	Îò—Šª4?û ’ÿÛ³4
