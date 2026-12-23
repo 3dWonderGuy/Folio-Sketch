@@ -13,7 +13,16 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#include <android/log.h>
+#include <cstdlib>
+#include <mutex>
+#include <vector>
+#endif
+
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_opengl3.h>
 
@@ -32,6 +41,70 @@
 
 namespace {
 
+#if defined(__ANDROID__)
+/// steady_clock is CLOCK_MONOTONIC on Android, the same clock as MotionEvent.getEventTime()
+double SteadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+struct QueuedPacket {
+    Folio::V2::PointerPacket packet;
+    double arrivalSec;
+    bool penLifting = false;
+};
+
+struct Metric {
+    float last = 0.0f, max = 0.0f;
+    double sum = 0.0;
+    int count = 0;
+    void Add(double ms) {
+        last = static_cast<float>(ms);
+        max = std::max(max, last);
+        sum += ms;
+        ++count;
+    }
+    [[nodiscard]] double Avg() const { return count > 0 ? sum / count : 0.0; }
+};
+
+/// Per-stroke timings, written to logcat (tag FolioLatency) when the pen lifts
+struct LatencyStats {
+    Metric delivery, queue, ingest, draw, toSubmit;
+    void LogAndReset() {
+        __android_log_print(ANDROID_LOG_INFO, "FolioLatency",
+            "frames=%d avg/max ms: toApp %.1f/%.1f queue %.1f/%.1f ingest %.2f/%.2f draw %.2f/%.2f toSubmit %.1f/%.1f",
+            draw.count, delivery.Avg(), delivery.max, queue.Avg(), queue.max, ingest.Avg(), ingest.max,
+            draw.Avg(), draw.max, toSubmit.Avg(), toSubmit.max);
+        *this = LatencyStats{};
+    }
+};
+#endif
+
+bool IsPointOverImGuiWindow(float x, float y) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (!ctx) return false;
+    const ImVec2 pt(x, y);
+    for (int i = 0; i < ctx->Windows.Size; ++i) {
+        ImGuiWindow* w = ctx->Windows[i];
+        if (!w || !w->Active || w->Hidden || (w->Flags & ImGuiWindowFlags_NoInputs)) continue;
+        if (w->Rect().Contains(pt)) return true;
+    }
+    return false;
+}
+
+#if defined(__ANDROID__)
+float AndroidPxPerMm() {
+    char value[PROP_VALUE_MAX] = {};
+    const int dpi = __system_property_get("ro.sf.lcd_density", value) > 0 ? std::atoi(value) : 0;
+    return static_cast<float>(dpi > 0 ? dpi : 160) / 25.4f;
+}
+#else
+// Nominal density from the OS display scale (96 dpi at 100%); not a measurement of the panel.
+float WindowPxPerMm(SDL_Window* window) {
+    const float scale = SDL_GetWindowDisplayScale(window);
+    return (scale > 0.0f ? scale : 1.0f) * 96.0f / 25.4f;
+}
+#endif
+
 void ScreenToFb(SDL_Window* window, float sx, float sy, float& outX, float& outY) {
     int winW = 1, winH = 1, fbW = 1, fbH = 1;
     SDL_GetWindowSize(window, &winW, &winH);
@@ -44,7 +117,16 @@ void ScreenToFb(SDL_Window* window, float sx, float sy, float& outX, float& outY
 
 void ProcessSdlEvent(const SDL_Event& event, SDL_Window* window, Folio::V2::LayerManager& layerManager,
                      const ImGuiIO& io, bool& needsRedraw, bool& running) {
-    ImGui_ImplSDL3_ProcessEvent(&event);
+    const bool imguiHandled = ImGui_ImplSDL3_ProcessEvent(&event);
+    if (imguiHandled && (io.WantCaptureMouse || io.WantCaptureKeyboard ||
+                         event.type == SDL_EVENT_MOUSE_WHEEL ||
+                         event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                         event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                         event.type == SDL_EVENT_TEXT_INPUT ||
+                         event.type == SDL_EVENT_KEY_DOWN ||
+                         event.type == SDL_EVENT_KEY_UP)) {
+        needsRedraw = true;
+    }
 
     if (event.type == SDL_EVENT_QUIT ||
         (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
@@ -74,6 +156,15 @@ void ProcessSdlEvent(const SDL_Event& event, SDL_Window* window, Folio::V2::Laye
     } else if (event.type == SDL_EVENT_PEN_DOWN || event.type == SDL_EVENT_PEN_MOTION || event.type == SDL_EVENT_PEN_UP) {
         float rawX = (event.type == SDL_EVENT_PEN_MOTION) ? event.pmotion.x : event.ptouch.x;
         float rawY = (event.type == SDL_EVENT_PEN_MOTION) ? event.pmotion.y : event.ptouch.y;
+        if (event.type == SDL_EVENT_PEN_DOWN && (io.WantCaptureMouse || IsPointOverImGuiWindow(rawX, rawY))) {
+            return;
+        }
+        if (event.type == SDL_EVENT_PEN_MOTION && !layerManager.IsLiveInkingActive()) {
+            return;
+        }
+        if (event.type == SDL_EVENT_PEN_UP && !layerManager.IsLiveInkingActive()) {
+            return;
+        }
         float fbX = rawX, fbY = rawY;
         ScreenToFb(window, rawX, rawY, fbX, fbY);
 
@@ -111,18 +202,20 @@ void ProcessSdlEvent(const SDL_Event& event, SDL_Window* window, Folio::V2::Laye
             needsRedraw = true;
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (io.WantCaptureMouse || event.button.button != SDL_BUTTON_LEFT)) {
-            return;
-        }
-        if (event.type == SDL_EVENT_MOUSE_MOTION && (io.WantCaptureMouse || !(event.motion.state & SDL_BUTTON_LMASK))) {
-            return;
-        }
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button != SDL_BUTTON_LEFT) {
-            return;
-        }
-
         float rawX = (event.type == SDL_EVENT_MOUSE_MOTION) ? event.motion.x : event.button.x;
         float rawY = (event.type == SDL_EVENT_MOUSE_MOTION) ? event.motion.y : event.button.y;
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            (io.WantCaptureMouse || IsPointOverImGuiWindow(rawX, rawY) || event.button.button != SDL_BUTTON_LEFT)) {
+            return;
+        }
+        if (event.type == SDL_EVENT_MOUSE_MOTION &&
+            (!layerManager.IsLiveInkingActive() || !(event.motion.state & SDL_BUTTON_LMASK))) {
+            return;
+        }
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
+            (event.button.button != SDL_BUTTON_LEFT || !layerManager.IsLiveInkingActive())) {
+            return;
+        }
         float fbX = rawX, fbY = rawY;
         ScreenToFb(window, rawX, rawY, fbX, fbY);
 
@@ -208,24 +301,27 @@ int main(int argc, char* argv[]) {
 
     auto& brain = Folio::V2::AppBrain::Instance();
     auto& layerManager = brain.GetLayerManager();
+    layerManager.GetCanvasState().pxPerMm = AndroidPxPerMm();
 
     layerManager.onDocumentDirty = [&brain]() {
         brain.RequestRedraw();
     };
 
     Folio::Backends::AndroidHostCallbacks androidCallbacks{};
+    // Touch events arrive on the UI thread, drawing happens on the render thread. The UI thread only
+    // queues; the render thread does all engine and ImGui work. engineMutex covers the SDL thread's reads.
+    static std::mutex queueMutex;
+    static std::mutex engineMutex;
+    static std::vector<QueuedPacket> queued;
+    static LatencyStats latency;
+    static int uiFramesOwed = 0; // render thread only
+
     androidCallbacks.onIngestPacket = [](float x, float y, float pressure, float tiltX, float tiltY,
                                          double timeSec, bool isDown, bool isUp, bool isStylus, int pointerId) {
-        auto& mgr = Folio::V2::AppBrain::Instance().GetLayerManager();
-        Folio::V2::InputPhase phase = isDown ? Folio::V2::InputPhase::Down
-                                    : (isUp ? Folio::V2::InputPhase::Up : Folio::V2::InputPhase::Move);
-        if (mgr.HandleTouchForImGui(x, y, phase)) {
-            Folio::V2::AppBrain::Instance().RequestRedraw();
-            return;
-        }
         Folio::V2::PointerPacket pkt;
         pkt.device       = isStylus ? Folio::V2::DeviceType::Stylus : Folio::V2::DeviceType::Touch;
-        pkt.phase        = phase;
+        pkt.phase        = isDown ? Folio::V2::InputPhase::Down
+                         : (isUp ? Folio::V2::InputPhase::Up : Folio::V2::InputPhase::Move);
         pkt.pointerId    = static_cast<int32_t>(pointerId);
         pkt.x            = x;
         pkt.y            = y;
@@ -233,20 +329,85 @@ int main(int argc, char* argv[]) {
         pkt.tiltX        = tiltX;
         pkt.tiltY        = tiltY;
         pkt.timestampSec = timeSec;
-        mgr.ProcessPointer(pkt);
-        if (isUp) {
-            Folio::V2::AppBrain::Instance().RequestRedraw();
-        }
+        const std::lock_guard<std::mutex> lock(queueMutex);
+        queued.push_back({ pkt, SteadySeconds() });
     };
     androidCallbacks.onRenderFrame = [](int width, int height, const float* surfaceTransformMatrix) {
+        const std::lock_guard<std::mutex> engineLock(engineMutex);
         auto& mgr = Folio::V2::AppBrain::Instance().GetLayerManager();
+
+        std::vector<QueuedPacket> packets;
+        {
+            const std::lock_guard<std::mutex> lock(queueMutex);
+            packets.swap(queued);
+        }
+
+        const double drainStart = SteadySeconds();
+        double newestMoveSec = 0.0;
+        bool strokeEnded = false;
+        for (const auto& q : packets) {
+            const auto& pkt = q.packet;
+            if (q.penLifting) {
+                mgr.HideLivePrediction();
+                continue;
+            }
+            if (mgr.HandleTouchForImGui(pkt.x, pkt.y, pkt.phase)) {
+                // ImGui shows the result of a tap one frame after it sees it, and nothing else would draw that frame
+                uiFramesOwed = 2;
+                continue;
+            }
+            mgr.ProcessPointer(pkt);
+            if (pkt.device != Folio::V2::DeviceType::Stylus) continue;
+            if (pkt.phase == Folio::V2::InputPhase::Move) {
+                newestMoveSec = pkt.timestampSec;
+                latency.delivery.Add((q.arrivalSec - pkt.timestampSec) * 1000.0);
+                latency.queue.Add((drainStart - q.arrivalSec) * 1000.0);
+            } else if (pkt.phase == Folio::V2::InputPhase::Up) {
+                strokeEnded = true;
+            }
+        }
+        mgr.FlushDelayedPackets();
+        const double drawStart = SteadySeconds();
+
         if (mgr.IsLiveInkingActive()) {
             mgr.RenderStateBWetScanout(width, height, surfaceTransformMatrix);
         } else {
             mgr.RenderStateADocumentEngine(width, height, surfaceTransformMatrix, /*isSdlHost=*/false);
         }
+
+        const double drawEnd = SteadySeconds();
+        if (newestMoveSec > 0.0) {
+            latency.ingest.Add((drawStart - drainStart) * 1000.0);
+            latency.draw.Add((drawEnd - drawStart) * 1000.0);
+            latency.toSubmit.Add((drawEnd - newestMoveSec) * 1000.0);
+            auto& telem = mgr.GetMutableStylusTelemetry();
+            telem.deliveryMs = latency.delivery.last;
+            telem.queueMs = latency.queue.last;
+            telem.ingestMs = latency.ingest.last;
+            telem.engineDrawMs = latency.draw.last;
+            telem.inputToSwapMs = latency.toSubmit.last;
+        }
+        if (strokeEnded) latency.LogAndReset();
+        // Wake the SDL loop when a hold starts being timed: it then drives frames while the pen rests
+        static bool holdWasPending = false;
+        const bool holdPending = mgr.IsHoldPending();
+        if (holdPending && !holdWasPending) {
+            SDL_Event wake{};
+            wake.type = SDL_EVENT_USER;
+            SDL_PushEvent(&wake);
+        }
+        holdWasPending = holdPending;
+        if (uiFramesOwed > 0) {
+            --uiFramesOwed;
+            Folio::Backends::RequestAndroidFrontBufferFlush();
+        }
+    };
+    androidCallbacks.onPenLifting = []() {
+        const std::lock_guard<std::mutex> lock(queueMutex);
+        queued.push_back({ {}, SteadySeconds(), true });
     };
     androidCallbacks.onClearCanvas = []() {
+        const std::lock_guard<std::mutex> engineLock(engineMutex);
         Folio::V2::AppBrain::Instance().GetLayerManager().ClearDocument();
     };
     Folio::Backends::SetAndroidHostCallbacks(androidCallbacks);
@@ -259,7 +420,11 @@ int main(int argc, char* argv[]) {
         SDL_Event event;
         const bool hasDelayed = (layerManager.GetInspectorGui().simulatedLatencyMs > 0.0f);
         bool hasEvent = false;
-        const bool animating = layerManager.HasActiveAnimations();
+        bool animating = false;
+        {
+            const std::lock_guard<std::mutex> lock(engineMutex);
+            animating = layerManager.HasActiveAnimations();
+        }
         if (animating) {
             hasEvent = SDL_WaitEventTimeout(&event, 8);
         } else if (hasDelayed) {
@@ -277,6 +442,7 @@ int main(int argc, char* argv[]) {
                 if (event.key.key == SDLK_ESCAPE || event.key.key == SDLK_AC_BACK) {
                     running = false;
                 } else if (event.key.key == SDLK_C) {
+                    const std::lock_guard<std::mutex> lock(engineMutex);
                     layerManager.ClearDocument();
                     brain.RequestRedraw();
                 }
@@ -284,7 +450,8 @@ int main(int argc, char* argv[]) {
             hasEvent = SDL_PollEvent(&event);
         }
 
-        if (layerManager.FlushDelayedPackets() || animating) {
+        // Delayed packets (simulated latency) are released by the render thread
+        if (hasDelayed || animating) {
             brain.RequestRedraw();
         }
 
@@ -333,6 +500,7 @@ int main(int argc, char* argv[]) {
                   << " | PresentMode: " << gpuPresenter.GetPresentModeName() << std::endl;
 
         auto& layerManager = Folio::V2::AppBrain::Instance().GetLayerManager();
+        layerManager.GetCanvasState().pxPerMm = WindowPxPerMm(gpuWin);
         bool running = true;
         bool needsRedraw = true;
         uint64_t newestInputNs = 0;
@@ -481,7 +649,7 @@ int main(int argc, char* argv[]) {
             }
 
             const auto& cs = layerManager.GetCanvasState();
-            Folio::Backends::CanvasTransform xf{ cs.panX, cs.panY, cs.zoom };
+            Folio::Backends::CanvasTransform xf{ cs.panX, cs.panY, cs.Scale() };
             gpuPresenter.RenderFrame(committedCapsules, wetCapsules, xf, 0.0f, 0.25f, &lastEngineDrawMs, &lastSwapWaitMs);
 
             if (hasNewMotionInput) {
@@ -553,6 +721,7 @@ int main(int argc, char* argv[]) {
     }
 
     auto& layerManager = Folio::V2::AppBrain::Instance().GetLayerManager();
+    layerManager.GetCanvasState().pxPerMm = WindowPxPerMm(window);
     bool needsRedraw = true;
 
     layerManager.onDocumentDirty = [&needsRedraw]() {
@@ -615,7 +784,8 @@ int main(int argc, char* argv[]) {
         const bool uiDirty = needsRedraw;
 
         const bool docRefreshDue = presenter.NeedsDocRefresh(docDirty, uiDirty, hasActiveVideo, isLiveInking);
-        const bool shouldRenderFrame = !isLiveInking || receivedInputThisFrame || docRefreshDue;
+        const bool shouldRenderFrame = !isLiveInking || receivedInputThisFrame || docRefreshDue ||
+                                       layerManager.IsHoldPending();
         if (!shouldRenderFrame) {
             continue;
         }

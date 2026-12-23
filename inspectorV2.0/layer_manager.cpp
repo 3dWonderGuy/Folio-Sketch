@@ -6,6 +6,7 @@
  */
 
 #include "inspectorV2.0/layer_manager.hpp"
+#include <SDL3/SDL_log.h>
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/testbed/testbed_samples.hpp"
 #include "folio_backends/common/display_surface_transform.hpp"
@@ -26,7 +27,11 @@
 namespace Folio::V2 {
 
 LayerManager::LayerManager() {
-    m_activeStyle.baseWidth = 10.0f;
+    // Pen defaults come from StrokeStyle and InkingConfig, so editing those is enough
+    const auto& dynamics = m_liveEngine.GetConfig().dynamics;
+    m_activeStyle.usePressure = dynamics.usePressure;
+    m_activeStyle.useVelocity = dynamics.useVelocity;
+    m_activeStyle.useTilt     = dynamics.useTilt;
     m_activeStyle.color     = Folio::ColorRgba(0, 115, 255, 255); // Electric Blue
     m_activeBrush.opacity   = 1.0f;
 
@@ -52,8 +57,8 @@ void LayerManager::InitInputRouting() {
     auto updateTelemetry = [this](const PointerPacket& pkt) {
         m_telemetry.screenX = pkt.x;
         m_telemetry.screenY = pkt.y;
-        m_telemetry.worldX = (pkt.x - m_canvasState.panX) / m_canvasState.zoom;
-        m_telemetry.worldY = (pkt.y - m_canvasState.panY) / m_canvasState.zoom;
+        m_telemetry.worldX = (pkt.x - m_canvasState.panX) / m_canvasState.Scale();
+        m_telemetry.worldY = (pkt.y - m_canvasState.panY) / m_canvasState.Scale();
         m_telemetry.pressure = pkt.pressure;
         m_telemetry.tiltX = pkt.tiltX;
         m_telemetry.tiltY = pkt.tiltY;
@@ -92,8 +97,8 @@ void LayerManager::InitInputRouting() {
         m_lastY = pkt.y;
         m_lastPressure = pkt.pressure;
 
-        const float worldX = (pkt.x - m_canvasState.panX) / m_canvasState.zoom;
-        const float worldY = (pkt.y - m_canvasState.panY) / m_canvasState.zoom;
+        const float worldX = (pkt.x - m_canvasState.panX) / m_canvasState.Scale();
+        const float worldY = (pkt.y - m_canvasState.panY) / m_canvasState.Scale();
 
         Folio::StylusInputPoint sample{};
         sample.x = worldX;
@@ -118,8 +123,8 @@ void LayerManager::InitInputRouting() {
         m_lastY = pkt.y;
         m_lastPressure = pkt.pressure;
 
-        const float worldX = (pkt.x - m_canvasState.panX) / m_canvasState.zoom;
-        const float worldY = (pkt.y - m_canvasState.panY) / m_canvasState.zoom;
+        const float worldX = (pkt.x - m_canvasState.panX) / m_canvasState.Scale();
+        const float worldY = (pkt.y - m_canvasState.panY) / m_canvasState.Scale();
 
         Folio::StylusInputPoint sample{};
         sample.x = worldX;
@@ -129,6 +134,12 @@ void LayerManager::InitInputRouting() {
         sample.tiltY = pkt.tiltY;
         sample.timestampSec = pkt.timestampSec;
         sample.timeNs = static_cast<int64_t>(pkt.timestampSec * 1e9);
+        // Diagnostic for far-away blips: a jump no hand makes between two events
+        const auto& prev = m_lastRawSamples.empty() ? sample : m_lastRawSamples.back();
+        if (std::hypot(sample.x - prev.x, sample.y - prev.y) > 40.0 && sample.timestampSec - prev.timestampSec < 0.02) {
+            SDL_Log("far jump: %.1f,%.1f -> %.1f,%.1f mm in %.1f ms (pointer %d)", prev.x, prev.y, sample.x, sample.y,
+                    (sample.timestampSec - prev.timestampSec) * 1000.0, static_cast<int>(pkt.pointerId));
+        }
         m_lastRawSamples.push_back(sample);
 
         m_liveEngine.AppendPoint(
@@ -145,8 +156,12 @@ void LayerManager::InitInputRouting() {
 
         if (m_isStrokeActive) {
             Folio::FinishedStrokeData fin = m_liveEngine.FinishStroke();
-            m_lastRawModeledPoints = fin.rawModeledPoints;
-            m_lastFinishedPoints = fin.modeledPoints;
+            if (fin.rawModeledPoints.size() >= 2 && m_lastRawSamples.size() >= 2) {
+                m_lastRawModeledPoints = fin.rawModeledPoints;
+                m_lastFinishedPoints = fin.modeledPoints;
+                m_graphRawSamples = m_lastRawSamples;
+            }
+            m_docFboValid = false; // the next stroke may start before a full pass re-bakes this one in
             if (m_isTestbedMode) {
                 m_documentStrokes.clear();
             }
@@ -173,8 +188,8 @@ void LayerManager::InitInputRouting() {
                 }
                 m_documentStrokes.push_back(std::move(stroke));
             } else if (m_lastX > 0.0f) {
-                const float worldX = (m_lastX - m_canvasState.panX) / m_canvasState.zoom;
-                const float worldY = (m_lastY - m_canvasState.panY) / m_canvasState.zoom;
+                const float worldX = (m_lastX - m_canvasState.panX) / m_canvasState.Scale();
+                const float worldY = (m_lastY - m_canvasState.panY) / m_canvasState.Scale();
                 DocumentStroke stroke;
                 stroke.points.emplace_back(worldX, worldY, m_activeStyle.baseWidth * 0.5f, m_lastPressure);
                 stroke.color  = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
@@ -281,6 +296,7 @@ double LayerManager::NowStrokeClockSec() const noexcept {
 }
 
 bool LayerManager::HasActiveAnimations() const noexcept {
+    if (IsHoldPending()) return true; // a resting pen sends no events, so frames must be driven by time
     if (m_isStrokeActive && (m_activeRecipe.isAnimated || m_activeRecipe.settlingDurationSec > 0.0f)) {
         return true;
     }
@@ -420,8 +436,79 @@ void LayerManager::RenderImGui(int vpWidth, int vpHeight, const float* surfaceTr
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
 
+void LayerManager::RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix) {
+    if (m_docFbo == 0) return;
+    EnsureImGui(vpWidth, vpHeight, false);
+
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_docFbo);
+    glViewport(0, 0, vpWidth, vpHeight);
+    glDisable(GL_SCISSOR_TEST);
+
+    ImGui_ImplOpenGL3_SetSurfaceTransform(nullptr);
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    ImVec4 background = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+    background.w = 1.0f; // opaque, so old text does not show through
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
+    bool unused = false;
+    m_inspectorGui.Render(*this, vpWidth, vpHeight, unused, /*panelsOnly=*/true);
+    ImGui::PopStyleColor();
+    ImGui::Render();
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+    glViewport(0, 0, vpWidth, vpHeight);
+    for (const char* name : { "Inspector V2.0 Controls", "Live Stylus Telemetry" }) {
+        const ImGuiWindow* window = ImGui::FindWindowByName(name);
+        if (!window) continue;
+        ScreenRect rect{ static_cast<int>(window->Pos.x), static_cast<int>(window->Pos.y),
+                         static_cast<int>(std::ceil(window->Size.x)), static_cast<int>(std::ceil(window->Size.y)), true };
+        ApplyTransformedScissor(rect, vpWidth, vpHeight, surfaceTransformMatrix);
+        BlitDocumentFboToFrontBuffer(surfaceTransformMatrix);
+    }
+}
+
+void LayerManager::UpdateHoldToSnap() {
+    m_holdProgress = 0.0f;
+    if (!m_isStrokeActive || m_liveEngine.IsStrokeSnapped()) return;
+    m_holdProgress = m_liveEngine.UpdateHoldToSnap(NowStrokeClockSec());
+    if (m_liveEngine.IsStrokeSnapped()) {
+        m_holdProgress = 0.0f;
+        m_snapRepaint = true;
+        m_wetUploadedModeledCount = 0;
+    }
+}
+
+bool LayerManager::HoldBarRect(int& x, int& y, int& w, int& h) const noexcept {
+    // Hidden for the first quarter, so ordinary pauses in writing do not flash it
+    if (!m_isStrokeActive || m_holdProgress <= 0.25f) return false;
+    const float unit = m_canvasState.pxPerMm;
+    w = static_cast<int>(22.0f * unit);
+    h = static_cast<int>(2.0f * unit);
+    x = static_cast<int>(m_lastX) - w / 2;
+    y = static_cast<int>(m_lastY - 14.0f * unit); // above the pen, clear of the hand
+    return true;
+}
+
+void LayerManager::DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTransformMatrix) {
+    ScreenRect bar{};
+    if (!HoldBarRect(bar.x, bar.y, bar.w, bar.h)) return;
+    bar.valid = true;
+    const auto fill = [&](const ScreenRect& rect, float r, float g, float b) {
+        ApplyTransformedScissor(rect, vpWidth, vpHeight, surfaceTransformMatrix);
+        glClearColor(r, g, b, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    };
+    fill(bar, 0.18f, 0.20f, 0.24f);
+    bar.w = std::max(1, static_cast<int>(static_cast<float>(bar.w) * (m_holdProgress - 0.25f) / 0.75f));
+    fill(bar, 0.20f, 0.85f, 0.35f);
+    glDisable(GL_SCISSOR_TEST);
+}
+
 bool LayerManager::HandleTouchForImGui(float x, float y, InputPhase phase) {
-    EnsureImGui(0, 0, false);
+    // Only the render thread may create the UI (it owns the GL context); touches before the first frame pass through
     if (!m_imguiInitialized) return false;
 
     ImGuiIO& io = ImGui::GetIO();
@@ -456,6 +543,7 @@ bool LayerManager::HandleTouchForImGui(float x, float y, InputPhase phase) {
 
 void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surfaceTransformMatrix) {
     if (!m_isStrokeActive) return;
+    UpdateHoldToSnap();
 
     bool isModeler = (m_inspectorGui.currentWorkspaceTab == 0);
     if (isModeler && !m_inspectorGui.showSolidMeshInModeler) return;
@@ -477,7 +565,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
 
     if (combined.empty()) return;
 
-    Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.zoom);
+    Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
 
     if (m_useProRasterPipeline) {
         std::vector<Folio::RasterDabInstance> wetDabs;
@@ -512,6 +600,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
     }
 
     glFlush();
+    DrawHoldBar(vpWidth, vpHeight, surfaceTransformMatrix);
 }
 
 void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix, bool renderStrokes) {
@@ -531,7 +620,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
     bool shouldRenderStrokes = renderStrokes && (!isModeler || m_inspectorGui.showSolidMeshInModeler);
 
     if (shouldRenderStrokes) {
-        Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.zoom);
+        Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
 
         for (const auto& stroke : m_documentStrokes) {
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
@@ -823,6 +912,8 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     EnsureGl();
     glViewport(0, 0, vpWidth, vpHeight);
 
+    UpdateHoldToSnap();
+
     const auto& activePoints = m_liveEngine.GetLiveModeledPoints();
     const auto& predPoints   = m_liveEngine.GetPredictedPoints();
     const bool usePrediction = m_liveEngine.GetConfig().prediction.enable && (predPoints.size() > 1);
@@ -834,8 +925,8 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     }
 
     if (combined.empty() && m_lastX > 0.0f) {
-        const float wx = (m_lastX - m_canvasState.panX) / m_canvasState.zoom;
-        const float wy = (m_lastY - m_canvasState.panY) / m_canvasState.zoom;
+        const float wx = (m_lastX - m_canvasState.panX) / m_canvasState.Scale();
+        const float wy = (m_lastY - m_canvasState.panY) / m_canvasState.Scale();
         combined.emplace_back(wx, wy, m_activeStyle.baseWidth * 0.5f, m_lastPressure);
     }
 
@@ -855,14 +946,16 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     }
 
     // Compute tight screen-space AABB around the newly added modeled segment + active prediction tail
-    const size_t startIdx = (m_wetUploadedModeledCount > 2) ? (m_wetUploadedModeledCount - 2) : 0;
+    // The shapes tab overlays a fit of the whole stroke, so the whole stroke is repainted there
+    const bool liveShape = m_inspectorGui.currentWorkspaceTab == 3;
+    const size_t startIdx = (!liveShape && m_wetUploadedModeledCount > 2) ? (m_wetUploadedModeledCount - 2) : 0;
     float minSx =  1e9f, minSy =  1e9f;
     float maxSx = -1e9f, maxSy = -1e9f;
 
     for (size_t i = startIdx; i < combined.size(); ++i) {
-        const float sx = static_cast<float>(combined[i].x) * m_canvasState.zoom + m_canvasState.panX;
-        const float sy = static_cast<float>(combined[i].y) * m_canvasState.zoom + m_canvasState.panY;
-        const float rPx = std::max(combined[i].r * m_canvasState.zoom, m_activeStyle.baseWidth * m_canvasState.zoom) + 12.0f;
+        const float sx = static_cast<float>(combined[i].x) * m_canvasState.Scale() + m_canvasState.panX;
+        const float sy = static_cast<float>(combined[i].y) * m_canvasState.Scale() + m_canvasState.panY;
+        const float rPx = std::max(combined[i].r * m_canvasState.Scale(), m_activeStyle.baseWidth * m_canvasState.Scale()) + 12.0f;
         minSx = std::min(minSx, sx - rPx);
         minSy = std::min(minSy, sy - rPx);
         maxSx = std::max(maxSx, sx + rPx);
@@ -871,9 +964,9 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
 
     if (!wetDabs.empty()) {
         for (const auto& dab : wetDabs) {
-            float sx = dab.center.x * m_canvasState.zoom + m_canvasState.panX;
-            float sy = dab.center.y * m_canvasState.zoom + m_canvasState.panY;
-            float rPx = dab.radius * m_canvasState.zoom + 8.0f;
+            float sx = dab.center.x * m_canvasState.Scale() + m_canvasState.panX;
+            float sy = dab.center.y * m_canvasState.Scale() + m_canvasState.panY;
+            float rPx = dab.radius * m_canvasState.Scale() + 8.0f;
             minSx = std::min(minSx, sx - rPx);
             minSy = std::min(minSy, sy - rPx);
             maxSx = std::max(maxSx, sx + rPx);
@@ -881,11 +974,11 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         }
     } else if (!wetInstances.empty()) {
         for (const auto& inst : wetInstances) {
-            float sx0 = inst.pointA.x * m_canvasState.zoom + m_canvasState.panX;
-            float sy0 = inst.pointA.y * m_canvasState.zoom + m_canvasState.panY;
-            float sx1 = inst.pointB.x * m_canvasState.zoom + m_canvasState.panX;
-            float sy1 = inst.pointB.y * m_canvasState.zoom + m_canvasState.panY;
-            float rPx = std::max(inst.radii.x, inst.radii.y) * m_canvasState.zoom + 12.0f;
+            float sx0 = inst.pointA.x * m_canvasState.Scale() + m_canvasState.panX;
+            float sy0 = inst.pointA.y * m_canvasState.Scale() + m_canvasState.panY;
+            float sx1 = inst.pointB.x * m_canvasState.Scale() + m_canvasState.panX;
+            float sy1 = inst.pointB.y * m_canvasState.Scale() + m_canvasState.panY;
+            float rPx = std::max(inst.radii.x, inst.radii.y) * m_canvasState.Scale() + 12.0f;
             minSx = std::min({minSx, sx0 - rPx, sx1 - rPx});
             minSy = std::min({minSy, sy0 - rPx, sy1 - rPx});
             maxSx = std::max({maxSx, sx0 + rPx, sx1 + rPx});
@@ -896,12 +989,30 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     // Also include the latest raw input sample in the dirty rect so red crosshairs/raw polyline are never clipped
     if (!m_lastRawSamples.empty()) {
         const auto& lastRaw = m_lastRawSamples.back();
-        const float rsx = static_cast<float>(lastRaw.x) * m_canvasState.zoom + m_canvasState.panX;
-        const float rsy = static_cast<float>(lastRaw.y) * m_canvasState.zoom + m_canvasState.panY;
+        const float rsx = static_cast<float>(lastRaw.x) * m_canvasState.Scale() + m_canvasState.panX;
+        const float rsy = static_cast<float>(lastRaw.y) * m_canvasState.Scale() + m_canvasState.panY;
         minSx = std::min(minSx, rsx - 16.0f);
         minSy = std::min(minSy, rsy - 16.0f);
         maxSx = std::max(maxSx, rsx + 16.0f);
         maxSy = std::max(maxSy, rsy + 16.0f);
+    }
+
+    if (liveShape) {
+        for (const auto& p : Folio::InkEngine::RecognizeShape(activePoints, m_liveEngine.GetConfig()).syntheticPoints) {
+            const float sx = static_cast<float>(p.x) * m_canvasState.Scale() + m_canvasState.panX;
+            const float sy = static_cast<float>(p.y) * m_canvasState.Scale() + m_canvasState.panY;
+            minSx = std::min(minSx, sx - 12.0f);
+            minSy = std::min(minSy, sy - 12.0f);
+            maxSx = std::max(maxSx, sx + 12.0f);
+            maxSy = std::max(maxSy, sy + 12.0f);
+        }
+    }
+
+    if (int bx = 0, by = 0, bw = 0, bh = 0; HoldBarRect(bx, by, bw, bh)) {
+        minSx = std::min(minSx, static_cast<float>(bx));
+        minSy = std::min(minSy, static_cast<float>(by));
+        maxSx = std::max(maxSx, static_cast<float>(bx + bw));
+        maxSy = std::max(maxSy, static_cast<float>(by + bh));
     }
 
     ScreenRect currentTipRect{};
@@ -931,6 +1042,11 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         unionRect = m_prevPredictionDirtyRect;
     }
 
+    if (m_snapRepaint) {
+        unionRect = { 0, 0, vpWidth, vpHeight, true };
+        m_snapRepaint = false;
+    }
+
     m_prevPredictionDirtyRect = currentTipRect;
     if (activePoints.size() > 1) {
         m_wetUploadedModeledCount = activePoints.size() - 1;
@@ -938,12 +1054,12 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
 
     const bool isModeler = (m_inspectorGui.currentWorkspaceTab == 0);
     const bool drawStroke = !isModeler || m_inspectorGui.showSolidMeshInModeler;
-    const bool diagTab = (m_inspectorGui.currentWorkspaceTab == 0 || m_inspectorGui.currentWorkspaceTab == 1);
-    // Multi-coat / animated strokes are composed off-screen and presented in ONE opaque scissored blit,
+    const bool diagTab = (m_inspectorGui.currentWorkspaceTab == 0 || m_inspectorGui.currentWorkspaceTab == 1 || liveShape);
+    // The tip (ink and diagnostics) is composed off-screen and presented in ONE opaque scissored blit,
     // so the scan-out never sees an erased-but-not-yet-redrawn rectangle (no flicker / smear).
-    const bool atomicCompose = unionRect.valid && !diagTab && (!m_activeRecipe.empty() || m_useProRasterPipeline) && m_docFbo != 0;
+    const bool atomicCompose = unionRect.valid && m_docFbo != 0;
 
-    Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.zoom);
+    Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
     auto drawWet = [&](const float* mat) {
         if (!drawStroke) return;
         if (m_useProRasterPipeline) {
@@ -959,6 +1075,20 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         }
     };
 
+    // Diagnostic tabs (Workspace 0 & 1) add live splines, crosshairs & prediction trail over the tip
+    auto drawOverlay = [&](const float* mat) {
+        DrawHoldBar(vpWidth, vpHeight, mat);
+        if (!diagTab || !unionRect.valid) return;
+        EnsureImGui(vpWidth, vpHeight, false);
+        ImGui_ImplOpenGL3_SetSurfaceTransform(mat);
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui::NewFrame();
+        RenderDiagnosticsOverlay(m_inspectorGui, *this, vpWidth, vpHeight, /*drawBackgroundGrid=*/false);
+        ImGui::Render();
+        ApplyTransformedScissor(unionRect, vpWidth, vpHeight, mat);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    };
+
     if (atomicCompose) {
         GLint prevFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
@@ -969,6 +1099,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         ApplyTransformedScissor(unionRect, vpWidth, vpHeight, nullptr);
         BlitDocumentFboToFrontBuffer(nullptr);
         drawWet(nullptr);
+        drawOverlay(nullptr);
 
         glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
         glViewport(0, 0, vpWidth, vpHeight);
@@ -984,39 +1115,14 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         }
         // 2. Render wet stroke capsules inside the scissored dirty box
         drawWet(surfaceTransformMatrix);
+        drawOverlay(surfaceTransformMatrix);
     }
 
-    // 3. In diagnostic tabs (Workspace 0 & 1), render live splines, crosshairs & prediction trail inside the scissored box!
-    if ((m_inspectorGui.currentWorkspaceTab == 0 || m_inspectorGui.currentWorkspaceTab == 1) && unionRect.valid) {
-        EnsureImGui(vpWidth, vpHeight, false);
-        ImGui_ImplOpenGL3_SetSurfaceTransform(surfaceTransformMatrix);
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui::NewFrame();
-        RenderDiagnosticsOverlay(m_inspectorGui, *this, vpWidth, vpHeight, /*drawBackgroundGrid=*/false);
-        ImGui::Render();
-        ApplyTransformedScissor(unionRect, vpWidth, vpHeight, surfaceTransformMatrix);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    }
-
-    // 4. Throttled (~15 Hz, every ~66ms) Partial Scissored Telemetry HUD Update
+    // 4. Throttled (~15 Hz) live refresh of the inspector panels. They are redrawn into the document
+    // buffer, so later tip blits show the new panel too, then copied to the screen window by window.
     if ((m_telemetry.timestampSec - m_lastTelemetryHudUpdateSec) >= 0.066 || m_lastTelemetryHudUpdateSec <= 0.0) {
         m_lastTelemetryHudUpdateSec = m_telemetry.timestampSec;
-
-        EnsureImGui(vpWidth, vpHeight, false);
-        ImGui_ImplOpenGL3_SetSurfaceTransform(surfaceTransformMatrix);
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui::NewFrame();
-
-        ScreenRect hudRect{};
-        m_inspectorGui.RenderTelemetryHud(*this, /*drawOpaqueBackdrop=*/true,
-                                          &hudRect.x, &hudRect.y, &hudRect.w, &hudRect.h);
-        ImGui::Render();
-
-        hudRect.valid = (hudRect.w > 0 && hudRect.h > 0);
-        if (hudRect.valid) {
-            ApplyTransformedScissor(hudRect, vpWidth, vpHeight, surfaceTransformMatrix);
-            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        }
+        RefreshPanels(vpWidth, vpHeight, surfaceTransformMatrix);
     }
 
     glDisable(GL_SCISSOR_TEST);
@@ -1045,6 +1151,7 @@ void LayerManager::ReplayRawStroke() {
     Folio::FinishedStrokeData fin = m_liveEngine.FinishStroke();
     m_lastRawModeledPoints = std::move(fin.rawModeledPoints);
     m_lastFinishedPoints   = std::move(fin.modeledPoints);
+    m_graphRawSamples      = m_lastRawSamples;
     if (!m_documentStrokes.empty() && !m_lastFinishedPoints.empty()) {
         auto& st = m_documentStrokes.back();
         st.points = m_lastFinishedPoints;

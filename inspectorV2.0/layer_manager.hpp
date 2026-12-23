@@ -33,7 +33,11 @@ namespace Folio::V2 {
 struct CanvasState {
     float panX = 0.0f;
     float panY = 0.0f;
-    float zoom = 1.0f;
+    float zoom = 1.0f;                   ///< 1.0 = physical size
+    float pxPerMm = 96.0f / 25.4f;       ///< Framebuffer pixels per millimetre, set by the host
+
+    /// Framebuffer pixels per world unit (world units are millimetres)
+    [[nodiscard]] float Scale() const noexcept { return zoom * pxPerMm; }
     Folio::ColorRgba paperColor = Folio::ColorRgba(23, 26, 31, 255); // Dark Charcoal (#171A1F)
 };
 
@@ -108,6 +112,10 @@ public:
     [[nodiscard]] const std::vector<Folio::StylusInputPoint>& GetLastRawSamples() const noexcept {
         return m_lastRawSamples;
     }
+    /// Raw samples of the last stroke long enough to graph (taps do not replace it)
+    [[nodiscard]] const std::vector<Folio::StylusInputPoint>& GetGraphRawSamples() const noexcept {
+        return m_graphRawSamples;
+    }
     [[nodiscard]] std::vector<Folio::StylusInputPoint>& GetMutableRawSamples() noexcept {
         return m_lastRawSamples;
     }
@@ -147,6 +155,7 @@ public:
 
     // Diagnostics & Modeler Replay
     void ReplayRawStroke();
+    void HideLivePrediction() noexcept { m_liveEngine.HidePrediction(); }
     void InjectTestScribble();
     void LoadRepro114();
 
@@ -155,6 +164,11 @@ public:
 
     // UI Overlay (Dear ImGui HUD)
     void RenderImGui(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool isSdlHost = false);
+    void UpdateHoldToSnap();   ///< Advances the hold timer; call before drawing a live stroke
+    [[nodiscard]] bool IsHoldPending() const noexcept { return m_isStrokeActive && m_liveEngine.IsHoldPending(); }
+    void DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
+    [[nodiscard]] bool HoldBarRect(int& x, int& y, int& w, int& h) const noexcept; ///< False while hidden
+    void RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix); ///< Mid-stroke UI update
     bool HandleTouchForImGui(float x, float y, InputPhase phase);
     void ShutdownImGui();
 
@@ -180,6 +194,9 @@ public:
         float engineDrawMs = 0.0f;
         float swapWaitMs = 0.0f;
         float inputToSwapMs = 0.0f;
+        float deliveryMs = 0.0f;   ///< Android: pen event to app
+        float queueMs = 0.0f;      ///< Android: wait for the render thread
+        float ingestMs = 0.0f;     ///< Android: stroke modeling for one frame's events
     };
 
     [[nodiscard]] const StylusTelemetry& GetStylusTelemetry() const noexcept { return m_telemetry; }
@@ -205,6 +222,7 @@ private:
 
     std::vector<DocumentStroke>         m_documentStrokes;
     std::vector<Folio::StylusInputPoint>  m_lastRawSamples;
+    std::vector<Folio::StylusInputPoint>  m_graphRawSamples;
     std::vector<Folio::StrokePoint>     m_lastRawModeledPoints;
     std::vector<Folio::StrokePoint>     m_lastFinishedPoints;
 
@@ -220,6 +238,8 @@ private:
     bool   m_glInitialized = false;
     bool   m_imguiInitialized = false;
     bool   m_touchCapturedByImGui = false;
+    float  m_holdProgress = 0.0f;
+    bool   m_snapRepaint = false;   ///< The freehand ink on screen must be replaced by the shape
     InspectorGui m_inspectorGui{};
 
     // Offscreen Document & UI FBO (State A / State B Presentation Engine)
