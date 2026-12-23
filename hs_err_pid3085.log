@@ -1,0 +1,1313 @@
+#
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  SIGBUS (0x7) at pc=0x00007f5787402400, pid=3085, tid=3094
+#
+# JRE version: OpenJDK Runtime Environment Temurin-25.0.4.1+1 (25.0.4.1+1) (build 25.0.4.1+1-LTS)
+# Java VM: OpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (25.0.4.1+1-LTS, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, parallel gc, linux-amd64)
+# Problematic frame:
+# C  [ld-linux-x86-64.so.2+0x2012]
+#
+# Core dump will be written. Default location: Determined by the following: "/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F %I" (alternatively, falling back to /home/odysseus/Documents/GitHub/Folio-Sketch/core.3085)
+#
+# If you would like to submit a bug report, please visit:
+#   https://github.com/adoptium/adoptium-support/issues
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=0 --add-modules=ALL-SYSTEM --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/sun.nio.fs=ALL-UNNAMED -Declipse.application=org.eclipse.jdt.ls.core.id1 -Dosgi.bundles.defaultStartLevel=4 -Declipse.product=org.eclipse.jdt.ls.core.product -Djava.import.generatesMetadataFilesAtProjectRoot=false -Dm2e.project.cache.size=50 -DDetectVMInstallationsJob.disabled=true -Dfile.encoding=utf8 -XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx2G -Xms100m -Xlog:disable -javaagent:/home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/lombok/lombok-1.18.39-4050.jar -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/home/odysseus/.var/app/com.visualstudio.code/config/Code/User/workspaceStorage/c5586f74f49a20170cdcc61649525995/redhat.java -Daether.dependencyCollector.impl=bf /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/server/plugins/org.eclipse.equinox.launcher_1.8.0.v20260804-1928.jar -configuration /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux -data /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/workspaceStorage/c5586f74f49a20170cdcc61649525995/redhat.java/jdt_ws --pipe=/run/user/1000/lsp-84c40d85159f322bb3159623741d482d.sock
+
+Host: Intel(R) Core(TM) Ultra 9 185H, 22 cores, 15G, Freedesktop SDK 26.08 (Flatpak runtime)
+Time: Sun Dec  6 01:13:57 2026 CST elapsed time: 22972.660972 seconds (0d 6h 22m 52s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x00007f57f407af80):  VMThread "VM Thread"          [id=3094, stack(0x00007f57f9d52000,0x00007f57f9e52000) (1024K)]
+
+Stack: [0x00007f57f9d52000,0x00007f57f9e52000],  sp=0x00007f57f9e50620,  free space=1017k
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+C  [ld-linux-x86-64.so.2+0x2012]
+C  [ld-linux-x86-64.so.2+0x60ee]
+C  [libc.so.6+0x4502f]
+C  [libc.so.6+0x4510e]
+V  [libjvm.so+0xe8e2d9]
+V  [libjvm.so+0xa2d88c]
+V  [libjvm.so+0x12a6f67]  VM_Operation::evaluate()+0x107
+V  [libjvm.so+0x12aa5a2]  VMThread::evaluate_operation(VM_Operation*)+0x142
+V  [libjvm.so+0x12ab1d7]  VMThread::inner_execute(VM_Operation*)+0x2e7
+V  [libjvm.so+0x12ab497]  VMThread::run()+0xb7
+V  [libjvm.so+0x1208aef]  Thread::call_run()+0x9f
+V  [libjvm.so+0xe82ee6]  thread_native_entry(Thread*)+0xd6
+C  [libc.so.6+0x9be81]
+
+siginfo: si_signo: 7 (SIGBUS), si_code: 2 (BUS_ADRERR), si_addr: 0x00007f5787402400
+
+Registers:
+RAX=0x0000000000000001, RBX=0x00007f5787605de0, RCX=0x0000000000000000, RDX=0x00007f5787605e50
+RSP=0x00007f57f9e50618, RBP=0x00007f57f9e50640, RSI=0x0000000000000000, RDI=0x00007f579084d8c0
+R8 =0x00007f57f9e506a8, R9 =0x0000000000000040, R10=0x00007f57f9e504f0, R11=0x0000000000000015
+R12=0x00007f5787605dd8, R13=0x00007f579084d8c0, R14=0x00007f579084d8c0, R15=0x0000000000000000
+RIP=0x00007f5787402400, EFLAGS=0x0000000000010216, CSGSFS=0x002b000000000033, ERR=0x0000000000000014
+  TRAPNO=0x000000000000000e
+
+XMM[0]=0x00007f57fc9929a0 0x00007f57fc9923c0
+XMM[1]=0x00007f579084d8c0 0x00007f57f4342f20
+XMM[2]=0x00007f5790923b50 0x00007f5790922da0
+XMM[3]=0x000055af9aa37140 0x00007f57f4004cf0
+XMM[4]=0x000055af9aa37790 0x000055af9aa37e50
+XMM[5]=0x00007f57fc991e80 0x00007f57fc936a90
+XMM[6]=0x00007f57fc937000 0x00007f57fc937550
+XMM[7]=0x000055af9aa37790 0x000055af9aa37e50
+XMM[8]=0x000055af9aa37140 0x00007f57f4004cf0
+XMM[9]=0x0000000000000000 0x000000003c2fd592
+XMM[10]=0x0000000000000000 0x000000003c1d30a8
+XMM[11]=0x9999999999999999 0x9999999999999999
+XMM[12]=0x2020202020202020 0x2020202020202020
+XMM[13]=0x0000000000000000 0x0000000000000000
+XMM[14]=0x0000000000000000 0x0000000000000000
+XMM[15]=0x0000000000000000 0x0000000000000000
+  MXCSR=0x00001fa2
+
+
+Register to memory mapping:
+
+RAX=0x0000000000000001 is an unknown value
+RBX=
+[error occurred during error reporting (printing register info), id 0x7, SIGBUS (0x7) at pc=0x00007f57fc77a5bd]
+RCX=0x0 is null
+RDX=
+[error occurred during error reporting (printing register info, attempt 2), id 0x7, SIGBUS (0x7) at pc=0x00007f57fc77a5bd]
+RSP=0x00007f57f9e50618 points into unknown readable memory: 0x00007f57fc957012 | 12 70 95 fc 57 7f 00 00
+RBP=0x00007f57f9e50640 points into unknown readable memory: 0x00007f57f9e50750 | 50 07 e5 f9 57 7f 00 00
+RSI=0x0 is null
+RDI=0x00007f579084d8c0 points into unknown readable memory: 0x00007f5787400000 | 00 00 40 87 57 7f 00 00
+R8 =0x00007f57f9e506a8 points into unknown readable memory: 0x00007f579084d8c0 | c0 d8 84 90 57 7f 00 00
+R9 =0x0000000000000040 is an unknown value
+R10=0x00007f57f9e504f0 points into unknown readable memory: 0x00007f57fc9923c0 | c0 23 99 fc 57 7f 00 00
+R11=0x0000000000000015 is an unknown value
+R12=
+[error occurred during error reporting (printing register info, attempt 3), id 0x7, SIGBUS (0x7) at pc=0x00007f57fc77a5bd]
+Top of Stack: (sp=0x00007f57f9e50618)
+0x00007f57f9e50618:   00007f57fc957012 0000000000000000   .p..W...........
+0x00007f57f9e50628:   00007f57fc991000 0000000000000000   ....W...........
+0x00007f57f9e50638:   0000000000000000 00007f57f9e50750   ........P...W...
+0x00007f57f9e50648:   00007f57fc95b0ee 00007f57fc9923c0   ....W....#..W...
+0x00007f57f9e50658:   00007f57fc9929a0 00007f57f4006e70   .)..W...pn..W...
+0x00007f57f9e50668:   00007f57f4004450 00007f57fc9364d0   PD..W....d..W...
+0x00007f57f9e50678:   00007f57b0032d10 00007f57f40a4890   .-..W....H..W...
+0x00007f57f9e50688:   00007f57f40e6820 00007f57f40e6ed0    h..W....n..W...
+0x00007f57f9e50698:   00007f57f4159230 00007f57f4342f20   0...W... /4.W...
+0x00007f57f9e506a8:   00007f579084d8c0 00007f5790922da0   ....W....-..W...
+0x00007f57f9e506b8:   00007f5790923b50 00007f57f4004cf0   P;..W....L..W...
+0x00007f57f9e506c8:   000055af9aa37140 000055af9aa37e50   @q...U..P~...U..
+0x00007f57f9e506d8:   000055af9aa37790 00007f57fc937550   .w...U..Pu..W...
+0x00007f57f9e506e8:   00007f57fc937000 00007f57fc936a90   .p..W....j..W...
+0x00007f57f9e506f8:   00007f57fc991e80 00007f57f9e50700   ....W.......W...
+0x00007f57f9e50708:   00007f57f9e50700 00007f57f9e506a8   ....W.......W...
+0x00007f57f9e50718:   000000020000008f 00007f57f9e50750   ........P...W...
+0x00007f57f9e50728:   00007f57fc7fff88 0000000000000033   ....W...3.......
+0x00007f57f9e50738:   000000000000008f 00007f57fc7fe680   ............W...
+0x00007f57f9e50748:   00007f57fc7fffa0 00007f57f9e507b0   ....W.......W...
+0x00007f57f9e50758:   00007f57fc64502f 00007f57f9e50770   /Pd.W...p...W...
+0x00007f57f9e50768:   01007f57f4000030 00007f57f9e507f0   0...W.......W...
+0x00007f57f9e50778:   00007f57fbea74e0 0000000000000000   .t..W...........
+0x00007f57f9e50788:   000000000000008f 00007f57f407b540   ........@...W...
+0x00007f57f9e50798:   00007f57f407a160 00007f57fc41e580   `...W.....A.W...
+0x00007f57f9e507a8:   00007f57f407b540 00007f57f9e507c0   @...W.......W...
+0x00007f57f9e507b8:   00007f57fc64510e 00007f57f9e507d0   .Qd.W.......W...
+0x00007f57f9e507c8:   00007f57fba8e2d9 00007f57f9e507f0   ....W.......W...
+0x00007f57f9e507d8:   00007f57fb62d88c 00007f57f407b540   ..b.W...@...W...
+0x00007f57f9e507e8:   00007f5787afd650 00007f57f9e50910   P...W.......W...
+0x00007f57f9e507f8:   00007f57fbea6f67 00007f57f9e50910   go..W.......W...
+0x00007f57f9e50808:   00000000000003d8 00007f57f407a160   ........`...W...
+
+Instructions: (pc=0x00007f57fc957012)
+  0x00007f57fc956f12:   ba 1c 00 00 00 48 8d 35 ca f2 02 00 48 8d 3d d4
+  0x00007f57fc956f22:   f2 02 00 e8 dc f9 ff ff 66 2e 0f 1f 84 00 00 00
+  0x00007f57fc956f32:   00 00 66 2e 0f 1f 84 00 00 00 00 00 66 90 f3 0f
+  0x00007f57fc956f42:   1e fa 48 85 ff 74 57 55 ba ac 82 96 06 41 b8 85
+  0x00007f57fc956f52:   cf 63 09 48 8d 0d 59 dc 02 00 48 89 e5 53 89 f3
+  0x00007f57fc956f62:   48 8d 35 5a dc 02 00 48 83 ec 18 48 89 7d e8 e8
+  0x00007f57fc956f72:   0a a8 00 00 48 89 c2 48 85 c0 0f 84 7e f0 ff ff
+  0x00007f57fc956f82:   48 8b 7d e8 66 83 78 06 f1 74 1b 48 8b 07 0f b6
+  0x00007f57fc956f92:   fb 48 03 42 08 48 8b 5d f8 c9 ff e0 66 90 c3 0f
+  0x00007f57fc956fa2:   1f 80 00 00 00 00 31 c0 eb e4 0f 1f 40 00 f3 0f
+  0x00007f57fc956fb2:   1e fa 55 48 89 e5 48 83 ec 20 4c 89 6d f8 49 89
+  0x00007f57fc956fc2:   fd f6 05 f6 9a 03 00 02 0f 85 80 00 00 00 49 8b
+  0x00007f57fc956fd2:   95 10 01 00 00 41 80 a5 54 03 00 00 ef 48 85 d2
+  0x00007f57fc956fe2:   74 3f 49 8b 85 20 01 00 00 48 8b 40 08 48 c1 e8
+  0x00007f57fc956ff2:   03 74 2e 4c 89 65 f0 4c 8b 62 08 4d 03 65 00 48
+  0x00007f57fc957002:   89 5d e8 49 83 ec 08 49 8d 1c c4 0f 1f 00 ff 13
+=>0x00007f57fc957012:   48 83 eb 08 49 39 dc 75 f5 48 8b 5d e8 4c 8b 65
+  0x00007f57fc957022:   f0 49 8b 95 a8 00 00 00 48 85 d2 74 11 49 8b 45
+  0x00007f57fc957032:   00 4c 8b 6d f8 48 03 42 08 c9 ff e0 66 90 4c 8b
+  0x00007f57fc957042:   6d f8 c9 c3 66 2e 0f 1f 84 00 00 00 00 00 48 8b
+  0x00007f57fc957052:   57 30 48 8b 77 08 31 c0 48 8d 3d 9a db 02 00 e8
+  0x00007f57fc957062:   fa d2 00 00 e9 65 ff ff ff 0f 1f 44 00 00 55 41
+  0x00007f57fc957072:   89 f8 48 8d 05 6a f0 02 00 49 89 c9 48 89 c7 48
+  0x00007f57fc957082:   89 e5 41 54 49 89 f4 53 48 89 d3 48 81 ec 10 04
+  0x00007f57fc957092:   00 00 45 85 c0 75 50 48 8b 0d f8 99 03 00 41 80
+  0x00007f57fc9570a2:   3c 24 00 48 8d 15 64 e3 02 00 4c 8d 05 32 f0 02
+  0x00007f57fc9570b2:   00 4c 0f 45 c2 48 85 db 48 8d 15 17 f7 02 00 48
+  0x00007f57fc9570c2:   8b 31 48 0f 45 d3 50 48 8d 0d 45 db 02 00 57 48
+  0x00007f57fc9570d2:   8d 3d 54 db 02 00 48 85 f6 48 0f 44 f1 4c 89 e1
+  0x00007f57fc9570e2:   31 c0 e8 87 d5 00 00 44 89 c7 48 8d b5 f0 fb ff
+  0x00007f57fc9570f2:   ff ba 00 04 00 00 48 89 8d e8 fb ff ff e8 4c d4
+  0x00007f57fc957102:   01 00 4c 8b 8d e8 fb ff ff 48 8d 3d fe e2 02 00
+
+
+Stack slot to memory mapping:
+
+stack at sp + 0 slots: 0x0 is null
+stack at sp + 1 slots: 0x00007f57fc991000: _rtld_global+0x0000000000000000 in /lib64/ld-linux-x86-64.so.2 at 0x00007f57fc955000
+stack at sp + 2 slots: 0x0 is null
+stack at sp + 3 slots: 0x0 is null
+stack at sp + 4 slots: 0x00007f57f9e50750 points into unknown readable memory: 0x00007f57f9e507b0 | b0 07 e5 f9 57 7f 00 00
+stack at sp + 5 slots: 0x00007f57fc95b0ee: <offset 0x00000000000060ee> in /lib64/ld-linux-x86-64.so.2 at 0x00007f57fc955000
+stack at sp + 6 slots: 0x00007f57fc9923c0 points into unknown readable memory: 0x000055af89f60000 | 00 00 f6 89 af 55 00 00
+stack at sp + 7 slots: 0x00007f57fc9929a0 points into unknown readable memory: 0x00007f57fc953000 | 00 30 95 fc 57 7f 00 00
+
+VM_Operation (0x00007f5787afd650): Exit, mode: safepoint, requested by thread 0x00007f57c8004830
+
+
+---------------  P R O C E S S  ---------------
+
+Threads class SMR info:
+_java_thread_list=0x00007f57ac441690, length=22, elements={
+0x00007f57f402abd0, 0x00007f57f4088c60, 0x00007f57f408a070, 0x00007f57f408d260,
+0x00007f57f408eab0, 0x00007f57f4090900, 0x00007f57f40922c0, 0x00007f57f40e4650,
+0x00007f57f416ecd0, 0x00007f57f4273ab0, 0x00007f57f42a0220, 0x00007f57f433df00,
+0x00007f57f4341840, 0x000055af9aa81c10, 0x000055af9ac0d060, 0x000055af9b15fff0,
+0x00007f57a4007bb0, 0x00007f57d00019b0, 0x00007f57f43360c0, 0x00007f57f43fdd80,
+0x00007f57f43fef10, 0x00007f57c8004830
+}
+
+Java Threads: ( => current thread )
+  0x00007f57f402abd0 JavaThread "main"                              [_thread_blocked, id=3086, stack(0x00007f57fab00000,0x00007f57fac00000) (1024K)]
+  0x00007f57f4088c60 JavaThread "Reference Handler"          daemon [_thread_blocked, id=3095, stack(0x00007f57fa054000,0x00007f57fa155000) (1028K)]
+  0x00007f57f408a070 JavaThread "Finalizer"                  daemon [_thread_blocked, id=3096, stack(0x00007f57f9e52000,0x00007f57f9f53000) (1028K)]
+  0x00007f57f408d260 JavaThread "Service Thread"             daemon [_thread_blocked, id=3098, stack(0x00007f57e0100000,0x00007f57e0200000) (1024K)]
+  0x00007f57f408eab0 JavaThread "Monitor Deflation Thread"   daemon [_thread_blocked, id=3099, stack(0x00007f57e0000000,0x00007f57e0100000) (1024K)]
+  0x00007f57f4090900 JavaThread "C2 CompilerThread0"         daemon [_thread_blocked, id=3100, stack(0x00007f57d9f00000,0x00007f57da000000) (1024K)]
+  0x00007f57f40922c0 JavaThread "C1 CompilerThread0"         daemon [_thread_blocked, id=3101, stack(0x00007f57d9e00000,0x00007f57d9f00000) (1024K)]
+  0x00007f57f40e4650 JavaThread "Common-Cleaner"             daemon [_thread_blocked, id=3110, stack(0x00007f57d9d00000,0x00007f57d9e00000) (1024K)]
+  0x00007f57f416ecd0 JavaThread "Notification Thread"        daemon [_thread_blocked, id=3116, stack(0x00007f57d9b00000,0x00007f57d9c00000) (1024K)]
+  0x00007f57f4273ab0 JavaThread "Active Thread: Equinox Container: 0e05bbf3-65d4-4f67-8f2e-d30021791752"        [_thread_blocked, id=3234, stack(0x00007f57d96fd000,0x00007f57d97fd000) (1024K)]
+  0x00007f57f42a0220 JavaThread "Bundle File Closer"         daemon [_thread_blocked, id=3272, stack(0x00007f57d94fc000,0x00007f57d95fc000) (1024K)]
+  0x00007f57f433df00 JavaThread "Framework Event Dispatcher: Equinox Container: 0e05bbf3-65d4-4f67-8f2e-d30021791752" daemon [_thread_blocked, id=3275, stack(0x00007f57d93fc000,0x00007f57d94fc000) (1024K)]
+  0x00007f57f4341840 JavaThread "Start Level: Equinox Container: 0e05bbf3-65d4-4f67-8f2e-d30021791752" daemon [_thread_blocked, id=3276, stack(0x00007f57d92fc000,0x00007f57d93fc000) (1024K)]
+  0x000055af9aa81c10 JavaThread "SCR Component Actor"        daemon [_thread_blocked, id=3277, stack(0x00007f57d91fc000,0x00007f57d92fc000) (1024K)]
+  0x000055af9ac0d060 JavaThread "Worker-JM"                         [_thread_blocked, id=3286, stack(0x00007f57d8ffb000,0x00007f57d90fb000) (1024K)]
+  0x000055af9b15fff0 JavaThread "Java indexing"              daemon [_thread_blocked, id=3363, stack(0x00007f57d86f5000,0x00007f57d87f5000) (1024K)]
+  0x00007f57a4007bb0 JavaThread "Worker-2"                          [_thread_blocked, id=3368, stack(0x00007f57d81f2000,0x00007f57d82f2000) (1024K)]
+  0x00007f57d00019b0 JavaThread "Worker-3"                          [_thread_blocked, id=3369, stack(0x00007f57d80f2000,0x00007f57d81f2000) (1024K)]
+  0x00007f57f43360c0 JavaThread "pool-2-thread-1"                   [_thread_blocked, id=3371, stack(0x00007f5787e00000,0x00007f5787f00000) (1024K)]
+  0x00007f57f43fdd80 JavaThread "WorkspaceEventsHandler"            [_thread_blocked, id=3393, stack(0x00007f5787bff000,0x00007f5787cff000) (1024K)]
+  0x00007f57f43fef10 JavaThread "pool-1-thread-1"                   [_thread_blocked, id=3394, stack(0x00007f5787aff000,0x00007f5787bff000) (1024K)]
+  0x00007f57c8004830 JavaThread "SIGTERM handler"            daemon [_thread_blocked, id=6801, stack(0x00007f57879ff000,0x00007f5787aff000) (1024K)]
+Total: 22
+
+Other Threads:
+=>0x00007f57f407af80 VMThread "VM Thread"                           [id=3094, stack(0x00007f57f9d52000,0x00007f57f9e52000) (1024K)]
+  0x00007f57f4047ee0 WorkerThread "GC Thread#0"                     [id=3087, stack(0x00007f57fa82e000,0x00007f57fa92e000) (1024K)]
+  0x00007f57c4000f50 WorkerThread "GC Thread#1"                     [id=3167, stack(0x00007f57d9a00000,0x00007f57d9b00000) (1024K)]
+  0x00007f57c4003400 WorkerThread "GC Thread#2"                     [id=3170, stack(0x00007f57d98ff000,0x00007f57d99ff000) (1024K)]
+  0x00007f57c4004110 WorkerThread "GC Thread#3"                     [id=3171, stack(0x00007f57d97fe000,0x00007f57d98fe000) (1024K)]
+  0x00007f57c4004f50 WorkerThread "GC Thread#4"                     [id=3246, stack(0x00007f57d95fd000,0x00007f57d96fd000) (1024K)]
+  0x00007f57c40061a0 WorkerThread "GC Thread#5"                     [id=3280, stack(0x00007f57d90fc000,0x00007f57d91fc000) (1024K)]
+  0x00007f57c40075d0 WorkerThread "GC Thread#6"                     [id=3292, stack(0x00007f57d8efb000,0x00007f57d8ffb000) (1024K)]
+  0x00007f57c40081f0 WorkerThread "GC Thread#7"                     [id=3293, stack(0x00007f57d8dfa000,0x00007f57d8efa000) (1024K)]
+  0x00007f57c4006e80 WorkerThread "GC Thread#8"                     [id=3325, stack(0x00007f57d8af9000,0x00007f57d8bf9000) (1024K)]
+  0x00007f57c4008f50 WorkerThread "GC Thread#9"                     [id=3326, stack(0x00007f57d89f8000,0x00007f57d8af8000) (1024K)]
+  0x00007f57c400ae70 WorkerThread "GC Thread#10"                    [id=3345, stack(0x00007f57d88f7000,0x00007f57d89f7000) (1024K)]
+  0x00007f57c400dc20 WorkerThread "GC Thread#11"                    [id=3360, stack(0x00007f57d87f6000,0x00007f57d88f6000) (1024K)]
+  0x00007f57c400f060 WorkerThread "GC Thread#12"                    [id=3365, stack(0x00007f57d84f5000,0x00007f57d85f5000) (1024K)]
+  0x00007f57c400fbc0 WorkerThread "GC Thread#13"                    [id=3366, stack(0x00007f57d83f4000,0x00007f57d84f4000) (1024K)]
+  0x00007f57c40107a0 WorkerThread "GC Thread#14"                    [id=3367, stack(0x00007f57d82f3000,0x00007f57d83f3000) (1024K)]
+  0x00007f57c400e6e0 WorkerThread "GC Thread#15"                    [id=3389, stack(0x00007f5787d00000,0x00007f5787e00000) (1024K)]
+Total: 17
+
+Threads with active compile tasks:
+Total: 0
+
+VM state: at safepoint (shutting down)
+
+VM Mutex/Monitor currently owned by a thread:  ([mutex/lock_event])
+[0x00007f57fc3f3248] Threads_lock - owner thread: 0x00007f57f407af80
+[0x00007f57fc3f30c8] Heap_lock - owner thread: 0x00007f57c8004830
+
+Heap address: 0x0000000080000000, size: 2048 MB, Compressed Oops mode: 32-bit
+
+CDS archive(s) mapped at: [0x000000001d000000-0x000000001dca2000-0x000000001dca2000), size 13246464, SharedBaseAddress: 0x000000001d000000, ArchiveRelocationMode: 1.
+Compressed class space mapped at: 0x000000001e000000-0x000000005e000000, reserved size: 1073741824
+UseCompressedClassPointers 1, UseCompactObjectHeaders 0
+Narrow klass pointer bits 32, Max shift 3
+Narrow klass base: 0x000000001d000000, Narrow klass shift: 0
+Encoding Range: [0x000000001d000000 - 0x000000011d000000), (4294967296 bytes)
+Klass Range:    [0x000000001d001000 - 0x000000005e000000), (1090514944 bytes)
+Klass ID Range:  [4096 - 1090519033) (1090514937)
+Protection zone: [0x000000001d000000 - 0x000000001d001000), (4096 bytes)
+
+GC Precious Log:
+ CardTable entry size: 512
+ CPUs: 22 total, 22 available
+ Memory: 15381M
+ Large Page Support: Disabled
+ NUMA Support: Disabled
+ Compressed Oops: Enabled (32-bit)
+ Alignments: Space 512K, Generation 512K, Heap 2M
+ Heap Min Capacity: 100M
+ Heap Initial Capacity: 100M
+ Heap Max Capacity: 2G
+ Pre-touch: Disabled
+ Parallel Workers: 16
+
+Heap:
+ PSYoungGen      total 38400K, used 8229K [0x00000000d5580000, 0x00000000d7e80000, 0x0000000100000000)
+  eden space 33792K, 22% used [0x00000000d5580000,0x00000000d5cf1430,0x00000000d7680000)
+  from space 4608K, 13% used [0x00000000d7680000,0x00000000d7718000,0x00000000d7b00000)
+  to   space 1536K, 0% used [0x00000000d7d00000,0x00000000d7d00000,0x00000000d7e80000)
+ ParOldGen       total 68608K, used 35444K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 51% used [0x0000000080000000,0x000000008229d228,0x0000000084300000)
+
+Card table byte_map: [0x00007f57fa400000,0x00007f57fa800000] _byte_map_base: 0x00007f57fa000000
+
+Marking Bits: (ParMarkBitMap*) 0x00007f57fc3f9680
+ Begin Bits: [0x00007f57da000000, 0x00007f57dc000000)
+
+Polling page: 0x00007f57fc8e0000
+
+Metaspace:
+Metaspace        used 50093K, committed 51136K, reserved 1114112K
+ class space     used 6125K, committed 6592K, reserved 1048576K
+
+Usage:
+  Non-class:     42.94 MB used.
+      Class:      5.98 MB used.
+       Both:     48.92 MB used.
+
+Virtual space:
+  Non-class space:       64.00 MB reserved,      43.50 MB ( 68%) committed,  1 nodes.
+      Class space:        1.00 GB reserved,       6.44 MB ( <1%) committed,  1 nodes.
+             Both:        1.06 GB reserved,      49.94 MB (  5%) committed. 
+
+Chunk freelists:
+   Non-Class:  4.06 MB
+       Class:  9.56 MB
+        Both:  13.62 MB
+
+MaxMetaspaceSize: unlimited
+CompressedClassSpaceSize: 1.00 GB
+Initial GC threshold: 21.00 MB
+Current GC threshold: 58.38 MB
+CDS: on
+ - commit_granule_bytes: 65536.
+ - commit_granule_words: 8192.
+ - virtual_space_node_default_size: 8388608.
+ - enlarge_chunks_in_place: 1.
+UseCompressedClassPointers 1, UseCompactObjectHeaders 0
+Narrow klass pointer bits 32, Max shift 3
+Narrow klass base: 0x000000001d000000, Narrow klass shift: 0
+Encoding Range: [0x000000001d000000 - 0x000000011d000000), (4294967296 bytes)
+Klass Range:    [0x000000001d001000 - 0x000000005e000000), (1090514944 bytes)
+Klass ID Range:  [4096 - 1090519033) (1090514937)
+Protection zone: [0x000000001d000000 - 0x000000001d001000), (4096 bytes)
+
+
+Internal statistics:
+
+num_allocs_failed_limit: 6.
+num_arena_births: 666.
+num_arena_deaths: 14.
+num_vsnodes_births: 2.
+num_vsnodes_deaths: 0.
+num_space_committed: 799.
+num_space_uncommitted: 0.
+num_chunks_returned_to_freelist: 20.
+num_chunks_taken_from_freelist: 2710.
+num_chunk_merges: 10.
+num_chunk_splits: 1802.
+num_chunks_enlarged: 1251.
+num_inconsistent_stats: 0.
+
+CodeHeap 'non-profiled nmethods': size=119168Kb used=2327Kb max_used=2327Kb free=116841Kb
+ bounds [0x00007f57e95a0000, 0x00007f57e9810000, 0x00007f57f0a00000]
+CodeHeap 'profiled nmethods': size=119168Kb used=9966Kb max_used=9966Kb free=109202Kb
+ bounds [0x00007f57e19ff000, 0x00007f57e23bf000, 0x00007f57e8e5f000]
+CodeHeap 'non-nmethods': size=7428Kb used=1421Kb max_used=2609Kb free=6006Kb
+ bounds [0x00007f57e8e5f000, 0x00007f57e90ff000, 0x00007f57e95a0000]
+CodeCache: size=245764Kb, used=13714Kb, max_used=14902Kb, free=232049Kb
+ total_blobs=7048, nmethods=6358, adapters=594, full_count=0
+Compilation: enabled, stopped_count=0, restarted_count=0
+
+Compilation events (20 events):
+Event: 17402.307 Thread 0x00007f57f40922c0 6780       3       org.eclipse.core.internal.jobs.InternalJob::internalSetState (15 bytes)
+Event: 17402.307 Thread 0x00007f57f40922c0 nmethod 6780 0x00007f57e23b9088 code [0x00007f57e23b9180, 0x00007f57e23b9298]
+Event: 19082.362 Thread 0x00007f57f4090900 6781       4       java.lang.Math::min (12 bytes)
+Event: 19082.363 Thread 0x00007f57f4090900 nmethod 6781 0x00007f57e97e4688 code [0x00007f57e97e4780, 0x00007f57e97e47f0]
+Event: 19792.818 Thread 0x00007f57f4090900 6782       4       java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask::getDelay (16 bytes)
+Event: 19792.820 Thread 0x00007f57f4090900 nmethod 6782 0x00007f57e97e4988 code [0x00007f57e97e4a80, 0x00007f57e97e4c00]
+Event: 19800.869 Thread 0x00007f57f4090900 6783       4       java.util.concurrent.locks.LockSupport::setBlocker (12 bytes)
+Event: 19800.870 Thread 0x00007f57f4090900 nmethod 6783 0x00007f57e97e4c88 code [0x00007f57e97e4d80, 0x00007f57e97e4e08]
+Event: 20052.822 Thread 0x00007f57f4090900 6784       4       java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject::canReacquire (38 bytes)
+Event: 20052.823 Thread 0x00007f57f4090900 nmethod 6784 0x00007f57e97e4f88 code [0x00007f57e97e5080, 0x00007f57e97e5138]
+Event: 20102.413 Thread 0x00007f57f40922c0 6785       1       org.eclipse.core.internal.jobs.InternalJob::setThread (6 bytes)
+Event: 20102.413 Thread 0x00007f57f40922c0 nmethod 6785 0x00007f57e97e5288 code [0x00007f57e97e5380, 0x00007f57e97e5460]
+Event: 20102.414 Thread 0x00007f57f4090900 6786       4       java.util.ArrayList::remove (26 bytes)
+Event: 20102.414 Thread 0x00007f57f40922c0 6787       1       org.eclipse.core.internal.jobs.InternalJob::setProgressMonitor (6 bytes)
+Event: 20102.414 Thread 0x00007f57f40922c0 nmethod 6787 0x00007f57e97e5588 code [0x00007f57e97e5680, 0x00007f57e97e5760]
+Event: 20102.415 Thread 0x00007f57f4090900 nmethod 6786 0x00007f57e97e5888 code [0x00007f57e97e5980, 0x00007f57e97e5ba8]
+Event: 21902.515 Thread 0x00007f57f40922c0 6788       3       java.util.AbstractCollection::toArray (144 bytes)
+Event: 21902.516 Thread 0x00007f57f40922c0 nmethod 6788 0x00007f57e23b9388 code [0x00007f57e23b9480, 0x00007f57e23ba500]
+Event: 22972.481 Thread 0x00007f57f40922c0 6789       3       java.util.Collections$3::nextElement (10 bytes)
+Event: 22972.481 Thread 0x00007f57f40922c0 nmethod 6789 0x00007f57e23ba508 code [0x00007f57e23ba600, 0x00007f57e23ba7c8]
+
+GC Heap Usage History (20 events):
+Event: 2.331 {heap Before GC invocations=10 (full 1):
+ PSYoungGen      total 29696K, used 29116K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 25600K, 100% used [0x00000000d5580000,0x00000000d6e80000,0x00000000d6e80000)
+  from space 4096K, 85% used [0x00000000d7280000,0x00000000d75ef348,0x00000000d7680000)
+  to   space 4096K, 0% used [0x00000000d6e80000,0x00000000d6e80000,0x00000000d7280000)
+ ParOldGen       total 68608K, used 13533K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 19% used [0x0000000080000000,0x0000000080d37400,0x0000000084300000)
+}
+Event: 2.333 {heap After GC invocations=10 (full 1):
+ PSYoungGen      total 29184K, used 4087K [0x00000000d5580000, 0x00000000d7b00000, 0x0000000100000000)
+  eden space 25088K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d6e00000)
+  from space 4096K, 99% used [0x00000000d6e80000,0x00000000d727dc50,0x00000000d7280000)
+  to   space 6656K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7b00000)
+ ParOldGen       total 68608K, used 15202K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 22% used [0x0000000080000000,0x0000000080ed8920,0x0000000084300000)
+}
+Event: 2.438 {heap Before GC invocations=11 (full 1):
+ PSYoungGen      total 29184K, used 29175K [0x00000000d5580000, 0x00000000d7b00000, 0x0000000100000000)
+  eden space 25088K, 100% used [0x00000000d5580000,0x00000000d6e00000,0x00000000d6e00000)
+  from space 4096K, 99% used [0x00000000d6e80000,0x00000000d727dc50,0x00000000d7280000)
+  to   space 6656K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7b00000)
+ ParOldGen       total 68608K, used 15202K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 22% used [0x0000000080000000,0x0000000080ed8920,0x0000000084300000)
+}
+Event: 2.441 {heap After GC invocations=11 (full 1):
+ PSYoungGen      total 29696K, used 3388K [0x00000000d5580000, 0x00000000d7800000, 0x0000000100000000)
+  eden space 26112K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d6f00000)
+  from space 3584K, 94% used [0x00000000d7480000,0x00000000d77cf1c0,0x00000000d7800000)
+  to   space 4608K, 0% used [0x00000000d6f00000,0x00000000d6f00000,0x00000000d7380000)
+ ParOldGen       total 68608K, used 17422K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 25% used [0x0000000080000000,0x0000000081103a88,0x0000000084300000)
+}
+Event: 2.558 {heap Before GC invocations=12 (full 1):
+ PSYoungGen      total 29696K, used 29500K [0x00000000d5580000, 0x00000000d7800000, 0x0000000100000000)
+  eden space 26112K, 100% used [0x00000000d5580000,0x00000000d6f00000,0x00000000d6f00000)
+  from space 3584K, 94% used [0x00000000d7480000,0x00000000d77cf1c0,0x00000000d7800000)
+  to   space 4608K, 0% used [0x00000000d6f00000,0x00000000d6f00000,0x00000000d7380000)
+ ParOldGen       total 68608K, used 17422K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 25% used [0x0000000080000000,0x0000000081103a88,0x0000000084300000)
+}
+Event: 2.560 {heap After GC invocations=12 (full 1):
+ PSYoungGen      total 30720K, used 928K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 26112K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d6f00000)
+  from space 4608K, 20% used [0x00000000d6f00000,0x00000000d6fe8000,0x00000000d7380000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 20481K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 29% used [0x0000000080000000,0x0000000081400598,0x0000000084300000)
+}
+Event: 2.599 {heap Before GC invocations=13 (full 2):
+ PSYoungGen      total 30720K, used 5050K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 26112K, 15% used [0x00000000d5580000,0x00000000d5986b58,0x00000000d6f00000)
+  from space 4608K, 20% used [0x00000000d6f00000,0x00000000d6fe8000,0x00000000d7380000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 20481K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 29% used [0x0000000080000000,0x0000000081400598,0x0000000084300000)
+}
+Event: 2.609 {heap After GC invocations=13 (full 2):
+ PSYoungGen      total 30720K, used 0K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 26112K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d6f00000)
+  from space 4608K, 0% used [0x00000000d6f00000,0x00000000d6f00000,0x00000000d7380000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 21186K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 30% used [0x0000000080000000,0x00000000814b0bf0,0x0000000084300000)
+}
+Event: 2.786 {heap Before GC invocations=14 (full 2):
+ PSYoungGen      total 30720K, used 26112K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 26112K, 100% used [0x00000000d5580000,0x00000000d6f00000,0x00000000d6f00000)
+  from space 4608K, 0% used [0x00000000d6f00000,0x00000000d6f00000,0x00000000d7380000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 21186K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 30% used [0x0000000080000000,0x00000000814b0bf0,0x0000000084300000)
+}
+Event: 2.787 {heap After GC invocations=14 (full 2):
+ PSYoungGen      total 31744K, used 1824K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 29696K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7280000)
+  from space 2048K, 89% used [0x00000000d7480000,0x00000000d7648000,0x00000000d7680000)
+  to   space 2048K, 0% used [0x00000000d7280000,0x00000000d7280000,0x00000000d7480000)
+ ParOldGen       total 68608K, used 21194K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 30% used [0x0000000080000000,0x00000000814b2bf0,0x0000000084300000)
+}
+Event: 3.028 {heap Before GC invocations=15 (full 2):
+ PSYoungGen      total 31744K, used 31515K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 29696K, 99% used [0x00000000d5580000,0x00000000d727ed18,0x00000000d7280000)
+  from space 2048K, 89% used [0x00000000d7480000,0x00000000d7648000,0x00000000d7680000)
+  to   space 2048K, 0% used [0x00000000d7280000,0x00000000d7280000,0x00000000d7480000)
+ ParOldGen       total 68608K, used 21194K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 30% used [0x0000000080000000,0x00000000814b2bf0,0x0000000084300000)
+}
+Event: 3.029 {heap After GC invocations=15 (full 2):
+ PSYoungGen      total 31744K, used 1909K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 29696K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7280000)
+  from space 2048K, 93% used [0x00000000d7280000,0x00000000d745d650,0x00000000d7480000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 22711K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 33% used [0x0000000080000000,0x000000008162dc00,0x0000000084300000)
+}
+Event: 3.256 {heap Before GC invocations=16 (full 2):
+ PSYoungGen      total 31744K, used 31605K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 29696K, 100% used [0x00000000d5580000,0x00000000d7280000,0x00000000d7280000)
+  from space 2048K, 93% used [0x00000000d7280000,0x00000000d745d650,0x00000000d7480000)
+  to   space 2048K, 0% used [0x00000000d7480000,0x00000000d7480000,0x00000000d7680000)
+ ParOldGen       total 68608K, used 22711K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 33% used [0x0000000080000000,0x000000008162dc00,0x0000000084300000)
+}
+Event: 3.257 {heap After GC invocations=16 (full 2):
+ PSYoungGen      total 32256K, used 1062K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 30208K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7300000)
+  from space 2048K, 51% used [0x00000000d7480000,0x00000000d75899b8,0x00000000d7680000)
+  to   space 1536K, 0% used [0x00000000d7300000,0x00000000d7300000,0x00000000d7480000)
+ ParOldGen       total 68608K, used 24428K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 35% used [0x0000000080000000,0x00000000817db310,0x0000000084300000)
+}
+Event: 3.445 {heap Before GC invocations=17 (full 2):
+ PSYoungGen      total 32256K, used 31270K [0x00000000d5580000, 0x00000000d7680000, 0x0000000100000000)
+  eden space 30208K, 100% used [0x00000000d5580000,0x00000000d7300000,0x00000000d7300000)
+  from space 2048K, 51% used [0x00000000d7480000,0x00000000d75899b8,0x00000000d7680000)
+  to   space 1536K, 0% used [0x00000000d7300000,0x00000000d7300000,0x00000000d7480000)
+ ParOldGen       total 68608K, used 24428K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 35% used [0x0000000080000000,0x00000000817db310,0x0000000084300000)
+}
+Event: 3.448 {heap After GC invocations=17 (full 2):
+ PSYoungGen      total 31232K, used 1529K [0x00000000d5580000, 0x00000000d8980000, 0x0000000100000000)
+  eden space 29696K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7280000)
+  from space 1536K, 99% used [0x00000000d7300000,0x00000000d747e770,0x00000000d7480000)
+  to   space 11776K, 0% used [0x00000000d7e00000,0x00000000d7e00000,0x00000000d8980000)
+ ParOldGen       total 68608K, used 32898K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 47% used [0x0000000080000000,0x0000000082020908,0x0000000084300000)
+}
+Event: 3.636 {heap Before GC invocations=18 (full 2):
+ PSYoungGen      total 31232K, used 31225K [0x00000000d5580000, 0x00000000d8980000, 0x0000000100000000)
+  eden space 29696K, 100% used [0x00000000d5580000,0x00000000d7280000,0x00000000d7280000)
+  from space 1536K, 99% used [0x00000000d7300000,0x00000000d747e770,0x00000000d7480000)
+  to   space 11776K, 0% used [0x00000000d7e00000,0x00000000d7e00000,0x00000000d8980000)
+ ParOldGen       total 68608K, used 32898K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 47% used [0x0000000080000000,0x0000000082020908,0x0000000084300000)
+}
+Event: 3.638 {heap After GC invocations=18 (full 2):
+ PSYoungGen      total 30720K, used 1232K [0x00000000d5580000, 0x00000000d7f80000, 0x0000000100000000)
+  eden space 29184K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7200000)
+  from space 1536K, 80% used [0x00000000d7e00000,0x00000000d7f34010,0x00000000d7f80000)
+  to   space 4608K, 0% used [0x00000000d7680000,0x00000000d7680000,0x00000000d7b00000)
+ ParOldGen       total 68608K, used 34423K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 50% used [0x0000000080000000,0x000000008219de90,0x0000000084300000)
+}
+Event: 3.711 {heap Before GC invocations=19 (full 2):
+ PSYoungGen      total 30720K, used 30416K [0x00000000d5580000, 0x00000000d7f80000, 0x0000000100000000)
+  eden space 29184K, 100% used [0x00000000d5580000,0x00000000d7200000,0x00000000d7200000)
+  from space 1536K, 80% used [0x00000000d7e00000,0x00000000d7f34010,0x00000000d7f80000)
+  to   space 4608K, 0% used [0x00000000d7680000,0x00000000d7680000,0x00000000d7b00000)
+ ParOldGen       total 68608K, used 34423K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 50% used [0x0000000080000000,0x000000008219de90,0x0000000084300000)
+}
+Event: 3.712 {heap After GC invocations=19 (full 2):
+ PSYoungGen      total 38400K, used 608K [0x00000000d5580000, 0x00000000d7e80000, 0x0000000100000000)
+  eden space 33792K, 0% used [0x00000000d5580000,0x00000000d5580000,0x00000000d7680000)
+  from space 4608K, 13% used [0x00000000d7680000,0x00000000d7718000,0x00000000d7b00000)
+  to   space 1536K, 0% used [0x00000000d7d00000,0x00000000d7d00000,0x00000000d7e80000)
+ ParOldGen       total 68608K, used 35444K [0x0000000080000000, 0x0000000084300000, 0x00000000d5580000)
+  object space 68608K, 51% used [0x0000000080000000,0x000000008229d228,0x0000000084300000)
+}
+
+Metaspace Usage History (20 events):
+Event: 2.331 {metaspace Before GC invocations=10 (full 1):
+ Metaspace       used 29386K, committed 30208K, reserved 1114112K
+  class space    used 3080K, committed 3392K, reserved 1048576K
+}
+Event: 2.333 {metaspace After GC invocations=10 (full 1):
+ Metaspace       used 29386K, committed 30208K, reserved 1114112K
+  class space    used 3080K, committed 3392K, reserved 1048576K
+}
+Event: 2.438 {metaspace Before GC invocations=11 (full 1):
+ Metaspace       used 32722K, committed 33600K, reserved 1114112K
+  class space    used 3558K, committed 3904K, reserved 1048576K
+}
+Event: 2.441 {metaspace After GC invocations=11 (full 1):
+ Metaspace       used 32722K, committed 33600K, reserved 1114112K
+  class space    used 3558K, committed 3904K, reserved 1048576K
+}
+Event: 2.558 {metaspace Before GC invocations=12 (full 1):
+ Metaspace       used 34491K, committed 35328K, reserved 1114112K
+  class space    used 3804K, committed 4160K, reserved 1048576K
+}
+Event: 2.560 {metaspace After GC invocations=12 (full 1):
+ Metaspace       used 34491K, committed 35328K, reserved 1114112K
+  class space    used 3804K, committed 4160K, reserved 1048576K
+}
+Event: 2.599 {metaspace Before GC invocations=13 (full 2):
+ Metaspace       used 35073K, committed 35840K, reserved 1114112K
+  class space    used 3879K, committed 4224K, reserved 1048576K
+}
+Event: 2.609 {metaspace After GC invocations=13 (full 2):
+ Metaspace       used 35073K, committed 35840K, reserved 1114112K
+  class space    used 3879K, committed 4224K, reserved 1048576K
+}
+Event: 2.786 {metaspace Before GC invocations=14 (full 2):
+ Metaspace       used 38141K, committed 38976K, reserved 1114112K
+  class space    used 4313K, committed 4672K, reserved 1048576K
+}
+Event: 2.787 {metaspace After GC invocations=14 (full 2):
+ Metaspace       used 38141K, committed 38976K, reserved 1114112K
+  class space    used 4313K, committed 4672K, reserved 1048576K
+}
+Event: 3.028 {metaspace Before GC invocations=15 (full 2):
+ Metaspace       used 41523K, committed 42432K, reserved 1114112K
+  class space    used 4752K, committed 5120K, reserved 1048576K
+}
+Event: 3.029 {metaspace After GC invocations=15 (full 2):
+ Metaspace       used 41523K, committed 42432K, reserved 1114112K
+  class space    used 4752K, committed 5120K, reserved 1048576K
+}
+Event: 3.256 {metaspace Before GC invocations=16 (full 2):
+ Metaspace       used 43061K, committed 44032K, reserved 1114112K
+  class space    used 4970K, committed 5376K, reserved 1048576K
+}
+Event: 3.257 {metaspace After GC invocations=16 (full 2):
+ Metaspace       used 43061K, committed 44032K, reserved 1114112K
+  class space    used 4970K, committed 5376K, reserved 1048576K
+}
+Event: 3.445 {metaspace Before GC invocations=17 (full 2):
+ Metaspace       used 45379K, committed 46272K, reserved 1114112K
+  class space    used 5359K, committed 5760K, reserved 1048576K
+}
+Event: 3.448 {metaspace After GC invocations=17 (full 2):
+ Metaspace       used 45379K, committed 46272K, reserved 1114112K
+  class space    used 5359K, committed 5760K, reserved 1048576K
+}
+Event: 3.636 {metaspace Before GC invocations=18 (full 2):
+ Metaspace       used 48851K, committed 49792K, reserved 1114112K
+  class space    used 5940K, committed 6336K, reserved 1048576K
+}
+Event: 3.638 {metaspace After GC invocations=18 (full 2):
+ Metaspace       used 48851K, committed 49792K, reserved 1114112K
+  class space    used 5940K, committed 6336K, reserved 1048576K
+}
+Event: 3.711 {metaspace Before GC invocations=19 (full 2):
+ Metaspace       used 49390K, committed 50368K, reserved 1114112K
+  class space    used 6051K, committed 6464K, reserved 1048576K
+}
+Event: 3.712 {metaspace After GC invocations=19 (full 2):
+ Metaspace       used 49390K, committed 50368K, reserved 1114112K
+  class space    used 6051K, committed 6464K, reserved 1048576K
+}
+
+Dll operation events (20 events):
+Event: 0.041 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+Event: 0.041 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+Event: 0.043 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+Event: 0.043 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+Event: 0.046 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+Event: 0.046 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+Event: 0.059 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+Event: 0.059 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+Event: 0.110 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+Event: 0.110 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+Event: 0.164 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+Event: 0.164 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+Event: 1.112 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925
+Event: 1.112 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+Event: 3.438 Attempting to load shared library /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+Event: 3.438 Loaded shared library /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+Event: 3.628 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+Event: 3.629 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+Event: 3.629 Attempting to load shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+Event: 3.629 Loaded shared library /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+
+Deoptimization events (20 events):
+Event: 3.750 Thread 0x00007f57d00019b0 DEOPT PACKING pc=0x00007f57e97c35bc sp=0x00007f57d81f0880
+Event: 3.750 Thread 0x00007f57d00019b0 DEOPT UNPACKING pc=0x00007f57e8f6e1f9 sp=0x00007f57d81f07e0 mode 2
+Event: 3.751 Thread 0x00007f578c05e4e0 Uncommon trap: trap_request=0xffffff45 fr.pc=0x00007f57e97c3274 relative=0x0000000000000074
+Event: 3.751 Thread 0x00007f578c05e4e0 Uncommon trap: reason=unstable_if action=reinterpret pc=0x00007f57e97c3274 method=org.eclipse.jdt.ls.core.internal.CancellableProgressMonitor.isCanceled()Z @ 13 c2
+Event: 3.751 Thread 0x00007f578c05e4e0 DEOPT PACKING pc=0x00007f57e97c3274 sp=0x00007f5787afd380
+Event: 3.751 Thread 0x00007f578c05e4e0 DEOPT UNPACKING pc=0x00007f57e8f6e1f9 sp=0x00007f5787afd338 mode 2
+Event: 3.764 Thread 0x00007f57a4007bb0 Uncommon trap: trap_request=0xffffff45 fr.pc=0x00007f57e97b90d4 relative=0x00000000000001d4
+Event: 3.764 Thread 0x00007f57a4007bb0 Uncommon trap: reason=unstable_if action=reinterpret pc=0x00007f57e97b90d4 method=jdk.internal.classfile.impl.SplitConstantPool.maybeCloneUtf8Entry(Ljava/lang/classfile/constantpool/Utf8Entry;)Ljdk/internal/classfile/impl/AbstractPoolEntry$Utf8EntryImpl; 
+Event: 3.764 Thread 0x00007f57a4007bb0 DEOPT PACKING pc=0x00007f57e97b90d4 sp=0x00007f57d82eeca0
+Event: 3.764 Thread 0x00007f57a4007bb0 DEOPT UNPACKING pc=0x00007f57e8f6e1f9 sp=0x00007f57d82eec50 mode 2
+Event: 3.811 Thread 0x00007f578c05ed90 Uncommon trap: trap_request=0xffffff45 fr.pc=0x00007f57e9731378 relative=0x00000000000006f8
+Event: 3.811 Thread 0x00007f578c05ed90 Uncommon trap: reason=unstable_if action=reinterpret pc=0x00007f57e9731378 method=org.eclipse.osgi.internal.framework.BundleContextImpl.setContextFinder()Ljava/lang/Object; @ 36 c2
+Event: 3.811 Thread 0x00007f578c05ed90 DEOPT PACKING pc=0x00007f57e9731378 sp=0x00007f57879fc410
+Event: 3.811 Thread 0x00007f578c05ed90 DEOPT UNPACKING pc=0x00007f57e8f6e1f9 sp=0x00007f57879fc338 mode 2
+Event: 3.811 Thread 0x00007f578c05ed90 Uncommon trap: trap_request=0xffffff45 fr.pc=0x00007f57e9730acc relative=0x000000000000024c
+Event: 3.811 Thread 0x00007f578c05ed90 Uncommon trap: reason=unstable_if action=reinterpret pc=0x00007f57e9730acc method=org.eclipse.osgi.internal.framework.BundleContextImpl.setContextFinder()Ljava/lang/Object; @ 36 c2
+Event: 3.811 Thread 0x00007f578c05ed90 DEOPT PACKING pc=0x00007f57e9730acc sp=0x00007f57879fc370
+Event: 3.811 Thread 0x00007f578c05ed90 DEOPT UNPACKING pc=0x00007f57e8f6e1f9 sp=0x00007f57879fc328 mode 2
+Event: 11101.980 Thread 0x00007f57a4007bb0 DEOPT PACKING pc=0x00007f57e1ce030f sp=0x00007f57d82efeb0
+Event: 11101.981 Thread 0x00007f57a4007bb0 DEOPT UNPACKING pc=0x00007f57e8eafcef sp=0x00007f57d82ef368 mode 0
+
+Classes loaded (20 events):
+Event: 3.740 Loading class java/util/Collections$SynchronizedRandomAccessList
+Event: 3.740 Loading class java/util/Collections$SynchronizedList
+Event: 3.740 Loading class java/util/Collections$SynchronizedList done
+Event: 3.740 Loading class java/util/Collections$SynchronizedRandomAccessList done
+Event: 3.745 Loading class java/util/concurrent/CompletableFuture$Signaller
+Event: 3.745 Loading class java/util/concurrent/CompletableFuture$Signaller done
+Event: 3.750 Loading class java/util/concurrent/CompletableFuture$UniApply
+Event: 3.750 Loading class java/util/concurrent/CompletableFuture$UniCompletion
+Event: 3.750 Loading class java/util/concurrent/CompletableFuture$UniCompletion done
+Event: 3.750 Loading class java/util/concurrent/CompletableFuture$UniApply done
+Event: 3.751 Loading class java/util/concurrent/CompletableFuture$UniAccept
+Event: 3.751 Loading class java/util/concurrent/CompletableFuture$UniAccept done
+Event: 3.751 Loading class java/util/concurrent/CompletableFuture$UniExceptionally
+Event: 3.751 Loading class java/util/concurrent/CompletableFuture$UniExceptionally done
+Event: 3.764 Loading class java/util/stream/ReduceOps$1
+Event: 3.764 Loading class java/util/stream/ReduceOps$1 done
+Event: 3.764 Loading class java/util/stream/ReduceOps$1ReducingSink
+Event: 3.764 Loading class java/util/stream/ReduceOps$1ReducingSink done
+Event: 22972.360 Loading class jdk/internal/misc/Signal$1
+Event: 22972.447 Loading class jdk/internal/misc/Signal$1 done
+
+Classes unloaded (7 events):
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18c000 'java/lang/invoke/LambdaForm$MH+0x000000001e18c000'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18bc00 'java/lang/invoke/LambdaForm$MH+0x000000001e18bc00'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18b800 'java/lang/invoke/LambdaForm$MH+0x000000001e18b800'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18b400 'java/lang/invoke/LambdaForm$MH+0x000000001e18b400'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18b000 'java/lang/invoke/LambdaForm$BMH+0x000000001e18b000'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e18ac00 'java/lang/invoke/LambdaForm$DMH+0x000000001e18ac00'
+Event: 1.907 Thread 0x00007f57f407af80 Unloading class 0x000000001e189400 'java/lang/invoke/LambdaForm$DMH+0x000000001e189400'
+
+Classes redefined (0 events):
+No events
+
+Internal exceptions (20 events):
+Event: 2.993 Thread 0x000055af9ac8ccd0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6e58d78}: 'int java.lang.invoke.DirectMethodHandle$Holder.invokeSpecialIFC(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6e58d78) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.002 Thread 0x00007f57f43fef10 Exception <a 'java/lang/IncompatibleClassChangeError'{0x00000000d70701c8}: Found class java.lang.Object, but interface was expected> (0x00000000d70701c8) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 871]
+Event: 3.020 Thread 0x000055af9ac78190 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d71be508}: 'int java.lang.invoke.DirectMethodHandle$Holder.invokeInterface(java.lang.Object, java.lang.Object)'> (0x00000000d71be508) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.020 Thread 0x000055af9ac78190 Exception <a 'java/lang/IncompatibleClassChangeError'{0x00000000d71c6408}: Found class java.lang.Object, but interface was expected> (0x00000000d71c6408) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 871]
+Event: 3.207 Thread 0x000055af9ac78190 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6a5c890}: 'void java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6a5c890) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.253 Thread 0x000055af9ac78190 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d71da2f0}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d71da2f0) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.254 Thread 0x000055af9ac78190 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d720f000}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d720f000) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.460 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d576d930}: 'java.lang.Object java.lang.invoke.Invokers$Holder.invoker(java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d576d930) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.535 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d638d848}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d638d848) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.536 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d63d99f0}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeStatic(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d63d99f0) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.538 Thread 0x00007f57981922b0 Implicit null exception at 0x00007f57e976dc49 to 0x00007f57e976df1c
+Event: 3.540 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6446f50}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6446f50) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.541 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d649efc8}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeStatic(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d649efc8) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.576 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d699ca70}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d699ca70) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.578 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6a04610}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeStatic(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6a04610) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.599 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6d1e588}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6d1e588) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.601 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d6d92008}: 'java.lang.Object java.lang.invoke.DirectMethodHandle$Holder.invokeStatic(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d6d92008) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.652 Thread 0x00007f57981922b0 Exception <a 'java/lang/NoSuchMethodError'{0x00000000d58b9050}: 'int java.lang.invoke.DirectMethodHandle$Holder.invokeVirtual(java.lang.Object, java.lang.Object, java.lang.Object)'> (0x00000000d58b9050) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 803]
+Event: 3.749 Thread 0x00007f57f43fef10 Exception <a 'java/lang/IncompatibleClassChangeError'{0x00000000d59660a8}: Found class java.lang.Object, but interface was expected> (0x00000000d59660a8) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 871]
+Event: 3599.456 Thread 0x00007f57f43fef10 Exception <a 'java/lang/IncompatibleClassChangeError'{0x00000000d5be8880}: Found class java.lang.Object, but interface was expected> (0x00000000d5be8880) 
+thrown [src/hotspot/share/interpreter/linkResolver.cpp, line 871]
+
+VM Operations (20 events):
+Event: 20047.170 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation) done
+Event: 20047.170 Executing non-safepoint VM operation: RendezvousGCThreads
+Event: 20047.170 Executing non-safepoint VM operation: RendezvousGCThreads done
+Event: 20107.186 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation)
+Event: 20107.186 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation) done
+Event: 20107.186 Executing non-safepoint VM operation: RendezvousGCThreads
+Event: 20107.186 Executing non-safepoint VM operation: RendezvousGCThreads done
+Event: 21907.690 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation)
+Event: 21907.690 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation) done
+Event: 21907.690 Executing non-safepoint VM operation: RendezvousGCThreads
+Event: 21907.690 Executing non-safepoint VM operation: RendezvousGCThreads done
+Event: 22868.037 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation)
+Event: 22868.037 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation) done
+Event: 22868.037 Executing non-safepoint VM operation: RendezvousGCThreads
+Event: 22868.037 Executing non-safepoint VM operation: RendezvousGCThreads done
+Event: 22928.056 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation)
+Event: 22928.056 Executing non-safepoint VM operation: HandshakeAllThreads (HandshakeForDeflation) done
+Event: 22928.056 Executing non-safepoint VM operation: RendezvousGCThreads
+Event: 22928.056 Executing non-safepoint VM operation: RendezvousGCThreads done
+Event: 22972.483 Executing safepoint VM operation: Exit
+
+Memory protections (20 events):
+Event: 2.177 Protecting memory [0x00007f57d85f5000,0x00007f57d85f9000] with protection modes 0
+Event: 2.241 Protecting memory [0x00007f57d81f2000,0x00007f57d81f6000] with protection modes 0
+Event: 2.269 Protecting memory [0x00007f57d80f2000,0x00007f57d80f6000] with protection modes 0
+Event: 2.276 Protecting memory [0x00007f5787f00000,0x00007f5787f04000] with protection modes 0
+Event: 2.282 Protecting memory [0x00007f5787e00000,0x00007f5787e04000] with protection modes 0
+Event: 2.375 Protecting memory [0x00007f5787bff000,0x00007f5787c03000] with protection modes 0
+Event: 2.375 Protecting memory [0x00007f5787aff000,0x00007f5787b03000] with protection modes 0
+Event: 3.023 Protecting memory [0x00007f57879ff000,0x00007f5787a03000] with protection modes 0
+Event: 3.223 Protecting memory [0x00007f57878ff000,0x00007f5787903000] with protection modes 0
+Event: 3.273 Protecting memory [0x00007f57877ff000,0x00007f5787803000] with protection modes 0
+Event: 3.660 Protecting memory [0x00007f57878ff000,0x00007f5787903000] with protection modes 0
+Event: 3.661 Protecting memory [0x00007f57877ff000,0x00007f5787803000] with protection modes 0
+Event: 3.666 Protecting memory [0x00007f57878ff000,0x00007f5787903000] with protection modes 0
+Event: 3.666 Protecting memory [0x00007f57877ff000,0x00007f5787803000] with protection modes 0
+Event: 3.751 Protecting memory [0x00007f57879ff000,0x00007f5787a03000] with protection modes 0
+Event: 3.751 Protecting memory [0x00007f57878ff000,0x00007f5787903000] with protection modes 0
+Event: 3.751 Protecting memory [0x00007f57877ff000,0x00007f5787803000] with protection modes 0
+Event: 22972.465 Protecting memory [0x00007f57879ff000,0x00007f5787a03000] with protection modes 0
+Event: 22972.477 Protecting memory [0x00007f57877ff000,0x00007f5787803000] with protection modes 0
+Event: 22972.478 Protecting memory [0x00007f57878ff000,0x00007f5787903000] with protection modes 0
+
+Nmethod flushes (20 events):
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e3c708
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e3cd08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e44488
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e57a88
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e5e508
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e5ed08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1e91708
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1eaf208
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1eb0408
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1eb3188
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1eb9908
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1ecba88
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1ed7b08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1efb808
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f09f08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f24f08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f6a088
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f87e08
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f88108
+Event: 2.606 Thread 0x00007f57f407af80 flushing  nmethod 0x00007f57e1f93988
+
+Events (20 events):
+Event: 3.713 Thread 0x00007f57980e40f0 Thread exited: 0x00007f57980e40f0
+Event: 3.751 Thread 0x00007f57f43fef10 Thread added: 0x00007f578c05e4e0
+Event: 3.751 Thread 0x00007f57f43fef10 Thread added: 0x00007f578c05ed90
+Event: 3.751 Thread 0x00007f578c05ed90 Thread added: 0x00007f57a8001df0
+Event: 6.128 Thread 0x00007f57b4603cf0 Thread exited: 0x00007f57b4603cf0
+Event: 6.128 Thread 0x00007f57ac440420 Thread exited: 0x00007f57ac440420
+Event: 11.128 Thread 0x00007f57b00d4910 Thread exited: 0x00007f57b00d4910
+Event: 63.762 Thread 0x000055af9ac78190 Thread exited: 0x000055af9ac78190
+Event: 63.762 Thread 0x000055af9ac8ccd0 Thread exited: 0x000055af9ac8ccd0
+Event: 63.816 Thread 0x00007f578c05ed90 Thread exited: 0x00007f578c05ed90
+Event: 63.835 Thread 0x00007f57a8001df0 Thread exited: 0x00007f57a8001df0
+Event: 63.855 Thread 0x00007f578c05e4e0 Thread exited: 0x00007f578c05e4e0
+Event: 22972.461 Thread 0x00007f57f408b970 Thread added: 0x00007f57c8004830
+Event: 22972.476 Thread 0x00007f57c8004830 Thread added: 0x00007f57b02df790
+Event: 22972.478 Thread 0x00007f57c8004830 Thread added: 0x00007f57b02e0040
+Event: 22972.478 Thread 0x00007f57b02e0040 Thread exited: 0x00007f57b02e0040
+Event: 22972.479 Thread 0x00007f57b02df790 Thread exited: 0x00007f57b02df790
+Event: 22972.481 Thread 0x00007f57c8004830 Before exit entered
+Event: 22972.481 Thread 0x00007f57c8004830 JVMTI - enter dead phase
+Event: 22972.481 Thread 0x00007f57f408b970 Thread exited: 0x00007f57f408b970
+
+
+Dynamic libraries:
+1d000000-1d001000 ---p 00000000 00:00 0 
+1d001000-1dca2000 rw-p 00001000 00:26 360825                             /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/classes.jsa
+1dca2000-1e000000 ---p 00000000 00:00 0 
+1e000000-1e040000 rw-p 00000000 00:00 0 
+1e040000-1e0c0000 rw-p 00000000 00:00 0 
+1e0c0000-1e100000 rw-p 00000000 00:00 0 
+1e100000-1e1c0000 rw-p 00000000 00:00 0 
+1e1c0000-1e200000 rw-p 00000000 00:00 0 
+1e200000-1e3c0000 rw-p 00000000 00:00 0 
+1e3c0000-1e3f0000 rw-p 00000000 00:00 0 
+1e3f0000-1e400000 ---p 00000000 00:00 0 
+1e400000-1e680000 rw-p 00000000 00:00 0 
+1e680000-5e000000 ---p 00000000 00:00 0 
+80000000-84300000 rw-p 00000000 00:00 0 
+84300000-d5580000 ---p 00000000 00:00 0 
+d5580000-d7e80000 rw-p 00000000 00:00 0 
+d7e80000-100000000 ---p 00000000 00:00 0 
+55af89f60000-55af89f61000 r--p 00000000 00:26 360456                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/bin/java
+55af89f61000-55af89f62000 r-xp 00001000 00:26 360456                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/bin/java
+55af89f62000-55af89f63000 r--p 00002000 00:26 360456                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/bin/java
+55af89f63000-55af89f64000 r--p 00002000 00:26 360456                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/bin/java
+55af89f64000-55af89f65000 rw-p 00003000 00:26 360456                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/bin/java
+55af9aa36000-55af9b228000 rw-p 00000000 00:00 0                          [heap]
+7f57870d3000-7f5787400000 rw-p 00000000 00:00 0 
+7f5787400000-7f5787405000 r-xp 00000000 00:7c 150448                     /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+7f5787405000-7f5787605000 ---p 00005000 00:7c 150448                     /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+7f5787605000-7f5787606000 r--p 00005000 00:7c 150448                     /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+7f5787606000-7f5787607000 rw-p 00006000 00:7c 150448                     /mnt/t7/dev/.gradle/native/660c5614fbf4a5f2a75b1949f50a0caf5cd603558e7d8a26e50b933a0cfb79d1/linux-amd64/libnative-platform.so
+7f57877ff000-7f5787803000 ---p 00000000 00:00 0 
+7f5787803000-7f57878ff000 rw-p 00000000 00:00 0 
+7f57878ff000-7f5787903000 ---p 00000000 00:00 0 
+7f5787903000-7f57879ff000 rw-p 00000000 00:00 0 
+7f57879ff000-7f5787a03000 ---p 00000000 00:00 0 
+7f5787a03000-7f5787aff000 rw-p 00000000 00:00 0 
+7f5787aff000-7f5787b03000 ---p 00000000 00:00 0 
+7f5787b03000-7f5787bff000 rw-p 00000000 00:00 0 
+7f5787bff000-7f5787c03000 ---p 00000000 00:00 0 
+7f5787c03000-7f5787e00000 rw-p 00000000 00:00 0 
+7f5787e00000-7f5787e04000 ---p 00000000 00:00 0 
+7f5787e04000-7f5787f00000 rw-p 00000000 00:00 0 
+7f5787f00000-7f5787f04000 ---p 00000000 00:00 0 
+7f5787f04000-7f5788000000 rw-p 00000000 00:00 0 
+7f5788000000-7f5788021000 rw-p 00000000 00:00 0 
+7f5788021000-7f578c000000 ---p 00000000 00:00 0 
+7f578c000000-7f578c069000 rw-p 00000000 00:00 0 
+7f578c069000-7f5790000000 ---p 00000000 00:00 0 
+7f5790000000-7f5790941000 rw-p 00000000 00:00 0 
+7f5790941000-7f5794000000 ---p 00000000 00:00 0 
+7f5794000000-7f5794021000 rw-p 00000000 00:00 0 
+7f5794021000-7f5798000000 ---p 00000000 00:00 0 
+7f5798000000-7f57981d6000 rw-p 00000000 00:00 0 
+7f57981d6000-7f579c000000 ---p 00000000 00:00 0 
+7f579c000000-7f579c021000 rw-p 00000000 00:00 0 
+7f579c021000-7f57a0000000 ---p 00000000 00:00 0 
+7f57a0000000-7f57a0021000 rw-p 00000000 00:00 0 
+7f57a0021000-7f57a4000000 ---p 00000000 00:00 0 
+7f57a4000000-7f57a4090000 rw-p 00000000 00:00 0 
+7f57a4090000-7f57a8000000 ---p 00000000 00:00 0 
+7f57a8000000-7f57a8021000 rw-p 00000000 00:00 0 
+7f57a8021000-7f57ac000000 ---p 00000000 00:00 0 
+7f57ac000000-7f57ac824000 rw-p 00000000 00:00 0 
+7f57ac824000-7f57b0000000 ---p 00000000 00:00 0 
+7f57b0000000-7f57b13d6000 rw-p 00000000 00:00 0 
+7f57b13d6000-7f57b4000000 ---p 00000000 00:00 0 
+7f57b4000000-7f57b49cb000 rw-p 00000000 00:00 0 
+7f57b49cb000-7f57b8000000 ---p 00000000 00:00 0 
+7f57b8000000-7f57b8021000 rw-p 00000000 00:00 0 
+7f57b8021000-7f57bc000000 ---p 00000000 00:00 0 
+7f57bc000000-7f57bd1ed000 rw-p 00000000 00:00 0 
+7f57bd1ed000-7f57c0000000 ---p 00000000 00:00 0 
+7f57c0000000-7f57c0400000 rw-p 00000000 00:00 0 
+7f57c0400000-7f57c07c0000 rw-p 00000000 00:00 0 
+7f57c07c0000-7f57c0900000 rw-p 00000000 00:00 0 
+7f57c0900000-7f57c0b80000 rw-p 00000000 00:00 0 
+7f57c0b80000-7f57c0c00000 rw-p 00000000 00:00 0 
+7f57c0c00000-7f57c0d00000 rw-p 00000000 00:00 0 
+7f57c0d00000-7f57c0e00000 rw-p 00000000 00:00 0 
+7f57c0e00000-7f57c1700000 rw-p 00000000 00:00 0 
+7f57c1700000-7f57c1800000 rw-p 00000000 00:00 0 
+7f57c1800000-7f57c1bc0000 rw-p 00000000 00:00 0 
+7f57c1bc0000-7f57c1c00000 rw-p 00000000 00:00 0 
+7f57c1c00000-7f57c1d80000 rw-p 00000000 00:00 0 
+7f57c1d80000-7f57c1e00000 rw-p 00000000 00:00 0 
+7f57c1e00000-7f57c2500000 rw-p 00000000 00:00 0 
+7f57c2500000-7f57c2590000 rw-p 00000000 00:00 0 
+7f57c2590000-7f57c2600000 ---p 00000000 00:00 0 
+7f57c2600000-7f57c2bf0000 rw-p 00000000 00:00 0 
+7f57c2bf0000-7f57c4000000 ---p 00000000 00:00 0 
+7f57c4000000-7f57c41d1000 rw-p 00000000 00:00 0 
+7f57c41d1000-7f57c8000000 ---p 00000000 00:00 0 
+7f57c8000000-7f57c8021000 rw-p 00000000 00:00 0 
+7f57c8021000-7f57cc000000 ---p 00000000 00:00 0 
+7f57cc000000-7f57cc50c000 rw-p 00000000 00:00 0 
+7f57cc50c000-7f57d0000000 ---p 00000000 00:00 0 
+7f57d0000000-7f57d00bb000 rw-p 00000000 00:00 0 
+7f57d00bb000-7f57d4000000 ---p 00000000 00:00 0 
+7f57d4000000-7f57d41b9000 rw-p 00000000 00:00 0 
+7f57d41b9000-7f57d8000000 ---p 00000000 00:00 0 
+7f57d80f2000-7f57d80f6000 ---p 00000000 00:00 0 
+7f57d80f6000-7f57d81f2000 rw-p 00000000 00:00 0 
+7f57d81f2000-7f57d81f6000 ---p 00000000 00:00 0 
+7f57d81f6000-7f57d85f5000 rw-p 00000000 00:00 0 
+7f57d85f5000-7f57d85f9000 ---p 00000000 00:00 0 
+7f57d85f9000-7f57d86f5000 rw-p 00000000 00:00 0 
+7f57d86f5000-7f57d86f9000 ---p 00000000 00:00 0 
+7f57d86f9000-7f57d8bf9000 rw-p 00000000 00:00 0 
+7f57d8bf9000-7f57d8bfd000 ---p 00000000 00:00 0 
+7f57d8bfd000-7f57d8cf9000 rw-p 00000000 00:00 0 
+7f57d8cf9000-7f57d8cfd000 ---p 00000000 00:00 0 
+7f57d8cfd000-7f57d8ffb000 rw-p 00000000 00:00 0 
+7f57d8ffb000-7f57d8fff000 ---p 00000000 00:00 0 
+7f57d8fff000-7f57d91fc000 rw-p 00000000 00:00 0 
+7f57d91fc000-7f57d9200000 ---p 00000000 00:00 0 
+7f57d9200000-7f57d92fc000 rw-p 00000000 00:00 0 
+7f57d92fc000-7f57d9300000 ---p 00000000 00:00 0 
+7f57d9300000-7f57d93fc000 rw-p 00000000 00:00 0 
+7f57d93fc000-7f57d9400000 ---p 00000000 00:00 0 
+7f57d9400000-7f57d94fc000 rw-p 00000000 00:00 0 
+7f57d94fc000-7f57d9500000 ---p 00000000 00:00 0 
+7f57d9500000-7f57d96fd000 rw-p 00000000 00:00 0 
+7f57d96fd000-7f57d9701000 ---p 00000000 00:00 0 
+7f57d9701000-7f57d9b00000 rw-p 00000000 00:00 0 
+7f57d9b00000-7f57d9b04000 ---p 00000000 00:00 0 
+7f57d9b04000-7f57d9c00000 rw-p 00000000 00:00 0 
+7f57d9c00000-7f57d9c04000 ---p 00000000 00:00 0 
+7f57d9c04000-7f57d9d00000 rw-p 00000000 00:00 0 
+7f57d9d00000-7f57d9d04000 ---p 00000000 00:00 0 
+7f57d9d04000-7f57d9e00000 rw-p 00000000 00:00 0 
+7f57d9e00000-7f57d9e04000 ---p 00000000 00:00 0 
+7f57d9e04000-7f57d9f00000 rw-p 00000000 00:00 0 
+7f57d9f00000-7f57d9f04000 ---p 00000000 00:00 0 
+7f57d9f04000-7f57da000000 rw-p 00000000 00:00 0 
+7f57da000000-7f57dc021000 rw-p 00000000 00:00 0 
+7f57dc021000-7f57e0004000 ---p 00000000 00:00 0 
+7f57e0004000-7f57e0100000 rw-p 00000000 00:00 0 
+7f57e0100000-7f57e0104000 ---p 00000000 00:00 0 
+7f57e0104000-7f57e0200000 rw-p 00000000 00:00 0 
+7f57e0200000-7f57e0478000 r--p 00000000 00:26 448347                     /usr/lib/locale/en_US.utf8/LC_COLLATE
+7f57e04eb000-7f57e04ef000 ---p 00000000 00:00 0 
+7f57e04ef000-7f57e05eb000 rw-p 00000000 00:00 0 
+7f57e05eb000-7f57e19ff000 rw-p 00000000 00:00 0 
+7f57e19ff000-7f57e23bf000 rwxp 00000000 00:00 0 
+7f57e23bf000-7f57e8e5f000 ---p 00000000 00:00 0 
+7f57e8e5f000-7f57e90ff000 rwxp 00000000 00:00 0 
+7f57e90ff000-7f57e95a0000 ---p 00000000 00:00 0 
+7f57e95a0000-7f57e9810000 rwxp 00000000 00:00 0 
+7f57e9810000-7f57f0a00000 ---p 00000000 00:00 0 
+7f57f0a00000-7f57f3f64000 r--s 00000000 00:26 360816                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/modules
+7f57f4000000-7f57f440c000 rw-p 00000000 00:00 0 
+7f57f440c000-7f57f8000000 ---p 00000000 00:00 0 
+7f57f8033000-7f57f8037000 r--p 00000000 00:26 353564                     /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+7f57f8037000-7f57f8041000 r-xp 00004000 00:26 353564                     /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+7f57f8041000-7f57f8044000 r--p 0000e000 00:26 353564                     /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+7f57f8044000-7f57f8045000 r--p 00010000 00:26 353564                     /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+7f57f8045000-7f57f8046000 rw-p 00011000 00:26 353564                     /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux/org.eclipse.equinox.launcher/org.eclipse.equinox.launcher.gtk.linux.x86_64_1.2.1700.v20260913-1737/eclipse_11925.so
+7f57f8046000-7f57f8047000 rw-p 00000000 00:00 0 
+7f57f8047000-7f57f804b000 r--p 00000000 00:26 360814                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+7f57f804b000-7f57f8054000 r-xp 00004000 00:26 360814                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+7f57f8054000-7f57f8056000 r--p 0000d000 00:26 360814                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+7f57f8056000-7f57f8058000 r--p 0000e000 00:26 360814                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+7f57f8058000-7f57f8059000 rw-p 00010000 00:26 360814                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libverify.so
+7f57f8059000-7f57f80b4000 r--p 00000000 00:26 417104                     /usr/lib/locale/en_US.utf8/LC_CTYPE
+7f57f80b4000-7f57f9d51000 rw-p 00000000 00:00 0 
+7f57f9d51000-7f57f9e52000 rw-p 00000000 00:00 0 
+7f57f9e52000-7f57f9e56000 ---p 00000000 00:00 0 
+7f57f9e56000-7f57fa054000 rw-p 00000000 00:00 0 
+7f57fa054000-7f57fa058000 ---p 00000000 00:00 0 
+7f57fa058000-7f57fa155000 rw-p 00000000 00:00 0 
+7f57fa155000-7f57fa177000 rw-p 00000000 00:00 0 
+7f57fa177000-7f57fa400000 ---p 00000000 00:00 0 
+7f57fa400000-7f57fa422000 rw-p 00000000 00:00 0 
+7f57fa422000-7f57fa6aa000 ---p 00000000 00:00 0 
+7f57fa6aa000-7f57fa6c0000 rw-p 00000000 00:00 0 
+7f57fa6c0000-7f57fa800000 ---p 00000000 00:00 0 
+7f57fa800000-7f57fa802000 r--p 00000000 00:26 360803                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+7f57fa802000-7f57fa805000 r-xp 00002000 00:26 360803                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+7f57fa805000-7f57fa806000 r--p 00005000 00:26 360803                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+7f57fa806000-7f57fa807000 r--p 00006000 00:26 360803                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+7f57fa807000-7f57fa808000 rw-p 00007000 00:26 360803                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement_ext.so
+7f57fa808000-7f57fa80b000 r--p 00000000 00:26 360801                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+7f57fa80b000-7f57fa80c000 r-xp 00003000 00:26 360801                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+7f57fa80c000-7f57fa80d000 r--p 00004000 00:26 360801                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+7f57fa80d000-7f57fa80e000 r--p 00004000 00:26 360801                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+7f57fa80e000-7f57fa80f000 rw-p 00005000 00:26 360801                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libmanagement.so
+7f57fa80f000-7f57fa811000 r--p 00000000 00:26 360815                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+7f57fa811000-7f57fa824000 r-xp 00002000 00:26 360815                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+7f57fa824000-7f57fa82b000 r--p 00015000 00:26 360815                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+7f57fa82b000-7f57fa82c000 r--p 0001c000 00:26 360815                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+7f57fa82c000-7f57fa82d000 rw-p 0001d000 00:26 360815                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libzip.so
+7f57fa82d000-7f57fa92e000 rw-p 00000000 00:00 0 
+7f57fa92e000-7f57fa933000 rw-p 00000000 00:00 0 
+7f57fa933000-7f57faa17000 ---p 00000000 00:00 0 
+7f57faa17000-7f57faa2b000 rw-p 00000000 00:00 0 
+7f57faa2b000-7f57fab00000 ---p 00000000 00:00 0 
+7f57fab00000-7f57fab04000 ---p 00000000 00:00 0 
+7f57fab04000-7f57fac00000 rw-p 00000000 00:00 0 
+7f57fac00000-7f57faee3000 r--p 00000000 00:26 360830                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/libjvm.so
+7f57faee3000-7f57fbf80000 r-xp 002e3000 00:26 360830                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/libjvm.so
+7f57fbf80000-7f57fc292000 r--p 01380000 00:26 360830                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/libjvm.so
+7f57fc292000-7f57fc37e000 r--p 01691000 00:26 360830                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/libjvm.so
+7f57fc37e000-7f57fc3a9000 rw-p 0177d000 00:26 360830                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/server/libjvm.so
+7f57fc3a9000-7f57fc425000 rw-p 00000000 00:00 0 
+7f57fc426000-7f57fc42e000 r--p 00000000 00:26 360806                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+7f57fc42e000-7f57fc437000 r-xp 00008000 00:26 360806                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+7f57fc437000-7f57fc43b000 r--p 00011000 00:26 360806                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+7f57fc43b000-7f57fc43c000 r--p 00015000 00:26 360806                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+7f57fc43c000-7f57fc43d000 rw-p 00016000 00:26 360806                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnio.so
+7f57fc43d000-7f57fc43e000 r--p 00000000 00:26 360811                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libsimdsort.so
+7f57fc43e000-7f57fc477000 r-xp 00001000 00:26 360811                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libsimdsort.so
+7f57fc477000-7f57fc47d000 r--p 0003a000 00:26 360811                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libsimdsort.so
+7f57fc47d000-7f57fc47e000 r--p 0003f000 00:26 360811                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libsimdsort.so
+7f57fc47e000-7f57fc47f000 rw-p 00040000 00:26 360811                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libsimdsort.so
+7f57fc47f000-7f57fc4da000 rw-p 00000000 00:00 0 
+7f57fc4da000-7f57fc4ec000 r--p 00000000 00:26 1211615                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f57fc4ec000-7f57fc587000 r-xp 00012000 00:26 1211615                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f57fc587000-7f57fc5fe000 r--p 000ad000 00:26 1211615                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f57fc5fe000-7f57fc5ff000 r--p 00124000 00:26 1211615                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f57fc5ff000-7f57fc600000 rw-p 00125000 00:26 1211615                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f57fc600000-7f57fc628000 r--p 00000000 00:26 1212563                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f57fc628000-7f57fc7a7000 r-xp 00028000 00:26 1212563                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f57fc7a7000-7f57fc7fa000 r--p 001a7000 00:26 1212563                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f57fc7fa000-7f57fc7fe000 r--p 001fa000 00:26 1212563                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f57fc7fe000-7f57fc800000 rw-p 001fe000 00:26 1212563                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f57fc800000-7f57fc80d000 rw-p 00000000 00:00 0 
+7f57fc80f000-7f57fc812000 r--p 00000000 00:26 360805                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+7f57fc812000-7f57fc81a000 r-xp 00003000 00:26 360805                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+7f57fc81a000-7f57fc81c000 r--p 0000b000 00:26 360805                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+7f57fc81c000-7f57fc81d000 r--p 0000c000 00:26 360805                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+7f57fc81d000-7f57fc81e000 rw-p 0000d000 00:26 360805                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libnet.so
+7f57fc81e000-7f57fc81f000 r--p 00000000 00:26 422613                     /usr/lib/locale/en_US.utf8/LC_NUMERIC
+7f57fc81f000-7f57fc820000 r--p 00000000 00:26 413854                     /usr/lib/locale/en_US.utf8/LC_TIME
+7f57fc820000-7f57fc821000 r--p 00000000 00:26 460411                     /usr/lib/locale/en_US.utf8/LC_MONETARY
+7f57fc821000-7f57fc822000 r--p 00000000 00:26 427140                     /usr/lib/locale/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES
+7f57fc822000-7f57fc823000 r--p 00000000 00:26 467354                     /usr/lib/locale/en_US.utf8/LC_PAPER
+7f57fc823000-7f57fc824000 r--p 00000000 00:26 491722                     /usr/lib/locale/en_US.utf8/LC_NAME
+7f57fc824000-7f57fc825000 r--p 00000000 00:26 474457                     /usr/lib/locale/en_US.utf8/LC_ADDRESS
+7f57fc825000-7f57fc826000 r--p 00000000 00:26 408457                     /usr/lib/locale/en_US.utf8/LC_TELEPHONE
+7f57fc826000-7f57fc827000 r--p 00000000 00:26 435472                     /usr/lib/locale/en_US.utf8/LC_MEASUREMENT
+7f57fc827000-7f57fc82e000 r--s 00000000 00:26 464086                     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache
+7f57fc82e000-7f57fc82f000 r--p 00000000 00:26 485322                     /usr/lib/locale/en_US.utf8/LC_IDENTIFICATION
+7f57fc82f000-7f57fc89e000 rw-p 00000000 00:00 0 
+7f57fc89e000-7f57fc8a7000 ---p 00000000 00:00 0 
+7f57fc8a7000-7f57fc8af000 rw-s 00000000 00:58 1160                       /tmp/hsperfdata_odysseus/3085 (deleted)
+7f57fc8af000-7f57fc8bd000 r--p 00000000 00:26 360792                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjava.so
+7f57fc8bd000-7f57fc8cb000 r-xp 0000e000 00:26 360792                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjava.so
+7f57fc8cb000-7f57fc8d0000 r--p 0001c000 00:26 360792                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjava.so
+7f57fc8d0000-7f57fc8d1000 r--p 00021000 00:26 360792                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjava.so
+7f57fc8d1000-7f57fc8d2000 rw-p 00022000 00:26 360792                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjava.so
+7f57fc8d2000-7f57fc8d3000 rw-p 00000000 00:00 0 
+7f57fc8d3000-7f57fc8d5000 r--p 00000000 00:26 360787                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+7f57fc8d5000-7f57fc8db000 r-xp 00002000 00:26 360787                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+7f57fc8db000-7f57fc8de000 r--p 00008000 00:26 360787                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+7f57fc8de000-7f57fc8df000 r--p 0000a000 00:26 360787                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+7f57fc8df000-7f57fc8e0000 rw-p 0000b000 00:26 360787                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libinstrument.so
+7f57fc8e0000-7f57fc8e1000 ---p 00000000 00:00 0 
+7f57fc8e1000-7f57fc8e2000 r--p 00000000 00:00 0 
+7f57fc8e2000-7f57fc8e3000 ---p 00000000 00:00 0 
+7f57fc8e3000-7f57fc8e7000 r--p 00000000 00:26 360796                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+7f57fc8e7000-7f57fc8ff000 r-xp 00004000 00:26 360796                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+7f57fc8ff000-7f57fc905000 r--p 0001c000 00:26 360796                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+7f57fc905000-7f57fc907000 r--p 00021000 00:26 360796                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+7f57fc907000-7f57fc908000 rw-p 00023000 00:26 360796                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjimage.so
+7f57fc908000-7f57fc909000 r--p 00000000 00:26 1212157                    /usr/lib/x86_64-linux-gnu/librt.so.1
+7f57fc909000-7f57fc90a000 r-xp 00001000 00:26 1212157                    /usr/lib/x86_64-linux-gnu/librt.so.1
+7f57fc90a000-7f57fc90b000 r--p 00002000 00:26 1212157                    /usr/lib/x86_64-linux-gnu/librt.so.1
+7f57fc90b000-7f57fc90c000 r--p 00002000 00:26 1212157                    /usr/lib/x86_64-linux-gnu/librt.so.1
+7f57fc90c000-7f57fc90d000 rw-p 00003000 00:26 1212157                    /usr/lib/x86_64-linux-gnu/librt.so.1
+7f57fc90d000-7f57fc90f000 rw-p 00000000 00:00 0 
+7f57fc90f000-7f57fc910000 r--p 00000000 00:26 1212475                    /usr/lib/x86_64-linux-gnu/libpthread.so.0
+7f57fc910000-7f57fc911000 r-xp 00001000 00:26 1212475                    /usr/lib/x86_64-linux-gnu/libpthread.so.0
+7f57fc911000-7f57fc912000 r--p 00002000 00:26 1212475                    /usr/lib/x86_64-linux-gnu/libpthread.so.0
+7f57fc912000-7f57fc913000 r--p 00002000 00:26 1212475                    /usr/lib/x86_64-linux-gnu/libpthread.so.0
+7f57fc913000-7f57fc914000 rw-p 00003000 00:26 1212475                    /usr/lib/x86_64-linux-gnu/libpthread.so.0
+7f57fc914000-7f57fc915000 r--p 00000000 00:26 1212221                    /usr/lib/x86_64-linux-gnu/libdl.so.2
+7f57fc915000-7f57fc916000 r-xp 00001000 00:26 1212221                    /usr/lib/x86_64-linux-gnu/libdl.so.2
+7f57fc916000-7f57fc917000 r--p 00002000 00:26 1212221                    /usr/lib/x86_64-linux-gnu/libdl.so.2
+7f57fc917000-7f57fc918000 r--p 00002000 00:26 1212221                    /usr/lib/x86_64-linux-gnu/libdl.so.2
+7f57fc918000-7f57fc919000 rw-p 00003000 00:26 1212221                    /usr/lib/x86_64-linux-gnu/libdl.so.2
+7f57fc919000-7f57fc91c000 r--p 00000000 00:26 360797                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjli.so
+7f57fc91c000-7f57fc92d000 r-xp 00003000 00:26 360797                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjli.so
+7f57fc92d000-7f57fc934000 r--p 00014000 00:26 360797                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjli.so
+7f57fc934000-7f57fc935000 r--p 0001a000 00:26 360797                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjli.so
+7f57fc935000-7f57fc936000 rw-p 0001b000 00:26 360797                     /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/jre/25.0.4.1-linux-x86_64/lib/libjli.so
+7f57fc936000-7f57fc938000 rw-p 00000000 00:00 0 
+7f57fc938000-7f57fc94d000 r--p 00000000 00:62 102                        /etc/ld.so.cache (deleted)
+7f57fc94d000-7f57fc951000 r--p 00000000 00:00 0                          [vvar]
+7f57fc951000-7f57fc953000 r--p 00000000 00:00 0                          [vvar_vclock]
+7f57fc953000-7f57fc955000 r-xp 00000000 00:00 0                          [vdso]
+7f57fc955000-7f57fc956000 r--p 00000000 00:26 1212770                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f57fc956000-7f57fc983000 r-xp 00001000 00:26 1212770                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f57fc983000-7f57fc98f000 r--p 0002e000 00:26 1212770                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f57fc98f000-7f57fc991000 r--p 00039000 00:26 1212770                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f57fc991000-7f57fc992000 rw-p 0003b000 00:26 1212770                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f57fc992000-7f57fc993000 rw-p 00000000 00:00 0 
+7ffdf8e88000-7ffdf8eaa000 rw-p 00000000 00:00 0                          [stack]
+ffffffffff600000-ffffffffff601000 --xp 00000000 00:00 0                  [vsyscall]
+Total number of mappings: 296
+
+JVMTI agents:
+/home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/lombok/lombok-1.18.39-4050.jar path:none, loaded, initialized, instrumentlib options:none
+
+
+VM Arguments:
+jvm_args: -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=0 --add-modules=ALL-SYSTEM --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/sun.nio.fs=ALL-UNNAMED -Declipse.application=org.eclipse.jdt.ls.core.id1 -Dosgi.bundles.defaultStartLevel=4 -Declipse.product=org.eclipse.jdt.ls.core.product -Djava.import.generatesMetadataFilesAtProjectRoot=false -Dm2e.project.cache.size=50 -DDetectVMInstallationsJob.disabled=true -Dfile.encoding=utf8 -XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx2G -Xms100m -Xlog:disable -javaagent:/home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/lombok/lombok-1.18.39-4050.jar -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/home/odysseus/.var/app/com.visualstudio.code/config/Code/User/workspaceStorage/c5586f74f49a20170cdcc61649525995/redhat.java -Daether.dependencyCollector.impl=bf 
+java_command: /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/server/plugins/org.eclipse.equinox.launcher_1.8.0.v20260804-1928.jar -configuration /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/globalStorage/redhat.java/1.58.0/config_linux -data /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/workspaceStorage/c5586f74f49a20170cdcc61649525995/redhat.java/jdt_ws --pipe=/run/user/1000/lsp-84c40d85159f322bb3159623741d482d.sock
+java_class_path (initial): /home/odysseus/.var/app/com.visualstudio.code/data/vscode/extensions/redhat.java-1.58.0-linux-x64/server/plugins/org.eclipse.equinox.launcher_1.8.0.v20260804-1928.jar
+Launcher Type: SUN_STANDARD
+
+[Global flags]
+     uint AdaptiveSizePolicyWeight                 = 90                                        {product} {command line}
+     intx CICompilerCount                          = 12                                        {product} {ergonomic}
+     uint GCTimeRatio                              = 4                                         {product} {command line}
+     bool HeapDumpOnOutOfMemoryError               = true                                   {manageable} {command line}
+    ccstr HeapDumpPath                             = /home/odysseus/.var/app/com.visualstudio.code/config/Code/User/workspaceStorage/c5586f74f49a20170cdcc61649525995/redhat.java         {manageable} {command line}
+   size_t InitialHeapSize                          = 104857600                                 {product} {command line}
+   size_t MaxHeapSize                              = 2147483648                                {product} {command line}
+   size_t MaxNewSize                               = 715653120                                 {product} {ergonomic}
+   size_t MinHeapDeltaBytes                        = 524288                                    {product} {ergonomic}
+   size_t MinHeapSize                              = 104857600                                 {product} {command line}
+   size_t NewSize                                  = 34603008                                  {product} {ergonomic}
+    uintx NonNMethodCodeHeapSize                   = 7606272                                {pd product} {ergonomic}
+    uintx NonProfiledCodeHeapSize                  = 122028032                              {pd product} {ergonomic}
+    uintx ProfiledCodeHeapSize                     = 122028032                              {pd product} {ergonomic}
+    uintx ReservedCodeCacheSize                    = 251662336                              {pd product} {ergonomic}
+     bool SegmentedCodeCache                       = true                                      {product} {ergonomic}
+   size_t SoftMaxHeapSize                          = 2147483648                             {manageable} {ergonomic}
+     bool UseCompressedOops                        = true                           {product lp64_product} {ergonomic}
+     bool UseParallelGC                            = true                                      {product} {command line}
+
+Logging:
+Log output configuration:
+ #0: 
+[error occurred during error reporting (printing log configuration), id 0xb, SIGSEGV (0xb) at pc=0x00007f57fb8f5e86]
+Release file:
+JAVA_VERSION="25.0.4.1"
+MODULES="java.base java.compiler java.datatransfer java.xml java.prefs java.desktop java.instrument java.logging java.management java.security.sasl java.naming java.rmi java.management.rmi java.net.http java.scripting java.security.jgss java.transaction.xa java.sql java.sql.rowset java.xml.crypto java.se java.smartcardio jdk.accessibility jdk.internal.jvmstat jdk.attach jdk.charsets jdk.internal.opt jdk.zipfs jdk.compiler jdk.crypto.cryptoki jdk.crypto.ec jdk.dynalink jdk.internal.ed jdk.editpad jdk.internal.vm.ci jdk.graal.compiler jdk.graal.compiler.management jdk.hotspot.agent jdk.httpserver jdk.internal.le jdk.internal.md jdk.jartool jdk.javadoc jdk.jcmd jdk.management jdk.management.agent jdk.jconsole jdk.jdeps jdk.jdwp.agent jdk.jdi jdk.jfr jdk.jshell jdk.jsobject jdk.jstatd jdk.localedata jdk.management.jfr jdk.naming.dns jdk.naming.rmi jdk.net jdk.nio.mapmode jdk.sctp jdk.security.auth jdk.security.jgss jdk.unsupported jdk.unsupported.desktop jdk.xml.dom"
+
+Environment Variables:
+PATH=/app/bin:/app/bin:/app/bin:/usr/bin:/home/odysseus/.var/app/com.visualstudio.code/data/node_modules/bin
+USERNAME=odysseus
+XDG_CACHE_HOME=/home/odysseus/.var/app/com.visualstudio.code/cache
+XDG_CONFIG_HOME=/home/odysseus/.var/app/com.visualstudio.code/config
+LD_LIBRARY_PATH=/app/lib
+SHELL=/bin/sh
+DISPLAY=:0
+WAYLAND_DISPLAY=wayland-0
+LANG=en_US.UTF-8
+
+Active Locale:
+LC_ALL=en_US.UTF-8
+LC_COLLATE=en_US.UTF-8
+LC_CTYPE=en_US.UTF-8
+LC_MESSAGES=en_US.UTF-8
+LC_MONETARY=en_US.UTF-8
+LC_NUMERIC=en_US.UTF-8
+LC_TIME=en_US.UTF-8
+
+Signal Handlers:
+   SIGSEGV: crash_handler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGBUS: crash_handler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGFPE: crash_handler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGPIPE: javaSignalHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+   SIGXFSZ: javaSignalHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+    SIGILL: crash_handler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGUSR2: SR_handler in libjvm.so, mask=00000000000000000000000000000000, flags=SA_RESTART|SA_SIGINFO, blocked
+  *** Handler was modified!
+  *** Expected: 0x00007f57f40000c8, mask=00010011000000000000000000101111, flags=SA_RESTART|SA_SIGINFO
+    SIGHUP: UserHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+    SIGINT: UserHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+   SIGTERM: UserHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+   SIGQUIT: UserHandler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+   SIGTRAP: crash_handler in libjvm.so, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+
+
+Compilation memory statistics disabled.
+
+Periodic native trim disabled
+
+---------------  S Y S T E M  ---------------
+
+OS:
+NAME="Freedesktop SDK"
+VERSION="26.08 (Flatpak runtime)"
+VERSION_ID=26.08
+ID=org.freedesktop.platform
+PRETTY_NAME="Freedesktop SDK 26.08 (Flatpak runtime)"
+BUG_REPORT_URL=https://gitlab.com/freedesktop-sdk/freedesktop-sdk/issues
+uname: Linux 7.3.4-300.fc45.x86_64 #1 SMP PREEMPT_DYNAMIC Wed Nov 11 00:15:32 UTC 2026 x86_64
+OS uptime: 0 days 23:33 hours
+libc: glibc 2.44 NPTL 2.44 
+rlimit (soft/hard): STACK 8192k/infinity , CORE infinity/infinity , NPROC 61172/61172 , NOFILE 524288/524288 , AS infinity/infinity , CPU infinity/infinity , DATA infinity/infinity , FSIZE infinity/infinity , MEMLOCK 8192k/8192k
+load average: 1.86 0.77 0.55
+
+/proc/meminfo:
+MemTotal:       15750432 kB
+MemFree:         7526632 kB
+MemAvailable:   11510020 kB
+Buffers:            3436 kB
+Cached:          4124612 kB
+SwapCached:         3664 kB
+Active:          1291884 kB
+Inactive:        3940004 kB
+Active(anon):     648568 kB
+Inactive(anon):   591704 kB
+Active(file):     643316 kB
+Inactive(file):  3348300 kB
+Unevictable:       96776 kB
+Mlocked:              16 kB
+SwapTotal:      25165816 kB
+SwapFree:       22783628 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              5012 kB
+Writeback:           960 kB
+AnonPages:       1169660 kB
+Mapped:           840496 kB
+Shmem:            137912 kB
+KReclaimable:     335556 kB
+Slab:             859112 kB
+SReclaimable:     335552 kB
+SUnreclaim:       523560 kB
+KernelStack:       19020 kB
+PageTables:        71216 kB
+SecPageTables:      2332 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    33041032 kB
+Committed_AS:   11264156 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      210644 kB
+VmallocChunk:          0 kB
+Percpu:            30720 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:    18432 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+CmaTotal:              0 kB
+CmaFree:               0 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:             0 kB
+GPUReclaim:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:    15308232 kB
+DirectMap2M:      860160 kB
+DirectMap1G:           0 kB
+
+/sys/kernel/mm/transparent_hugepage/enabled: <Not Available>
+/sys/kernel/mm/transparent_hugepage/hpage_pmd_size: <Not Available>
+/sys/kernel/mm/transparent_hugepage/shmem_enabled: <Not Available>
+/sys/kernel/mm/transparent_hugepage/defrag (defrag/compaction efforts parameter): <Not Available>
+
+Process Memory:
+Virtual Size: 5092008K (peak: 5092008K)
+Resident Set Size: 30824K (peak: 265808K) (anon: 15812K, file: 15004K, shmem: 8K)
+Swapped out: 208112K
+C-Heap outstanding allocations: 90757K, retained: 40359K
+glibc malloc tunables: (default)
+
+/proc/sys/kernel/threads-max (system-wide limit on the number of threads): 122344
+/proc/sys/vm/max_map_count (maximum number of memory map areas a process may have): 1048576
+/proc/sys/vm/swappiness (control to define how aggressively the kernel swaps out anonymous memory): 60
+/proc/sys/kernel/pid_max (system-wide limit on number of process identifiers): 4194304
+
+container information not found.
+Steal ticks since vm start: 0
+Steal ticks percentage since vm start:  0.000
+
+CPU: total 22 (initial active 22) (11 cores per cpu, 2 threads per core) family 6 model 170 stepping 4 microcode 0x28, cx8, cmov, fxsr, ht, mmx, 3dnowpref, sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, lzcnt, tsc, tscinvbit, avx, avx2, aes, erms, clmul, bmi1, bmi2, adx, sha, fma, vzeroupper, clflush, clflushopt, clwb, serialize, rdtscp, rdpid, fsrm, gfni, f16c, pku, ospke, cet_ibt, cet_ss
+CPU Model and flags from /proc/cpuinfo:
+model name	: Intel(R) Core(TM) Ultra 9 185H
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid bus_lock_detect movdiri movdir64b fsrm md_clear serialize pconfig arch_lbr ibt flush_l1d arch_capabilities
+
+Online cpus: 0-21
+Offline cpus: 
+BIOS frequency limitation: <Not Available>
+Frequency switch latency (ns): 0
+Available cpu frequencies: <Not Available>
+Current governor: powersave
+Core performance/turbo boost: <Not Available>
+
+Memory: 4k page, physical 15750432k(11563020k free), swap 25165816k(22831636k free)
+Page Sizes: 4k
+
+vm_info: OpenJDK 64-Bit Server VM (25.0.4.1+1-LTS) for linux-amd64 JRE (25.0.4.1+1-LTS), built on 2026-08-18T00:00:00Z with gcc 14.2.0
+
+END.

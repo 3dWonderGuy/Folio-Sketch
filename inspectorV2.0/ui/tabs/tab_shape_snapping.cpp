@@ -33,43 +33,9 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
         const char* shapeName = "None / Freehand";
         ImVec4 badgeColor = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
 
-        switch (shapeResult.type) {
-            case Folio::RecognizedShapeType::Line:
-                shapeName = "Straight Line";
-                badgeColor = ImVec4(0.2f, 0.9f, 0.4f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Circle:
-                shapeName = "Perfect Circle";
-                badgeColor = ImVec4(0.2f, 0.85f, 1.0f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Ellipse:
-                shapeName = "Ellipse";
-                badgeColor = ImVec4(0.3f, 0.7f, 1.0f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Triangle:
-                shapeName = "Triangle";
-                badgeColor = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Rectangle:
-                shapeName = "Rectangle";
-                badgeColor = ImVec4(1.0f, 0.5f, 0.2f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Square:
-                shapeName = "Square";
-                badgeColor = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Diamond:
-                shapeName = "Diamond";
-                badgeColor = ImVec4(0.8f, 0.4f, 1.0f, 1.0f);
-                break;
-            case Folio::RecognizedShapeType::Quadrilateral:
-                shapeName = "Quadrilateral (Trap / Para)";
-                badgeColor = ImVec4(0.9f, 0.7f, 0.3f, 1.0f);
-                break;
-            default:
-                shapeName = "Freehand / Unclassified";
-                badgeColor = ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
-                break;
+        if (shapeResult.type != Folio::RecognizedShapeType::None) {
+            shapeName = Folio::ShapeName(shapeResult.type);
+            badgeColor = ImVec4(0.2f, 0.9f, 0.6f, 1.0f);
         }
 
         ImGui::Text("Detected Primitive: ");
@@ -133,18 +99,22 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
         configDirty |= ImGui::SliderFloat("Rectangle Fit Ratio",
                                           &config.shapeSnapping.rectangleFitToleranceRatio,
                                           0.01f, 0.25f, "%.3f");
-        configDirty |= ImGui::SliderFloat("Diamond Fit Ratio",
-                                          &config.shapeSnapping.diamondFitToleranceRatio,
-                                          0.01f, 0.25f, "%.3f");
         configDirty |= ImGui::SliderFloat("Quad (Trap/Para) Fit Ratio",
                                           &config.shapeSnapping.quadFitToleranceRatio,
                                           0.01f, 0.25f, "%.3f");
         configDirty |= ImGui::SliderFloat("Rect 90° Angle Tolerance",
                                           &config.shapeSnapping.rectAngleToleranceDeg,
                                           5.0f, 35.0f, "%.1f°");
+        configDirty |= ImGui::SliderFloat("Right Triangle Tolerance", &config.shapeSnapping.rightTriangleToleranceDeg,
+                                          0.0f, 25.0f, "%.1f°");
+        configDirty |= ImGui::SliderFloat("Pentagon Tolerance", &config.shapeSnapping.pentagonFitTolerance,
+                                          0.0f, 0.30f, "%.3f");
+        configDirty |= ImGui::SliderFloat("Star Tolerance", &config.shapeSnapping.starFitTolerance, 0.0f, 0.30f, "%.3f");
+        configDirty |= ImGui::SliderFloat("Heart Tolerance", &config.shapeSnapping.heartFitTolerance, 0.0f, 0.30f, "%.3f");
         configDirty |= ImGui::SliderFloat("Axis Snap Angle (0=off)",
                                           &config.shapeSnapping.axisSnapAngleDeg,
                                           0.0f, 15.0f, "%.1f°");
+        HelpTooltip("A shape tilted within this angle of a multiple of 45 degrees is straightened to it.");
         configDirty |= ImGui::SliderFloat("Winner Margin (Min Lead)",
                                           &config.shapeSnapping.winnerMarginRatio,
                                           0.0f, 0.30f, "%.2f");
