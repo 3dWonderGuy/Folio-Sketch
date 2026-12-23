@@ -22,6 +22,7 @@
 #include <imgui.h>
 #include "core/canvas_material.hpp"
 #include "engine/ink_engine.hpp"
+#include "engine/effects/snow_simulation.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
@@ -49,6 +50,7 @@ struct DocumentStroke {
     Folio::Backends::CapsuleBrush brush{};
     Folio::BrushRecipe recipe{};
     std::vector<Folio::CapsuleInstance> customInstances{};
+    std::vector<uint32_t> coatEnds{}; ///< Coat boundaries in customInstances
     double finishTimestampSec = 0.0; ///< Pen-up time (input clock); 0 while unfinished
 
     // Solid fill, drawn under the stroke
@@ -190,9 +192,10 @@ public:
 
     void ClearDocument();
 
-    /// Replays the committed brush strokes in order, as they were drawn, with their animations
-    void PlayAnimations();
-    [[nodiscard]] bool IsPlaying() const noexcept { return m_playStartSec >= 0.0; }
+    /// While on, committed animated strokes keep moving and clouds keep snowing
+    void SetPlayLive(bool on);
+    [[nodiscard]] bool IsPlayingLive() const noexcept { return m_playLive; }
+    [[nodiscard]] Folio::SnowSettings& GetSnowSettings() noexcept { return m_snow.settings; }
 
     // Shapes and fill
     void FillAt(double worldX, double worldY);      ///< Toggles the fill of the smallest closed shape there
@@ -269,7 +272,11 @@ private:
     int m_uiSettleFrames = 0; // one frame after the queue empties, to show the result
     bool   m_touchCapturedByImGui = false;
     float  m_holdProgress = 0.0f;
-    double m_playStartSec = -1.0;   ///< Steady clock; negative while not replaying
+    bool   m_playLive = false;
+    double m_liveStartSec = 0.0;    ///< Steady clock
+    double m_lastSnowStepSec = 0.0;
+    Folio::SnowSimulation m_snow;
+    bool   m_snowSceneDirty = true; ///< Strokes changed: clouds and solids must be read again
     bool   m_snapRepaint = false;   ///< The freehand ink on screen must be replaced by the shape
     InspectorGui m_inspectorGui{};
 
@@ -309,6 +316,7 @@ private:
     void BlitDocumentFboToFrontBuffer(const float* surfaceTransformMatrix, unsigned int srcTex = 0);
     void EnsureWetComposeFbo(int w, int h);
     void RefreshSettlingStroke();
+    void RebuildSnowScene();
     static void ApplyTransformedScissor(const ScreenRect& logicalRect, int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
 
     struct DelayedPacket {

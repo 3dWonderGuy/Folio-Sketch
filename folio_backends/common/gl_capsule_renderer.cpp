@@ -472,6 +472,29 @@ void GlCapsuleRenderer::RenderRange(size_t firstInstance, size_t instanceCount,
     glUseProgram(0);
 }
 
+void GlCapsuleRenderer::RenderCoats(std::span<const CapsuleInstance> instances, std::span<const uint32_t> coatEnds,
+                                    const CanvasTransform& transform, int vpWidth, int vpHeight, const CapsuleBrush& brush, bool singlePassWet,
+                                    const float* surfaceTransform) {
+    UploadInstances(instances);
+    // A translucent or union brush already draws the whole stroke as one layer
+    if (coatEnds.empty() || brush.unionOverlap || brush.opacity < 0.999f) {
+        Render(transform, vpWidth, vpHeight, brush, singlePassWet, surfaceTransform);
+        return;
+    }
+    size_t first = 0;
+    for (const uint32_t coatEnd : coatEnds) {
+        const size_t end = std::min<size_t>(coatEnd, instances.size());
+        if (end <= first) continue;
+        CapsuleBrush coat = brush;
+        for (size_t i = first; i < end && !coat.unionOverlap; ++i) {
+            coat.unionOverlap = (instances[i].colorRgba >> 24) < 255u;
+        }
+        RenderRange(first, end - first, transform, vpWidth, vpHeight, coat,
+                    /*singlePassWet=*/!coat.unionOverlap, surfaceTransform);
+        first = end;
+    }
+}
+
 void GlCapsuleRenderer::RenderStroke(std::span<const StrokePoint> points,
                                      uint32_t color,
                                      const CanvasTransform& transform,

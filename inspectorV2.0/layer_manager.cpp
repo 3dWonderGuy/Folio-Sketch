@@ -54,6 +54,13 @@ LayerManager::~LayerManager() {
     }
 }
 
+namespace {
+Folio::ColorRgba StrokeColor(uint32_t packed) {
+    return Folio::ColorRgba(static_cast<uint8_t>(packed & 0xFF), static_cast<uint8_t>((packed >> 8) & 0xFF),
+                            static_cast<uint8_t>((packed >> 16) & 0xFF), 255);
+}
+} // namespace
+
 void LayerManager::InitInputRouting() {
     auto updateTelemetry = [this](const PointerPacket& pkt) {
         m_telemetry.screenX = pkt.x;
@@ -92,9 +99,13 @@ void LayerManager::InitInputRouting() {
                    (pkt.y - m_canvasState.panY) / m_canvasState.Scale());
             return;
         }
-        if (IsPlaying()) { // drawing ends a replay
-            m_playStartSec = -1.0;
-            m_docFboValid = false;
+        if (!m_documentStrokes.empty()) { // drips still running: finish them now, later nothing refreshes them
+            auto& last = m_documentStrokes.back();
+            if (last.recipe.settlingDurationSec > 0.0f && last.finishTimestampSec > 0.0 && last.points.size() > 1) {
+                Folio::InkEngine::BuildBrushCapsules(last.points, StrokeColor(last.color), last.baseWidth, last.recipe,
+                    last.finishTimestampSec + last.recipe.settlingDurationSec + 1.0, last.customInstances,
+                    last.finishTimestampSec, &last.coatEnds);
+            }
         }
         m_isStrokeActive = true;
         m_wetUploadedModeledCount = 0;
@@ -103,6 +114,7 @@ void LayerManager::InitInputRouting() {
             m_documentStrokes.clear();
             m_addedShapeIndex = SIZE_MAX;
             m_docFboValid = false; // Force clean FBO bake for single-stroke testbed
+            m_snowSceneDirty = true;
         }
         m_lastRawSamples.clear();
         m_lastX = pkt.x;
@@ -200,7 +212,7 @@ void LayerManager::InitInputRouting() {
                         stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                         m_activeRecipe, NowStrokeClockSec(), stroke.customInstances,
                         stroke.finishTimestampSec
-                    );
+                    , &stroke.coatEnds);
                 }
                 m_documentStrokes.push_back(std::move(stroke));
             } else if (m_lastX > 0.0f) {
@@ -223,12 +235,13 @@ void LayerManager::InitInputRouting() {
                     Folio::InkEngine::BuildBrushCapsules(
                         stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                         m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
-                    );
+                    , 0.0, &stroke.coatEnds);
                 }
                 m_documentStrokes.push_back(std::move(stroke));
             }
 
             m_isStrokeActive = false;
+            m_snowSceneDirty = true;
 
             if (onDocumentDirty) {
                 onDocumentDirty();
@@ -314,7 +327,12 @@ double LayerManager::NowStrokeClockSec() const noexcept {
 
 bool LayerManager::HasActiveAnimations() const noexcept {
     if (IsHoldPending()) return true; // a resting pen sends no events, so frames must be driven by time
-    if (IsPlaying()) return true;
+    if (m_playLive) {
+        for (const auto& st : m_documentStrokes) {
+            if (st.recipe.isAnimated || st.recipe.emitsSnow) return true;
+        }
+        if (m_snow.FallingCount() > 0) return true;
+    }
     if (m_isStrokeActive && (m_activeRecipe.isAnimated || m_activeRecipe.settlingDurationSec > 0.0f)) {
         return true;
     }
@@ -339,7 +357,7 @@ void LayerManager::RefreshSettlingStroke() {
             static_cast<uint8_t>(st.color & 0xFF), static_cast<uint8_t>((st.color >> 8) & 0xFF),
             static_cast<uint8_t>((st.color >> 16) & 0xFF), 255),
         st.baseWidth, st.recipe, now, st.customInstances, st.finishTimestampSec
-    );
+    , &st.coatEnds);
 }
 
 void LayerManager::ApplyRecipeBrushSettings() {
@@ -608,17 +626,17 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         );
     } else if (!m_activeRecipe.empty() || m_activeStyle.pattern != Folio::StrokePattern::Solid) {
         std::vector<Folio::CapsuleInstance> wetInstances;
+        std::vector<uint32_t> wetEnds;
         if (!m_activeRecipe.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 combined, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), wetInstances
-            );
+            , 0.0, &wetEnds);
         } else {
             Folio::InkEngine::BuildStrokeCapsules(combined, m_activeStyle.color, wetInstances, m_activeStyle.pattern,
                                                   0.5 * m_activeStyle.baseWidth);
         }
-        m_capsuleRenderer.UploadInstances(wetInstances);
-        m_capsuleRenderer.Render(
+        m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
             transform, vpWidth, vpHeight,
             m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, surfaceTransformMatrix
         );
@@ -644,33 +662,41 @@ double SteadySec() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The part of a stroke that had been drawn `seconds` after it started
-std::vector<Folio::StrokePoint> DrawnSoFar(const std::vector<Folio::StrokePoint>& points, double seconds) {
-    const double until = points.front().timestampSec + seconds;
-    size_t n = 1;
-    while (n < points.size() && points[n].timestampSec <= until) ++n;
-    std::vector<Folio::StrokePoint> drawn(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(n));
-    if (n < points.size()) { // part way into the next segment
-        const auto &a = points[n - 1], &b = points[n];
-        const double span = b.timestampSec - a.timestampSec;
-        const double t = span > 0.0 ? std::clamp((until - a.timestampSec) / span, 0.0, 1.0) : 0.0;
-        Folio::StrokePoint tip = a;
-        tip.x += (b.x - a.x) * t;
-        tip.y += (b.y - a.y) * t;
-        tip.r += (b.r - a.r) * static_cast<float>(t);
-        tip.timestampSec += span * t;
-        drawn.push_back(tip);
-    }
-    return drawn;
-}
-
 } // namespace
 
-void LayerManager::PlayAnimations() {
-    if (m_documentStrokes.empty()) return;
-    m_playStartSec = SteadySec();
+void LayerManager::SetPlayLive(bool on) {
+    if (on == m_playLive) return;
+    m_playLive = on;
+    if (on) m_liveStartSec = m_lastSnowStepSec = SteadySec();
     m_docFboValid = false;
     if (onDocumentDirty) onDocumentDirty();
+}
+
+// Clouds emit snow; all other ink, and filled areas, catch it
+void LayerManager::RebuildSnowScene() {
+    m_snow.BeginScene();
+    for (const auto& stroke : m_documentStrokes) {
+        if (stroke.recipe.emitsSnow && !stroke.isRasterStroke) {
+            m_snow.AddCloud(stroke.points, 1.4f * stroke.baseWidth);
+            continue;
+        }
+        if (!stroke.customInstances.empty()) {
+            for (const auto& c : stroke.customInstances) {
+                m_snow.AddSolid({ c.pointA.x, c.pointA.y }, { c.pointB.x, c.pointB.y }, std::max(c.radii.x, c.radii.y));
+            }
+        } else if (!stroke.hideOutline) {
+            for (size_t i = 0; i < stroke.points.size(); ++i) {
+                const auto& a = stroke.points[i > 0 ? i - 1 : 0];
+                const auto& b = stroke.points[i];
+                m_snow.AddSolid({ a.x, a.y }, { b.x, b.y }, b.r);
+            }
+        }
+        for (size_t i = 0; i < stroke.fillLoop.size(); ++i) {
+            m_snow.AddSolid(stroke.fillLoop[i], stroke.fillLoop[(i + 1) % stroke.fillLoop.size()], 0.0f);
+        }
+    }
+    m_snow.EndScene();
+    m_snowSceneDirty = false;
 }
 
 // Part of the paper, so it is drawn before the ink
@@ -719,23 +745,9 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
     if (shouldRenderStrokes) {
         Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, m_canvasState.Scale());
 
-        // A replay draws one stroke after another, each with its own clock
-        const bool playing = IsPlaying();
-        const double playSec = playing ? SteadySec() - m_playStartSec : 0.0;
-        double startAt = 0.0;
-        bool stillPlaying = false;
+        const double liveSec = m_playLive ? SteadySec() - m_liveStartSec : 0.0;
 
         for (auto& stroke : m_documentStrokes) {
-            const bool replayed = playing && !stroke.recipe.empty() && !stroke.isRasterStroke && stroke.points.size() > 1;
-            double local = 0.0, duration = 0.0, settledAt = 0.0;
-            if (replayed) {
-                duration = std::max(0.0, stroke.points.back().timestampSec - stroke.points.front().timestampSec);
-                local = playSec - startAt;
-                startAt += duration + 0.2;
-                settledAt = duration + stroke.recipe.settlingDurationSec + 0.1;
-                stillPlaying |= local < settledAt;
-                if (local <= 0.0) continue; // not started yet
-            }
             if (!stroke.fillLoop.empty()) {
                 if (stroke.fillScale != m_canvasState.Scale()) {
                     stroke.fillScale = m_canvasState.Scale();
@@ -752,18 +764,14 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 }
             }
             if (stroke.hideOutline) continue;
-            if (replayed) {
-                const double t = std::min(local, settledAt);
-                const double began = stroke.points.front().timestampSec;
+            if (m_playLive && stroke.recipe.isAnimated && !stroke.isRasterStroke && stroke.points.size() > 1) {
+                // With no end time the recipe treats the stroke as still being drawn, so it keeps moving
                 std::vector<Folio::CapsuleInstance> frame;
-                Folio::InkEngine::BuildBrushCapsules(
-                    DrawnSoFar(stroke.points, t),
-                    Folio::ColorRgba(static_cast<uint8_t>(stroke.color & 0xFF), static_cast<uint8_t>((stroke.color >> 8) & 0xFF),
-                                     static_cast<uint8_t>((stroke.color >> 16) & 0xFF), 255),
-                    stroke.baseWidth, stroke.recipe, began + t, frame, local >= duration ? began + duration : 0.0);
-                if (local >= settledAt) stroke.customInstances = frame; // keep the finished pose
-                m_capsuleRenderer.UploadInstances(frame);
-                m_capsuleRenderer.Render(transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
+                std::vector<uint32_t> frameEnds;
+                Folio::InkEngine::BuildBrushCapsules(stroke.points, StrokeColor(stroke.color), stroke.baseWidth,
+                                                     stroke.recipe, stroke.points.back().timestampSec + liveSec, frame, 0.0, &frameEnds);
+                m_capsuleRenderer.RenderCoats(frame, frameEnds,
+                    transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
                                          surfaceTransformMatrix);
                 continue;
             }
@@ -774,8 +782,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                     stroke.rasterBrush, m_canvasMaterial, surfaceTransformMatrix
                 );
             } else if (!stroke.customInstances.empty()) {
-                m_capsuleRenderer.UploadInstances(stroke.customInstances);
-                m_capsuleRenderer.Render(
+                m_capsuleRenderer.RenderCoats(stroke.customInstances, stroke.coatEnds,
                     transform, vpWidth, vpHeight,
                     stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix
                 );
@@ -799,7 +806,21 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 );
             }
         }
-        if (playing && !stillPlaying) m_playStartSec = -1.0;
+
+        // Snow lies on top of everything it landed on
+        if (m_snowSceneDirty) RebuildSnowScene();
+        if (m_playLive) {
+            const double now = SteadySec();
+            m_snow.Step(now - m_lastSnowStepSec);
+            m_lastSnowStepSec = now;
+        }
+        std::vector<Folio::CapsuleInstance> snow;
+        m_snow.BuildInstances(snow, /*falling=*/m_playLive);
+        if (!snow.empty()) {
+            m_capsuleRenderer.UploadInstances(snow);
+            m_capsuleRenderer.Render(transform, vpWidth, vpHeight, Folio::Backends::CapsuleBrush{}, false,
+                                     surfaceTransformMatrix);
+        }
     }
 
     glFlush();
@@ -1086,6 +1107,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     if (combined.empty()) return;
 
     std::vector<Folio::CapsuleInstance> wetInstances;
+    std::vector<uint32_t> wetEnds;
     std::vector<Folio::RasterDabInstance> wetDabs;
     if (m_useProRasterPipeline) {
         Folio::RasterDabBuilder::BuildDabInstances(
@@ -1095,7 +1117,7 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         Folio::InkEngine::BuildBrushCapsules(
             combined, m_activeStyle.color, m_activeStyle.baseWidth,
             m_activeRecipe, NowStrokeClockSec(), wetInstances
-        );
+        , 0.0, &wetEnds);
     } else if (m_activeStyle.pattern != Folio::StrokePattern::Solid) {
         Folio::InkEngine::BuildStrokeCapsules(combined, m_activeStyle.color, wetInstances, m_activeStyle.pattern,
                                               0.5 * m_activeStyle.baseWidth);
@@ -1222,8 +1244,8 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             m_rasterDabRenderer.UploadDabs(wetDabs);
             m_rasterDabRenderer.Render(transform, vpWidth, vpHeight, m_activeRasterBrush, m_canvasMaterial, mat);
         } else if (!wetInstances.empty()) {
-            m_capsuleRenderer.UploadInstances(wetInstances);
-            m_capsuleRenderer.Render(transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
+            m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
+                transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
         } else {
             m_capsuleRenderer.RenderStroke(
                 combined, Folio::InkEngine::PackGpuColor(m_activeStyle.color), transform,
@@ -1328,7 +1350,7 @@ void LayerManager::ReplayRawStroke() {
             Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), st.customInstances
-            );
+            , 0.0, &st.coatEnds);
         } else {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
@@ -1351,10 +1373,11 @@ void LayerManager::ReplayRawStroke() {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
-            );
+            , 0.0, &stroke.coatEnds);
         }
         m_documentStrokes.push_back(std::move(stroke));
     }
+    m_snowSceneDirty = true;
     if (onDocumentDirty) {
         onDocumentDirty();
     }
@@ -1394,6 +1417,7 @@ void LayerManager::FillAt(double worldX, double worldY) {
     }
     target->fillScale = 0.0f;
     m_docFboValid = false;
+    m_snowSceneDirty = true;
     if (onDocumentDirty) onDocumentDirty();
 }
 
@@ -1415,6 +1439,7 @@ void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool fi
     stroke.pattern = m_activeStyle.pattern;
     stroke.fillScale = 0.0f;
     m_docFboValid = false;
+    m_snowSceneDirty = true;
     if (onDocumentDirty) onDocumentDirty();
 }
 
@@ -1440,7 +1465,7 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
             Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), st.customInstances
-            );
+            , 0.0, &st.coatEnds);
         } else {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
@@ -1463,10 +1488,11 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
-            );
+            , 0.0, &stroke.coatEnds);
         }
         m_documentStrokes.push_back(std::move(stroke));
     }
+    m_snowSceneDirty = true;
     if (onDocumentDirty) {
         onDocumentDirty();
     }
@@ -1487,6 +1513,7 @@ void LayerManager::AddDocumentStroke(DocumentStroke stroke) {
     }
     m_documentStrokes.push_back(std::move(stroke));
     m_docFboValid = false;
+    m_snowSceneDirty = true;
     if (onDocumentDirty) {
         onDocumentDirty();
     }
@@ -1501,7 +1528,8 @@ void LayerManager::ClearDocument() {
     m_graphRawSamples.clear();
     m_lastRawModeledPoints.clear();
     m_lastFinishedPoints.clear();
-    m_playStartSec = -1.0;
+    m_snow.Clear();
+    m_snowSceneDirty = true;
     m_isStrokeActive = false;
     m_docFboValid = false;
 
@@ -1529,13 +1557,17 @@ void LayerManager::RebuildDocumentCustomInstances() {
         }
     } else {
         auto& stroke = m_documentStrokes.back();
+        // Tuning a brush updates the stroke drawn with it; picking another brush leaves kept strokes alone
+        if (!m_isTestbedMode && stroke.recipe.name != m_activeRecipe.name) return;
+        m_snowSceneDirty = true;
+        stroke.color = Folio::InkEngine::PackGpuColor(m_activeStyle.color);
         stroke.recipe = m_activeRecipe;
         stroke.baseWidth = m_activeStyle.baseWidth;
         if (!m_activeRecipe.empty() && !stroke.points.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_activeStyle.color, m_activeStyle.baseWidth,
                 m_activeRecipe, NowStrokeClockSec(), stroke.customInstances
-            );
+            , 0.0, &stroke.coatEnds);
         } else {
             stroke.customInstances.clear();
         }

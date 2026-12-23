@@ -8,6 +8,7 @@
 #include "pipelines/capsule/ink_capsule.hpp"
 #include "engine/brush/brush_modulator.hpp"
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <vector>
 
@@ -213,9 +214,11 @@ void CapsuleBuilder::BuildRecipeInstances(
     const BrushRecipe& recipe,
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
-    double strokeEndTimeSec
+    double strokeEndTimeSec,
+    std::vector<uint32_t>* coatEnds
 ) {
     outInstances.clear();
+    if (coatEnds) coatEnds->clear();
     if (points.size() < 2 || recipe.coats.empty()) {
         return;
     }
@@ -310,6 +313,7 @@ void CapsuleBuilder::BuildRecipeInstances(
 
     // 2. Synthesize each coat sequentially
     for (const auto& coat : recipe.coats) {
+        if (coatEnds && &coat != &recipe.coats.front()) coatEnds->push_back(static_cast<uint32_t>(outInstances.size()));
         if (coat.emissionMode == CoatEmissionMode::YarnStrandBumps) {
             const float period = std::max(coat.yarnPeriodBrushSizes, 0.5f) * baseWidth;
             const float amp    = coat.yarnAmplitudeRatio * baseWidth;
@@ -521,36 +525,120 @@ void CapsuleBuilder::BuildRecipeInstances(
                 const uint32_t packed = PackPremultipliedGpuColor(col, finalAlpha);
 
                 if (coat.emissionMode == CoatEmissionMode::MusicalNotes) {
+                    // Staff coordinates in brush sizes: u along the staff, v up from the middle line.
+                    // Staff lines are 0.35 apart, so one pitch step is 0.175.
                     const float bw = baseWidth;
                     auto P = [&](float u, float v) {
                         return CapsuleVec2{ px + tan.x * u * bw - norm.x * v * bw, py + tan.y * u * bw - norm.y * v * bw };
                     };
-                    if (pIdx == 0) {
-                        // Treble clef: vertical spine + spiral, in brush-size units (v is "up")
-                        static const float kClef[][2] = {
-                            {0.02f, 0.95f}, {-0.12f, 0.78f}, {-0.12f, 0.55f}, {0.04f, 0.32f}, {0.16f, 0.05f},
-                            {0.12f, -0.25f}, {0.0f, -0.40f}, {-0.14f, -0.32f}, {-0.10f, -0.10f}, {0.08f, -0.08f},
-                            {0.14f, 0.12f}, {0.05f, 0.30f}, {-0.10f, 0.28f}
-                        };
-                        for (size_t k = 0; k + 1 < sizeof(kClef) / sizeof(kClef[0]); ++k) {
-                            emit(P(kClef[k][0], kClef[k][1]), P(kClef[k + 1][0], kClef[k + 1][1]), 0.035f * bw, 0.035f * bw, packed);
+                    auto line = [&](float u0, float v0, float u1, float v1, float r0, float r1) {
+                        emit(P(u0, v0), P(u1, v1), r0 * bw, r1 * bw, packed);
+                    };
+                    // Smooth curve through {u, v, radius} points (Catmull-Rom)
+                    auto curve = [&](const float (*k)[3], int count) {
+                        for (int i = 0; i + 1 < count; ++i) {
+                            const float* p0 = k[std::max(i - 1, 0)];
+                            const float* p1 = k[i];
+                            const float* p2 = k[i + 1];
+                            const float* p3 = k[std::min(i + 2, count - 1)];
+                            auto at = [&](int c, float t) {
+                                return 0.5f * (2.0f * p1[c] + (p2[c] - p0[c]) * t +
+                                               (2.0f * p0[c] - 5.0f * p1[c] + 4.0f * p2[c] - p3[c]) * t * t +
+                                               (3.0f * p1[c] - p0[c] - 3.0f * p2[c] + p3[c]) * t * t * t);
+                            };
+                            for (int j = 0; j < 6; ++j) {
+                                const float t0 = j / 6.0f, t1 = (j + 1) / 6.0f;
+                                line(at(0, t0), at(1, t0), at(0, t1), at(1, t1),
+                                     p1[2] + (p2[2] - p1[2]) * t0, p1[2] + (p2[2] - p1[2]) * t1);
+                            }
                         }
-                        emit(P(0.02f, 0.95f), P(0.04f, -0.78f), 0.03f * bw, 0.03f * bw, packed);
-                        emit(P(0.04f, -0.78f), P(-0.06f, -0.90f), 0.04f * bw, 0.04f * bw, packed);
+                    };
+
+                    if (pIdx == 0) { // treble clef, curling round the G line (v = -0.35)
+                        static const float kClef[][3] = {
+                            {0.00f, -0.33f, 0.022f}, {0.13f, -0.44f, 0.035f}, {0.03f, -0.60f, 0.050f},
+                            {-0.19f, -0.55f, 0.060f}, {-0.28f, -0.30f, 0.060f}, {-0.16f, -0.02f, 0.045f},
+                            {0.06f, 0.25f, 0.030f}, {0.19f, 0.55f, 0.030f}, {0.18f, 0.88f, 0.040f},
+                            {0.08f, 1.05f, 0.028f}, {-0.02f, 0.88f, 0.030f}, {-0.02f, 0.55f, 0.045f},
+                            {0.06f, 0.05f, 0.042f}, {0.13f, -0.45f, 0.038f}, {0.17f, -0.82f, 0.032f},
+                            {0.07f, -1.02f, 0.028f}, {-0.09f, -0.97f, 0.030f}
+                        };
+                        curve(kClef, static_cast<int>(std::size(kClef)));
+                        line(-0.07f, -0.90f, -0.075f, -0.90f, 0.085f, 0.085f);
                     } else if (pIdx >= 2) {
-                        const int step = static_cast<int>(ModulatorEvaluator::Hash1D(pIdx, coat.modulators.empty() ? 4242u : coat.modulators[0].seed) * 6.999f);
-                        const float v = (static_cast<float>(step) - 3.0f) * 0.175f;
-                        const bool up = (v < 0.18f);
-                        const float sgn = up ? 1.0f : -1.0f;
-                        emit(P(-0.05f, v - 0.03f), P(0.05f, v + 0.03f), 0.115f * bw, 0.115f * bw, packed);
-                        const float sx = up ? 0.105f : -0.105f;
-                        const float top = v + 0.85f * sgn;
-                        emit(P(sx, v), P(sx, top), 0.024f * bw, 0.024f * bw, packed);
-                        if (pIdx % 3 == 0) {
-                            emit(P(sx, top), P(sx + 0.16f, top - 0.20f * sgn), 0.034f * bw, 0.022f * bw, packed);
-                            emit(P(sx + 0.16f, top - 0.20f * sgn), P(sx + 0.12f, top - 0.46f * sgn), 0.022f * bw, 0.016f * bw, packed);
+                        enum Kind { Eighth, Quarter, DottedQuarter, Half, Whole };
+                        struct Note { int step; Kind kind; bool bar; };
+                        // Jingle Bells, in pitch steps above the middle line (E5 = 3)
+                        static const Note kTune[] = {
+                            {3, Quarter, false}, {3, Quarter, false}, {3, Half, false},
+                            {3, Quarter, true},  {3, Quarter, false}, {3, Half, false},
+                            {3, Quarter, true},  {5, Quarter, false}, {1, DottedQuarter, false}, {2, Eighth, false},
+                            {3, Whole, true}
+                        };
+                        const Note note = kTune[(pIdx - 2) % std::size(kTune)];
+                        const float v = note.step * 0.175f;
+                        if (note.bar) line(-0.62f, 0.70f, -0.62f, -0.70f, 0.022f, 0.022f);
+                        for (float ledger = 1.05f; ledger <= v + 0.01f; ledger += 0.35f) {
+                            line(-0.30f, ledger, 0.30f, ledger, 0.022f, 0.022f);
+                        }
+                        if (note.kind == Half || note.kind == Whole) { // hollow head: a slanted ring
+                            const float rx = note.kind == Whole ? 0.21f : 0.17f;
+                            for (int k = 0; k < 20; ++k) {
+                                const float a0 = kTwoPi * k / 20, a1 = kTwoPi * (k + 1) / 20;
+                                const float x0 = rx * std::cos(a0), y0 = 0.115f * std::sin(a0);
+                                const float x1 = rx * std::cos(a1), y1 = 0.115f * std::sin(a1);
+                                line(0.94f * x0 - 0.34f * y0, v + 0.34f * x0 + 0.94f * y0,
+                                     0.94f * x1 - 0.34f * y1, v + 0.34f * x1 + 0.94f * y1, 0.038f, 0.038f);
+                            }
+                        } else {
+                            line(-0.05f, v - 0.022f, 0.05f, v + 0.022f, 0.14f, 0.14f);
+                        }
+                        if (note.kind == DottedQuarter) line(0.32f, v + 0.09f, 0.321f, v + 0.09f, 0.05f, 0.05f);
+                        if (note.kind != Whole) {
+                            const float sgn = v > 0.0f ? -1.0f : 1.0f; // stems point back into the staff
+                            const float sx = sgn > 0.0f ? 0.155f : -0.155f;
+                            const float top = v + 1.05f * sgn;
+                            line(sx, v, sx, top, 0.028f, 0.028f);
+                            if (note.kind == Eighth) {
+                                const float kFlag[][3] = {
+                                    {sx, top, 0.035f}, {sx + 0.08f, top - 0.22f * sgn, 0.050f},
+                                    {sx + 0.24f, top - 0.40f * sgn, 0.038f}, {sx + 0.20f, top - 0.68f * sgn, 0.012f}
+                                };
+                                curve(kFlag, 4);
+                            }
                         }
                     }
+                    continue;
+                }
+
+                if (coat.emissionMode == CoatEmissionMode::PaintDrips) {
+                    // Paint pools where the pen lingers: slow parts drip often and long, fast ones hardly
+                    size_t from = segIdx, to = segIdx + 1;
+                    while (from > 0 && s - arcLengths[from] < 2.0f * baseWidth) --from;
+                    while (to + 1 < N && arcLengths[to] - s < 2.0f * baseWidth) ++to;
+                    const double took = points[to].timestampSec - points[from].timestampSec;
+                    const float speed = took > 1e-4 ? (arcLengths[to] - arcLengths[from]) / static_cast<float>(took) : 0.0f;
+                    const float wet = std::clamp(1.15f - speed / 220.0f, 0.12f, 1.0f);
+                    auto hash = [pIdx](uint32_t seed) { return ModulatorEvaluator::Hash1D(pIdx, seed); };
+                    if (hash(11u) > 0.20f + 0.45f * wet) continue;
+
+                    const float age = ageOf(ptA.timestampSec + (ptB.timestampSec - ptA.timestampSec) * t);
+                    const float left = 1.0f - std::clamp(age / (1.0f + 1.2f * hash(23u)), 0.0f, 1.0f);
+                    const float grown = 1.0f - left * left * left;
+                    const float reach = hash(37u);
+                    const float length = baseWidth * (0.25f + 4.5f * reach * reach * wet) * grown;
+                    const float w = rStart * (0.55f + 0.5f * hash(41u)); // thickness of this drip
+                    const float x = center.x + (hash(53u) - 0.5f) * gap * 0.6f;
+                    const float y = center.y + 0.45f * rStart; // lower edge of the stroke
+                    const float bead = y + length;
+                    emit({ x, y }, { x, y + 0.35f * length }, w, 0.45f * w, packed);
+                    emit({ x, y + 0.35f * length }, { x, y + 0.75f * length }, 0.45f * w, 0.36f * w, packed);
+                    emit({ x, y + 0.75f * length }, { x, bead }, 0.36f * w, 0.68f * w, packed);
+                    float shineAlpha = 1.0f;
+                    const ColorRgba shine = ModulatorEvaluator::ComputeCoatColor(coat, baseColor, 0.0f, 0.30f, shineAlpha);
+                    const CapsuleVec2 glint{ x - 0.25f * w, bead - 0.15f * w };
+                    emit(glint, { glint.x, glint.y - 0.2f * w }, 0.14f * w, 0.10f * w,
+                         PackPremultipliedGpuColor(shine, shineAlpha * mod.opacityScale));
                     continue;
                 }
 
@@ -579,6 +667,7 @@ void CapsuleBuilder::BuildRecipeInstances(
             }
         }
     }
+    if (coatEnds) coatEnds->push_back(static_cast<uint32_t>(outInstances.size()));
 }
 
 } // namespace Folio

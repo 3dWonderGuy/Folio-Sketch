@@ -262,7 +262,8 @@ public:
                                    const BrushRecipe& recipe,
                                    double currentTimeSec,
                                    std::vector<CapsuleInstance>& outInstances,
-                                   double strokeEndTimeSec = 0.0);
+                                   double strokeEndTimeSec = 0.0,
+        std::vector<uint32_t>* coatEnds = nullptr);
     static BrushCoatSpec& AddBrushLayer(BrushRecipe& recipe,
                                         std::string name,
                                         CoatRole role = CoatRole::BasePigment,

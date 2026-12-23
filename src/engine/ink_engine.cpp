@@ -842,9 +842,10 @@ void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points,
                                      const BrushRecipe& recipe,
                                      double currentTimeSec,
                                      std::vector<CapsuleInstance>& outInstances,
-                                     double strokeEndTimeSec) {
+                                     double strokeEndTimeSec,
+    std::vector<uint32_t>* coatEnds) {
     BrushComposer::BuildRecipeInstances(
-        points, baseColor, baseWidth, recipe, currentTimeSec, outInstances, strokeEndTimeSec);
+        points, baseColor, baseWidth, recipe, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds);
 }
 
 BrushCoatSpec& InkEngine::AddBrushLayer(BrushRecipe& recipe,

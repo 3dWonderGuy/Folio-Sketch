@@ -94,7 +94,8 @@ public:
         const BrushRecipe& recipe,
         double currentTimeSec,
         std::vector<CapsuleInstance>& outInstances,
-        double strokeEndTimeSec = 0.0
+        double strokeEndTimeSec = 0.0,
+        std::vector<uint32_t>* coatEnds = nullptr
     );
 
     // Delegates to ModulatorEvaluator for color/noise utilities

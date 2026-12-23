@@ -149,45 +149,20 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     {
         BrushRecipe r;
         r.name = "Wet Paint (Gravity Drips)";
-        r.description = "Google Wet Paint: round drops form inside the stroke and slowly slide down over 1s, then stop.";
+        r.description = "Wet paint that runs: drips form on the lower edge, longer where the pen moved slowly.";
         r.isAnimated = true;
-        r.settlingDurationSec = 1.05f;
+        r.settlingDurationSec = 2.3f;
 
-        auto& drips = r.AddParticleCoat("Gravity Drips", 0.16f, 0.45f, 0.05f, ParticleOrientation::GravityDown);
+        auto& drips = r.AddParticleCoat("Drips", 0.40f, 0.62f, 0.0f, ParticleOrientation::GravityDown);
         drips.role = CoatRole::UnderlayShadow;
-        drips.radiusEndRatio = 1.55f;
-        drips.Bind(
-            ModulatorSource::TimeSinceInput,
-            ModulatorTarget::ParticleLength,
-            ModulatorWaveform::EaseOutDripSynced,
-            1.0f,
-            30.0f,
-            1.0f,
-            0.0f,
-            0x0004071eu
-        );
+        drips.emissionMode = CoatEmissionMode::PaintDrips;
 
-        BrushModulator off;
-        off.source = ModulatorSource::TimeSinceInput;
-        off.waveform = ModulatorWaveform::EaseOutDripSynced;
-        off.target = ModulatorTarget::WorldOffsetY;
-        off.frequency = 1.0f;
-        off.amplitudeRatio = 0.85f;
-        off.seed = 0x0004071eu;
-        drips.modulators.push_back(off);
+        r.AddCoat("Paint", CoatRole::BasePigment, 1.0f).BindNoiseToWidth(0.88f, 1.18f, 0.22f, 9u);
 
-        drips.BindPeriodic(
-            ModulatorSource::ArcLength,
-            ModulatorTarget::RadiusScale,
-            ModulatorWaveform::ValueNoise1D,
-            1.40f,
-            0.36f,
-            1.10f,
-            0.0f,
-            0x000b79dfu
-        );
-
-        r.AddCoat("Paint Base Ribbon", CoatRole::BasePigment, 0.92f);
+        auto& shine = r.AddCoat("Wet Shine", CoatRole::Highlight, 0.14f);
+        shine.lightnessOffset = 0.28f;
+        shine.BindNoiseToWidth(-0.5f, 1.6f, 0.11f, 21u); // broken into glints
+        shine.worldOffsetYRatio = -0.22f;
 
         presets.push_back(r);
     }
@@ -301,7 +276,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     {
         BrushRecipe r;
         r.name = "Music Staff";
-        r.description = "Google Music: five staff lines carrying a treble clef, real notes (head, stem, flags) and bar lines.";
+        r.description = "Five staff lines with a treble clef and the opening of Jingle Bells.";
 
         const float staffOffsets[5] = { -0.70f, -0.35f, 0.0f, 0.35f, 0.70f };
         for (int i = 0; i < 5; ++i) {
@@ -309,16 +284,41 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
             line.lateralOffsetRatio = staffOffsets[i];
         }
 
-        auto& notes = r.AddParticleCoat("Clef & Notes", 1.0f, 1.20f, 0.0f, ParticleOrientation::FollowTangent);
+        auto& notes = r.AddParticleCoat("Clef & Notes", 1.0f, 1.25f, 0.0f, ParticleOrientation::FollowTangent);
         notes.role = CoatRole::BasePigment;
         notes.emissionMode = CoatEmissionMode::MusicalNotes;
-        notes.Bind(ModulatorSource::ArcLength, ModulatorTarget::OpacityScale, ModulatorWaveform::SineWave, 1.0f, 0.0f, 0.5f, 0.0f, 4242u);
 
-        auto& bar = r.AddParticleCoat("Bar Lines", 0.05f, 4.0f, 1.40f, ParticleOrientation::PerpendicularAlternate);
-        bar.role = CoatRole::Structure;
-        bar.lateralOffsetRatio = 0.0f;
-        bar.startSkipBrushSizes = 2.5f;
+        presets.push_back(r);
+    }
 
+    // =========================================================================
+    // Snow Cloud: the drawn line becomes a cloud that SnowSimulation snows from
+    // =========================================================================
+    {
+        BrushRecipe r;
+        r.name = "Snow Cloud";
+        r.description = "Draw a line to make a cloud. Snow falls from it and collects on the ink below.";
+        r.emitsSnow = true;
+        r.usePressure = false;
+
+        const auto puffs = [&r](const char* name, ColorRgba color, float width, float gap,
+                                float offsetY, uint32_t seed) {
+            auto& c = r.AddParticleCoat(name, width, gap, 0.02f);
+            c.role = CoatRole::BasePigment;
+            c.colorMode = CoatColorMode::FixedColor;
+            c.fixedColor = color;
+            c.worldOffsetYRatio = offsetY;
+            c.Bind(ModulatorSource::ParticleIndex, ModulatorTarget::RadiusScale,
+                   ModulatorWaveform::HashRandom, 0.7f, 0.55f, 0.37f, 0.0f, seed);
+        };
+        const ColorRgba shade(170, 188, 214, 255), white(240, 244, 251, 255);
+
+        puffs("Shade", shade, 3.2f, 1.0f, 0.45f, 11u);
+        auto& core = r.AddCoat("Core", CoatRole::BasePigment, 2.6f);
+        core.colorMode = CoatColorMode::FixedColor;
+        core.fixedColor = white;
+        puffs("Body", white, 3.0f, 1.0f, -0.10f, 11u);
+        puffs("Crown", white, 2.6f, 1.7f, -1.30f, 29u);
         presets.push_back(r);
     }
 

@@ -3,6 +3,7 @@
 #include "core/stroke_collision.hpp"
 #include "engine/ink_engine.hpp"
 #include "engine/brush/brush_composer.hpp"
+#include "engine/effects/snow_simulation.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
@@ -291,7 +292,61 @@ int main() {
             }
         }
         for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
+
+        // Each coat reports where it ends, so a see-through one can be layered by itself
+        const auto shadow = std::find_if(presets.begin(), presets.end(), [](const auto& r) { return r.name == "3D Drop Shadow"; });
+        const std::vector<Folio::StrokePoint> line{ { 0.0, 0.0, 1.5f, 0.8f }, { 10.0, 0.0, 1.5f, 0.8f } };
+        std::vector<Folio::CapsuleInstance> out;
+        std::vector<uint32_t> ends;
+        Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *shadow, 0.0, out, 0.0, &ends);
+        assert(ends.size() == shadow->coats.size() && ends.back() == out.size());
+        assert((out.front().colorRgba >> 24) < 255u && (out.back().colorRgba >> 24) == 255u);
         std::cout << "  ✓ Brushes: waves on sparse strokes, flat nib, preset list." << std::endl;
+    }
+
+    // Snow: lands on ink, vanishes over nothing, falls again when the ink goes
+    {
+        const std::vector<Folio::StrokePoint> cloud{ { 0.0, 0.0, 1.0f, 0.8f }, { 100.0, 0.0, 1.0f, 0.8f } };
+        Folio::SnowSimulation snow;
+        snow.settings.maxFallMm = 80.0f;
+        const auto scene = [&](bool ground) {
+            snow.BeginScene();
+            snow.AddCloud(cloud, 3.0f);
+            if (ground) snow.AddSolid({ -10.0, 40.0 }, { 110.0, 40.0 }, 1.0f);
+            snow.EndScene();
+        };
+        const auto run = [&](double seconds) { for (double t = 0.0; t < seconds; t += 0.05) snow.Step(0.05); };
+        std::vector<Folio::CapsuleInstance> flakes;
+
+        scene(false);
+        run(20.0);
+        snow.BuildInstances(flakes);
+        assert(snow.SettledCount() == 0 && snow.FallingCount() > 50);
+        for (const auto& f : flakes) assert(f.pointA.y < 3.0f + 80.0f + 1.0f);
+
+        scene(true);
+        run(60.0);
+        snow.BuildInstances(flakes, false);
+        assert(snow.SettledCount() > 100);
+        float highest = 40.0f;
+        for (const auto& f : flakes) {
+            assert(f.pointA.y < 40.0f);
+            highest = std::min(highest, f.pointA.y);
+        }
+        assert(highest > 40.0f - 2.0f - snow.settings.maxPileMm); // heaps stop at the depth limit
+
+        // Heavy snow, so flakes often arrive where another one is just settling
+        snow.settings.flakesPerSecPer100Mm = 400.0f;
+        for (int frame = 0; frame < 200; ++frame) {
+            run(0.1);
+            snow.BuildInstances(flakes); // flakes in the air as well
+            for (const auto& f : flakes) assert(f.pointA.y < 40.0f); // nothing leaks through the ink
+        }
+
+        const size_t settled = snow.SettledCount();
+        scene(false);
+        assert(snow.SettledCount() == 0 && snow.FallingCount() >= settled);
+        std::cout << "  ✓ Snow: collects on ink, vanishes over nothing, falls when the ink is removed." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

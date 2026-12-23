@@ -118,6 +118,16 @@ public:
                      const float* surfaceTransform = nullptr);
 
     /**
+     * @brief Uploads and renders a recipe's instances coat by coat. A see-through coat is drawn as one
+     *        layer, so its overlapping segments do not darken into circles.
+     * @param coatEnds One past the last instance of each coat, from BuildBrushCapsules.
+     */
+    void RenderCoats(std::span<const CapsuleInstance> instances, std::span<const uint32_t> coatEnds,
+                     const CanvasTransform& transform, int vpWidth, int vpHeight,
+                     const CapsuleBrush& brush = {}, bool singlePassWet = false,
+                     const float* surfaceTransform = nullptr);
+
+    /**
      * @brief Convenience helper: uploads points and immediately renders them.
      */
     void RenderStroke(std::span<const StrokePoint> points,
