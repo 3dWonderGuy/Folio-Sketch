@@ -92,6 +92,7 @@ struct AndroidHostCallbacks {
                            double timeSec, bool isDown, bool isUp, bool isStylus, int pointerId) = nullptr;
     void (*onRenderFrame)(int width, int height, const float* surfaceTransformMatrix) = nullptr;
     void (*onClearCanvas)() = nullptr;
+    void (*onPenLifting)() = nullptr;
     void (*onUpdateSurfaceTransform)(const float* surfaceTransformMatrix) = nullptr;
 };
 

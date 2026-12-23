@@ -277,6 +277,7 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_canvas.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_fun_brushes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_pro_studio.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_stroke_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/testbed/testbed_samples.cpp"
     )
 
