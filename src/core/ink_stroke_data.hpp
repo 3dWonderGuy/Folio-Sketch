@@ -158,7 +158,9 @@ enum class InfillType : uint8_t {
     HatchCross,       // Intersecting drafting cross-hatch
     HatchHorizontal,  // Horizontal drafting lines
     HatchVertical,    // Vertical drafting lines
-    HatchDots         // Stipple dot pattern
+    HatchDots,        // Stipple dot pattern
+    LinearGradient,   // color to color2 along angleDeg
+    RadialGradient    // color in the middle to color2 at the rim
 };
 
 /**
@@ -170,6 +172,16 @@ struct InfillStyle {
     ColorRgba  color          = ColorRgba(0x00, 0x78, 0xD4, 0x40); // Fill / hatch color (with alpha)
     double     outlineWidthMm = 1.0;                               // Reference outline thickness
     bool       evenOdd        = false;                             // Leave crossed-over areas empty
+    ColorRgba  color2         = ColorRgba(0x00, 0xC4, 0xFF, 0x20); // Gradient end color
+    double     spacingMm      = 0.0;                               // Hatch/dot pitch, 0 = automatic
+    double     lineWidthMm    = 0.0;                               // Hatch line / dot size, 0 = automatic
+    double     angleDeg       = 0.0;                               // Turns the hatch or gradient
+
+    [[nodiscard]] bool operator==(const InfillStyle& o) const noexcept {
+        const auto same = [](ColorRgba a, ColorRgba b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
+        return type == o.type && same(color, o.color) && same(color2, o.color2) && evenOdd == o.evenOdd &&
+               spacingMm == o.spacingMm && lineWidthMm == o.lineWidthMm && angleDeg == o.angleDeg;
+    }
 };
 
 // =============================================================================

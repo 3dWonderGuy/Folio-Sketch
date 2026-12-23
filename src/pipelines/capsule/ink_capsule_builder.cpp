@@ -17,6 +17,73 @@ namespace {
 constexpr float kTwoPi = 6.28318530717958647692f;
 } // namespace
 
+void CapsuleBuilder::BuildPatternedCapsules(std::span<const StrokePoint> points,
+                                            uint32_t colorRgba,
+                                            StrokePattern pattern,
+                                            std::vector<CapsuleInstance>& outInstances,
+                                            double nominalRadiusMm) {
+    const bool patterned = pattern == StrokePattern::Dashed || pattern == StrokePattern::Dotted ||
+                           pattern == StrokePattern::DashDot;
+    if (!patterned || points.size() < 2) {
+        BuildCapsuleInstances(points, colorRgba, outInstances);
+        return;
+    }
+    outInstances.clear();
+
+    double radius = nominalRadiusMm;
+    if (radius <= 0.0) {
+        for (const auto& p : points) radius += p.r;
+        radius /= static_cast<double>(points.size());
+    }
+
+    // The same proportions as the vector outline (ink_generator_patterns.cpp), so exports match.
+    // A cycle is an inked length (0 = a dot) followed by the distance to the next inked part.
+    struct Part { double ink, advance; };
+    Part cycle[2];
+    size_t parts = 1;
+    if (pattern == StrokePattern::Dotted) {
+        cycle[0] = {0.0, std::max(0.6, radius * 4.4)};
+    } else if (pattern == StrokePattern::Dashed) {
+        const double dash = std::max(1.8, radius * 8.0);
+        cycle[0] = {dash, dash + std::max(1.2, radius * 4.5)};
+    } else {
+        const double dash = std::max(2.0, radius * 9.0), gap = std::max(1.0, radius * 3.5);
+        cycle[0] = {dash, dash + gap};
+        cycle[1] = {0.0, gap};
+        parts = 2;
+    }
+
+    const auto emit = [&](double ax, double ay, float ar, double bx, double by, float br) {
+        outInstances.push_back(CapsuleInstance{
+            CapsuleVec2(static_cast<float>(ax), static_cast<float>(ay)),
+            CapsuleVec2(static_cast<float>(bx), static_cast<float>(by)),
+            CapsuleVec2(ar, br), colorRgba, colorRgba});
+    };
+
+    size_t part = 0;
+    double partStart = 0.0; // arc length where the current part begins
+    double segStart = 0.0;
+    for (size_t i = 0; i + 1 < points.size(); ++i) {
+        const StrokePoint &a = points[i], &b = points[i + 1];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        if (length < 1e-7) continue;
+        const double segEnd = segStart + length;
+        while (partStart <= segEnd) {
+            const double from = std::max(partStart, segStart), to = std::min(partStart + cycle[part].ink, segEnd);
+            const double t0 = (from - segStart) / length, t1 = (std::max(from, to) - segStart) / length;
+            if (to >= from) {
+                const auto radiusAt = [&](double t) { return a.r + static_cast<float>(t) * (b.r - a.r); };
+                emit(a.x + t0 * (b.x - a.x), a.y + t0 * (b.y - a.y), radiusAt(t0),
+                     a.x + t1 * (b.x - a.x), a.y + t1 * (b.y - a.y), radiusAt(t1));
+            }
+            if (partStart + cycle[part].ink > segEnd) break; // the dash continues on the next segment
+            partStart += cycle[part].advance;
+            part = (part + 1) % parts;
+        }
+        segStart = segEnd;
+    }
+}
+
 /**
  * Handles 3 distinct operational cases:
  * 1. Single tap dot (N == 1):

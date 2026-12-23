@@ -222,8 +222,10 @@ public:
      */
     static void BuildStrokeCapsules(std::span<const StrokePoint> points,
                                     uint32_t premulColorRgba,
-                                    std::vector<CapsuleInstance>& outCapsules) {
-        CapsuleBuilder::BuildCapsuleInstances(points, premulColorRgba, outCapsules);
+                                    std::vector<CapsuleInstance>& outCapsules,
+                                    StrokePattern pattern = StrokePattern::Solid,
+                                    double nominalRadiusMm = 0.0) {
+        CapsuleBuilder::BuildPatternedCapsules(points, premulColorRgba, pattern, outCapsules, nominalRadiusMm);
     }
 
     /**
@@ -231,8 +233,10 @@ public:
      */
     static void BuildStrokeCapsules(std::span<const StrokePoint> points,
                                     ColorRgba color,
-                                    std::vector<CapsuleInstance>& outCapsules) {
-        CapsuleBuilder::BuildCapsuleInstances(points, PackPremultipliedGpuColor(color), outCapsules);
+                                    std::vector<CapsuleInstance>& outCapsules,
+                                    StrokePattern pattern = StrokePattern::Solid,
+                                    double nominalRadiusMm = 0.0) {
+        CapsuleBuilder::BuildPatternedCapsules(points, PackPremultipliedGpuColor(color), pattern, outCapsules, nominalRadiusMm);
     }
 
     /**

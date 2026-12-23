@@ -42,9 +42,26 @@ struct InspectorGui {
     bool shapeFilled       = true;
     bool shapeOutlined     = true;
     Folio::ShapeDefinition newShape{ .kind = Folio::ShapeKind::Star, .width = 40.0, .height = 40.0 };
-    [[nodiscard]] Folio::ColorRgba FillColor() const noexcept {
-        const auto byte = [](float v) { return static_cast<uint8_t>(v * 255.0f + 0.5f); };
-        return Folio::ColorRgba(byte(fillColor[0]), byte(fillColor[1]), byte(fillColor[2]), byte(fillColor[3]));
+    float fillColor2[4]    = { 1.0f, 0.77f, 0.2f, 0.45f };     ///< Gradient end
+    int   fillType         = 1;                                  ///< Folio::InfillType, 0 = none
+    float fillSpacingMm    = 0.0f;                               ///< 0 = automatic
+    float fillLineWidthMm  = 0.0f;
+    float fillAngleDeg     = 0.0f;
+    bool  fillEvenOdd      = false;
+    [[nodiscard]] Folio::InfillStyle FillStyle() const noexcept {
+        const auto rgba = [](const float* c) {
+            const auto byte = [](float v) { return static_cast<uint8_t>(v * 255.0f + 0.5f); };
+            return Folio::ColorRgba(byte(c[0]), byte(c[1]), byte(c[2]), byte(c[3]));
+        };
+        Folio::InfillStyle style;
+        style.type = static_cast<Folio::InfillType>(fillType);
+        style.color = rgba(fillColor);
+        style.color2 = rgba(fillColor2);
+        style.spacingMm = fillSpacingMm;
+        style.lineWidthMm = fillLineWidthMm;
+        style.angleDeg = fillAngleDeg;
+        style.evenOdd = fillEvenOdd;
+        return style;
     }
 
     // Workspace & theme selection

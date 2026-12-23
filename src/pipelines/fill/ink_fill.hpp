@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 #include "core/ink_stroke_data.hpp"
+#include "pipelines/capsule/ink_capsule.hpp"
 
 namespace Folio {
 
@@ -40,6 +41,26 @@ struct FillMesh {
  */
 bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
                     double featherMm = 0.0);
+
+/// Appends only the fading border that featherMm adds in TessellateFill
+void AppendFillFeather(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, double widthMm,
+                       FillMesh& out);
+
+/// Everything needed to draw one InfillStyle: triangles for solid and gradient fills,
+/// capsules for hatch lines and dots
+struct FillGeometry {
+    FillMesh mesh;
+    std::vector<CapsuleInstance> lines; ///< Opaque colour
+    float lineOpacity = 1.0f;           ///< Draw `lines` as one layer at this opacity, so crossings stay even
+    void Clear() noexcept {
+        mesh.Clear();
+        lines.clear();
+        lineOpacity = 1.0f;
+    }
+};
+
+/// Replaces `out`. featherMm softens the edge of a fill that has no outline (see TessellateFill).
+bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0);
 
 /// Area the loop encloses under the fill rule
 [[nodiscard]] double FillArea(std::span<const Point2D> loop, FillRule rule = FillRule::NonZero);

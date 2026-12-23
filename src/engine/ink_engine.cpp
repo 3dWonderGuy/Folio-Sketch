@@ -420,6 +420,14 @@ void InkEngine::SyncLiveCapsules() const {
         return;
     }
 
+    // Dashes and dots are rebuilt whole: their count does not follow the point count
+    if (m_activeStyle.pattern != StrokePattern::Solid) {
+        CapsuleBuilder::BuildPatternedCapsules(m_liveModeledPoints, PackPremultipliedGpuColor(m_activeStyle.color),
+                                               m_activeStyle.pattern, m_liveCapsules, 0.5 * m_activeStyle.baseWidth);
+        m_validLiveSegments = 0;
+        return;
+    }
+
     // Incremental build from m_validLiveSegments for O(1) per-packet append efficiency
     CapsuleBuilder::BuildCapsuleInstances(
         m_liveModeledPoints, PackPremultipliedGpuColor(m_activeStyle.color), m_liveCapsules, m_validLiveSegments);
@@ -557,7 +565,8 @@ void InkEngine::BuildPredictedCapsules() const {
         ComputePredictedPoints();
     }
 
-    if (m_predictedPointsBuffer.size() >= 2) {
+    // A solid predicted tail would draw over the gaps of a patterned line
+    if (m_predictedPointsBuffer.size() >= 2 && m_activeStyle.pattern == StrokePattern::Solid) {
         CapsuleBuilder::BuildCapsuleInstances(
             m_predictedPointsBuffer, PackPremultipliedGpuColor(m_activeStyle.color), m_predictedCapsules);
 

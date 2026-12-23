@@ -182,6 +182,7 @@ void LayerManager::InitInputRouting() {
                 stroke.brush  = m_activeBrush;
                 stroke.recipe = m_activeRecipe;
                 stroke.finishTimestampSec = pkt.timestampSec;
+                stroke.pattern = m_activeStyle.pattern;
                 if (m_useProRasterPipeline) {
                     stroke.isRasterStroke = true;
                     stroke.rasterBrush = m_activeRasterBrush;
@@ -587,12 +588,17 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         m_rasterDabRenderer.Render(
             transform, vpWidth, vpHeight, m_activeRasterBrush, m_canvasMaterial, surfaceTransformMatrix
         );
-    } else if (!m_activeRecipe.empty()) {
+    } else if (!m_activeRecipe.empty() || m_activeStyle.pattern != Folio::StrokePattern::Solid) {
         std::vector<Folio::CapsuleInstance> wetInstances;
-        Folio::InkEngine::BuildBrushCapsules(
-            combined, m_activeStyle.color, m_activeStyle.baseWidth,
-            m_activeRecipe, NowStrokeClockSec(), wetInstances
-        );
+        if (!m_activeRecipe.empty()) {
+            Folio::InkEngine::BuildBrushCapsules(
+                combined, m_activeStyle.color, m_activeStyle.baseWidth,
+                m_activeRecipe, NowStrokeClockSec(), wetInstances
+            );
+        } else {
+            Folio::InkEngine::BuildStrokeCapsules(combined, m_activeStyle.color, wetInstances, m_activeStyle.pattern,
+                                                  0.5 * m_activeStyle.baseWidth);
+        }
         m_capsuleRenderer.UploadInstances(wetInstances);
         m_capsuleRenderer.Render(
             transform, vpWidth, vpHeight,
@@ -637,13 +643,19 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
 
         for (auto& stroke : m_documentStrokes) {
             if (!stroke.fillLoop.empty()) {
-                if (stroke.fillMeshScale != m_canvasState.Scale()) {
-                    stroke.fillMeshScale = m_canvasState.Scale();
-                    stroke.fillMesh.Clear();
-                    Folio::TessellateFill(stroke.fillLoop, Folio::FillRule::NonZero, stroke.fillColor, stroke.fillMesh,
-                                          stroke.hideOutline ? 1.0 / m_canvasState.Scale() : 0.0);
+                if (stroke.fillScale != m_canvasState.Scale()) {
+                    stroke.fillScale = m_canvasState.Scale();
+                    Folio::BuildFill(stroke.fillLoop, stroke.fill, stroke.fillGeometry,
+                                     stroke.hideOutline ? 1.0 / m_canvasState.Scale() : 0.0);
                 }
-                m_fillRenderer.Render(stroke.fillMesh, transform, vpWidth, vpHeight, surfaceTransformMatrix);
+                const Folio::FillGeometry& fill = stroke.fillGeometry;
+                m_fillRenderer.Render(fill.mesh, transform, vpWidth, vpHeight, surfaceTransformMatrix);
+                if (!fill.lines.empty()) {
+                    const Folio::Backends::CapsuleBrush layer{ .opacity = fill.lineOpacity,
+                                                               .unionOverlap = fill.lineOpacity < 1.0f };
+                    m_capsuleRenderer.UploadInstances(fill.lines);
+                    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, layer, false, surfaceTransformMatrix);
+                }
             }
             if (stroke.hideOutline) continue;
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
@@ -654,6 +666,14 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 );
             } else if (!stroke.customInstances.empty()) {
                 m_capsuleRenderer.UploadInstances(stroke.customInstances);
+                m_capsuleRenderer.Render(
+                    transform, vpWidth, vpHeight,
+                    stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix
+                );
+            } else if (stroke.pattern != Folio::StrokePattern::Solid) {
+                std::vector<Folio::CapsuleInstance> dashes;
+                Folio::InkEngine::BuildStrokeCapsules(stroke.points, stroke.color, dashes, stroke.pattern);
+                m_capsuleRenderer.UploadInstances(dashes);
                 m_capsuleRenderer.Render(
                     transform, vpWidth, vpHeight,
                     stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix
@@ -966,6 +986,9 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             combined, m_activeStyle.color, m_activeStyle.baseWidth,
             m_activeRecipe, NowStrokeClockSec(), wetInstances
         );
+    } else if (m_activeStyle.pattern != Folio::StrokePattern::Solid) {
+        Folio::InkEngine::BuildStrokeCapsules(combined, m_activeStyle.color, wetInstances, m_activeStyle.pattern,
+                                              0.5 * m_activeStyle.baseWidth);
     }
 
     // Compute tight screen-space AABB around the newly added modeled segment + active prediction tail
@@ -1250,14 +1273,14 @@ void LayerManager::FillAt(double worldX, double worldY) {
     }
     if (!target) return;
 
-    const uint32_t color = Folio::PackPremultipliedGpuColor(m_inspectorGui.FillColor());
-    if (!target->fillLoop.empty() && target->fillColor == color && !target->hideOutline) {
-        target->fillLoop.clear(); // second tap with the same colour removes the fill
+    const Folio::InfillStyle style = m_inspectorGui.FillStyle();
+    if (!target->fillLoop.empty() && target->fill == style && !target->hideOutline) {
+        target->fillLoop.clear(); // second tap with the same style removes the fill
     } else {
         target->fillLoop = std::move(targetLoop);
-        target->fillColor = color;
+        target->fill = style;
     }
-    target->fillMeshScale = 0.0f;
+    target->fillScale = 0.0f;
     m_docFboValid = false;
     if (onDocumentDirty) onDocumentDirty();
 }
@@ -1276,8 +1299,9 @@ void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool fi
     stroke.brush = m_activeBrush;
     stroke.hideOutline = !outlined && filled && shape.IsClosed();
     stroke.fillLoop = filled && shape.IsClosed() ? Folio::BuildOutline(shape) : std::vector<Folio::Point2D>{};
-    stroke.fillColor = Folio::PackPremultipliedGpuColor(m_inspectorGui.FillColor());
-    stroke.fillMeshScale = 0.0f;
+    stroke.fill = m_inspectorGui.FillStyle();
+    stroke.pattern = m_activeStyle.pattern;
+    stroke.fillScale = 0.0f;
     m_docFboValid = false;
     if (onDocumentDirty) onDocumentDirty();
 }

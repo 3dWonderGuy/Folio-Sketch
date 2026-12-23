@@ -52,10 +52,11 @@ struct DocumentStroke {
 
     // Solid fill, drawn under the stroke
     std::vector<Folio::Point2D> fillLoop;   ///< Empty when not filled
-    uint32_t fillColor = 0;                 ///< Premultiplied
+    Folio::InfillStyle fill{};
+    Folio::StrokePattern pattern = Folio::StrokePattern::Solid;
     bool hideOutline = false;               ///< Fill only: the edge is feathered instead
-    Folio::FillMesh fillMesh{};             ///< Cache of fillLoop's triangles
-    float fillMeshScale = 0.0f;             ///< Pixels per mm the cache was built for
+    Folio::FillGeometry fillGeometry{};     ///< Cache built from fillLoop and fill
+    float fillScale = 0.0f;                 ///< Pixels per mm the cache was built for
 
     bool isRasterStroke = false;
     Folio::RasterBrushConfig rasterBrush{};

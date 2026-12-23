@@ -173,6 +173,44 @@ int main() {
         std::cout << "  ✓ Fill: triangulation and closed-loop detection." << std::endl;
     }
 
+    // Fill styles stay inside the outline; line patterns leave gaps
+    {
+        using Folio::Point2D;
+        const std::vector<Point2D> ell{{0, 0}, {30, 0}, {30, 14}, {14, 14}, {14, 30}, {0, 30}};
+        Folio::InfillStyle style;
+        Folio::FillGeometry geometry;
+        for (int type = 1; type <= static_cast<int>(Folio::InfillType::RadialGradient); ++type) {
+            style.type = static_cast<Folio::InfillType>(type);
+            assert(Folio::BuildFill(ell, style, geometry));
+            assert(!geometry.mesh.indices.empty() || !geometry.lines.empty());
+            for (const auto& line : geometry.lines) {
+                const Point2D mid{0.5 * (line.pointA.x + line.pointB.x), 0.5 * (line.pointA.y + line.pointB.y)};
+                assert(Folio::PointInFill(ell, mid));
+            }
+            for (const auto& v : geometry.mesh.vertices) {
+                assert(v.x >= -1e-3f && v.x <= 30.001f && v.y >= -1e-3f && v.y <= 30.001f);
+            }
+        }
+
+        std::vector<Folio::StrokePoint> line;
+        for (int i = 0; i <= 100; ++i) line.emplace_back(i, 0.0, 0.5f);
+        const auto inked = [&](Folio::StrokePattern pattern) {
+            std::vector<Folio::CapsuleInstance> capsules;
+            Folio::InkEngine::BuildStrokeCapsules(line, 0xFF000000u, capsules, pattern, 0.5);
+            double length = 0.0;
+            for (const auto& c : capsules) length += std::hypot(c.pointB.x - c.pointA.x, c.pointB.y - c.pointA.y);
+            return std::pair<size_t, double>{capsules.size(), length};
+        };
+        assert(std::abs(inked(Folio::StrokePattern::Solid).second - 100.0) < 1e-3);
+        const auto dashed = inked(Folio::StrokePattern::Dashed); // 4 mm on, 2.25 mm off
+        assert(dashed.second > 55.0 && dashed.second < 75.0);
+        const auto dotted = inked(Folio::StrokePattern::Dotted); // a dot every 2.2 mm
+        assert(dotted.second < 1e-6 && dotted.first == 46);
+        const auto dashDot = inked(Folio::StrokePattern::DashDot);
+        assert(dashDot.second > 40.0 && dashDot.second < dashed.second);
+        std::cout << "  ✓ Fill styles and line patterns." << std::endl;
+    }
+
     // Speed thinning: writing speed keeps full width, a fast stroke thins
     {
         const auto tipRadius = [](double speedMmPerSec) {

@@ -112,6 +112,17 @@ public:
                                       size_t fromSegment = 0);
 
     /**
+     * @brief Dashed, dotted and dash-dot strokes (other patterns are drawn solid).
+     * @param nominalRadiusMm Sets the dash and gap lengths. Pass the pen's half width while drawing
+     *        so dashes do not shift as the stroke grows; 0 uses the stroke's average radius.
+     */
+    static void BuildPatternedCapsules(std::span<const StrokePoint> points,
+                                       uint32_t colorRgba,
+                                       StrokePattern pattern,
+                                       std::vector<CapsuleInstance>& outInstances,
+                                       double nominalRadiusMm = 0.0);
+
+    /**
      * @brief Synthesizes a multi-coat BrushRecipe into an instanced GPU capsule stream.
      */
     static void BuildRecipeInstances(std::span<const StrokePoint> points,

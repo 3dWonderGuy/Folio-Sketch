@@ -28,7 +28,33 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
         ImGui::SeparatorText("Shapes & Fill");
         ImGui::Checkbox("Fill tool: tap inside a shape to fill it", &gui.fillTool);
         ImGui::Checkbox("Keep strokes on the canvas", &gui.keepShapes);
-        bool shapeChanged = ImGui::ColorEdit4("Fill colour", gui.fillColor, ImGuiColorEditFlags_AlphaBar);
+        static constexpr const char* kPatterns[] = { "Solid", "Dashed", "Dotted", "Dash-dot" };
+        int pattern = static_cast<int>(layerManager.GetActiveStyle().pattern);
+        bool shapeChanged = false;
+        if (ImGui::Combo("Line pattern", &pattern, kPatterns, IM_ARRAYSIZE(kPatterns))) {
+            layerManager.GetActiveStyle().pattern = static_cast<Folio::StrokePattern>(pattern);
+            shapeChanged = true;
+        }
+
+        static constexpr const char* kFills[] = { "None", "Solid", "Hatch diagonal", "Hatch cross",
+                                                  "Hatch horizontal", "Hatch vertical", "Dots",
+                                                  "Linear gradient", "Radial gradient" };
+        shapeChanged |= ImGui::Combo("Fill type", &gui.fillType, kFills, IM_ARRAYSIZE(kFills));
+        shapeChanged |= ImGui::ColorEdit4("Fill colour", gui.fillColor, ImGuiColorEditFlags_AlphaBar);
+        const auto type = static_cast<Folio::InfillType>(gui.fillType);
+        const bool gradient = type == Folio::InfillType::LinearGradient || type == Folio::InfillType::RadialGradient;
+        const bool hatch = type >= Folio::InfillType::HatchDiagonal && type <= Folio::InfillType::HatchDots;
+        if (gradient) {
+            shapeChanged |= ImGui::ColorEdit4("End colour", gui.fillColor2, ImGuiColorEditFlags_AlphaBar);
+        }
+        if (hatch) {
+            shapeChanged |= ImGui::SliderFloat("Spacing (0 = auto)", &gui.fillSpacingMm, 0.0f, 15.0f, "%.1f mm");
+            shapeChanged |= ImGui::SliderFloat("Line size (0 = auto)", &gui.fillLineWidthMm, 0.0f, 3.0f, "%.2f mm");
+        }
+        if (hatch || type == Folio::InfillType::LinearGradient) {
+            shapeChanged |= ImGui::SliderFloat("Fill angle", &gui.fillAngleDeg, -90.0f, 90.0f, "%.0f deg");
+        }
+        shapeChanged |= ImGui::Checkbox("Leave crossed areas empty", &gui.fillEvenOdd);
 
         static constexpr const char* kKinds[] = { "Line", "Rectangle", "Rounded rectangle", "Ellipse", "Triangle",
                                                   "Right triangle", "Parallelogram", "Quadrilateral",
