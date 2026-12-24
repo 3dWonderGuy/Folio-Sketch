@@ -35,7 +35,8 @@ bool SdlGpuPresenter::InitWithDevice(SDL_Window* sdlWindow, SDL_GPUDevice* exter
         m_device = externalDevice;
         m_ownsDevice = false;
     } else {
-        m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
+        m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL |
+                                           SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
         m_ownsDevice = true;
         if (!m_device) {
             std::cerr << "[SdlGpuPresenter] SDL_CreateGPUDevice failed: " << SDL_GetError() << std::endl;

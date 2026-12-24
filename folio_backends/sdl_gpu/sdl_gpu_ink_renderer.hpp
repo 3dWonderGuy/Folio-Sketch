@@ -10,13 +10,15 @@
 #include <span>
 #include <vector>
 #include <SDL3/SDL_gpu.h>
+#include "core/canvas_material.hpp"
 #include "folio_backends/common/coat_plan.hpp"
+#include "pipelines/raster/ink_raster.hpp"
 #include "pipelines/fill/ink_fill.hpp"
 
 namespace Folio::Backends {
 
 /**
- * @brief One thing on the page: a fill, or a stroke's capsules. Batches draw in order, so a
+ * @brief One thing on the page: a fill, a stroke's capsules, or a raster brush's stamps. Batches draw in order, so a
  *        fill goes above earlier objects and below the outline that follows it.
  */
 struct InkBatch {
@@ -26,6 +28,10 @@ struct InkBatch {
     std::span<const BrushCoatSpec> coats{};       ///< The recipe's coats, for blend modes
     CapsuleBrush brush{};
     bool singlePassWet = false;                   ///< Wet stroke: skip the layer for lowest latency
+
+    std::span<const RasterDabInstance> dabs{};    ///< Raster brush stamps, with the two below
+    const RasterBrushConfig* stamp = nullptr;
+    const CanvasMaterial* material = nullptr;     ///< Null means smooth paper
 };
 
 class SdlGpuInkRenderer {
@@ -63,6 +69,7 @@ private:
     SDL_GPUGraphicsPipeline* m_capsules = nullptr;      ///< Over the page
     SDL_GPUGraphicsPipeline* m_capsulesUnion = nullptr; ///< MAX, into the layer
     SDL_GPUGraphicsPipeline* m_fill = nullptr;
+    SDL_GPUGraphicsPipeline* m_dabs = nullptr;
     SDL_GPUGraphicsPipeline* m_composite[3] = {};       ///< Normal, multiply, add
     SDL_GPUSampler* m_sampler = nullptr;
     SDL_GPUBuffer* m_quad = nullptr;

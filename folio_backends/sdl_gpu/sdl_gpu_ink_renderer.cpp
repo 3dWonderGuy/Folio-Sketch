@@ -6,7 +6,7 @@
  */
 
 #include "folio_backends/sdl_gpu/sdl_gpu_ink_renderer.hpp"
-#include "folio_backends/sdl_gpu/sdl_gpu_shaders_spv.hpp"
+#include "folio_backends/sdl_gpu/sdl_gpu_shaders.hpp"
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -24,6 +24,12 @@ struct CanvasUniforms {
     float transform[4];
     float viewport[2];
     float pad[2];
+};
+static_assert(sizeof(RasterDabInstance) == sizeof(CapsuleInstance), "both share the instance buffer");
+
+struct StampUniforms {
+    float brush[4];    // (tipShape, aspectRatio, wetEdge, 0)
+    float material[4]; // (pattern, toothDepth, toothScaleMm, absorbency)
 };
 struct BrushUniforms {
     float transform[4];
@@ -46,13 +52,30 @@ constexpr Blend kAdd{ SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE,
 constexpr Blend kUnion{ SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE,
                         SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDOP_MAX };
 
-SDL_GPUShader* Shader(SDL_GPUDevice* device, const uint8_t* code, size_t size, SDL_GPUShaderStage stage,
+struct ShaderCode { ///< One shader in every format it was built in
+    std::span<const uint8_t> spirv, msl, dxil;
+};
+#define FOLIO_SHADER(name) ShaderCode{ SdlGpuShaders::name##Spv, SdlGpuShaders::name##Msl, SdlGpuShaders::name##Dxil }
+
+SDL_GPUShader* Shader(SDL_GPUDevice* device, const ShaderCode& code, SDL_GPUShaderStage stage,
                       uint32_t uniforms, uint32_t samplers = 0) {
+    const SDL_GPUShaderFormat accepted = SDL_GetGPUShaderFormats(device);
     SDL_GPUShaderCreateInfo info{};
-    info.code = code;
-    info.code_size = size;
+    std::span<const uint8_t> bytes = code.spirv;
     info.entrypoint = "main";
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    if (!(accepted & SDL_GPU_SHADERFORMAT_SPIRV)) {
+        if (accepted & SDL_GPU_SHADERFORMAT_DXIL) {
+            bytes = code.dxil;
+            info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        } else {
+            bytes = code.msl;
+            info.format = SDL_GPU_SHADERFORMAT_MSL;
+            info.entrypoint = "main0"; // "main" is reserved in Metal
+        }
+    }
+    info.code = bytes.data();
+    info.code_size = bytes.size();
     info.stage = stage;
     info.num_uniform_buffers = uniforms;
     info.num_samplers = samplers;
@@ -94,15 +117,16 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
     if (!device) return false;
     m_device = device;
 
-    namespace S = SdlGpuShaders;
     const auto vertex = SDL_GPU_SHADERSTAGE_VERTEX;
     const auto fragment = SDL_GPU_SHADERSTAGE_FRAGMENT;
-    SDL_GPUShader* capsuleVs = Shader(device, S::kCapsuleVertSpv, sizeof(S::kCapsuleVertSpv), vertex, 1);
-    SDL_GPUShader* capsuleFs = Shader(device, S::kCapsuleFragSpv, sizeof(S::kCapsuleFragSpv), fragment, 1);
-    SDL_GPUShader* fillVs = Shader(device, S::kFillVertSpv, sizeof(S::kFillVertSpv), vertex, 1);
-    SDL_GPUShader* fillFs = Shader(device, S::kFillFragSpv, sizeof(S::kFillFragSpv), fragment, 0);
-    SDL_GPUShader* compositeVs = Shader(device, S::kCompositeVertSpv, sizeof(S::kCompositeVertSpv), vertex, 0);
-    SDL_GPUShader* compositeFs = Shader(device, S::kCompositeFragSpv, sizeof(S::kCompositeFragSpv), fragment, 1, 1);
+    SDL_GPUShader* capsuleVs = Shader(device, FOLIO_SHADER(kCapsuleVert), vertex, 1);
+    SDL_GPUShader* capsuleFs = Shader(device, FOLIO_SHADER(kCapsuleFrag), fragment, 1);
+    SDL_GPUShader* fillVs = Shader(device, FOLIO_SHADER(kFillVert), vertex, 1);
+    SDL_GPUShader* fillFs = Shader(device, FOLIO_SHADER(kFillFrag), fragment, 0);
+    SDL_GPUShader* compositeVs = Shader(device, FOLIO_SHADER(kCompositeVert), vertex, 0);
+    SDL_GPUShader* compositeFs = Shader(device, FOLIO_SHADER(kCompositeFrag), fragment, 1, 1);
+    SDL_GPUShader* rasterVs = Shader(device, FOLIO_SHADER(kRasterVert), vertex, 2);
+    SDL_GPUShader* rasterFs = Shader(device, FOLIO_SHADER(kRasterFrag), fragment, 1);
 
     const SDL_GPUVertexBufferDescription capsuleBuffers[] = {
         { 0, 2 * sizeof(float), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
@@ -117,6 +141,17 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
         { 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, at(offsetof(CapsuleInstance, colorRgba)) },
         { 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, at(offsetof(CapsuleInstance, colorRgbaEnd)) },
     };
+    const SDL_GPUVertexBufferDescription dabBuffers[] = {
+        { 0, 2 * sizeof(float), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
+        { 1, sizeof(RasterDabInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
+    };
+    const SDL_GPUVertexAttribute dabAttributes[] = {
+        { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0 },
+        { 1, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, at(offsetof(RasterDabInstance, center)) },
+        { 2, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, at(offsetof(RasterDabInstance, radius)) },
+        { 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, at(offsetof(RasterDabInstance, colorRgba)) },
+        { 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, at(offsetof(RasterDabInstance, hardness)) },
+    };
     const SDL_GPUVertexBufferDescription fillBuffers[] = { { 0, sizeof(FillVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 } };
     const SDL_GPUVertexAttribute fillAttributes[] = {
         { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, at(offsetof(FillVertex, x)) },
@@ -126,9 +161,10 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
     m_capsules = Pipeline(device, capsuleVs, capsuleFs, targetFormat, kOver, capsuleBuffers, capsuleAttributes);
     m_capsulesUnion = Pipeline(device, capsuleVs, capsuleFs, kLayerFormat, kUnion, capsuleBuffers, capsuleAttributes);
     m_fill = Pipeline(device, fillVs, fillFs, targetFormat, kOver, fillBuffers, fillAttributes);
+    m_dabs = Pipeline(device, rasterVs, rasterFs, targetFormat, kOver, dabBuffers, dabAttributes);
     const Blend* blends[] = { &kOver, &kMultiply, &kAdd };
     for (int i = 0; i < 3; ++i) m_composite[i] = Pipeline(device, compositeVs, compositeFs, targetFormat, *blends[i]);
-    for (SDL_GPUShader* shader : { capsuleVs, capsuleFs, fillVs, fillFs, compositeVs, compositeFs }) {
+    for (SDL_GPUShader* shader : { capsuleVs, capsuleFs, fillVs, fillFs, compositeVs, compositeFs, rasterVs, rasterFs }) {
         if (shader) SDL_ReleaseGPUShader(device, shader);
     }
 
@@ -144,7 +180,7 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
     upload.size = sizeof(kUnitQuad);
     SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device, &upload);
 
-    if (!m_capsules || !m_capsulesUnion || !m_fill || !m_composite[0] || !m_composite[1] || !m_composite[2] ||
+    if (!m_capsules || !m_capsulesUnion || !m_fill || !m_dabs || !m_composite[0] || !m_composite[1] || !m_composite[2] ||
         !m_sampler || !m_quad || !transfer) {
         std::cerr << "[SdlGpuInkRenderer] Init failed: " << SDL_GetError() << std::endl;
         if (transfer) SDL_ReleaseGPUTransferBuffer(device, transfer);
@@ -169,7 +205,7 @@ void SdlGpuInkRenderer::Shutdown() {
     Release(m_instances);
     Release(m_vertices);
     Release(m_indices);
-    for (SDL_GPUGraphicsPipeline** pipeline : { &m_capsules, &m_capsulesUnion, &m_fill, &m_composite[0],
+    for (SDL_GPUGraphicsPipeline** pipeline : { &m_capsules, &m_capsulesUnion, &m_fill, &m_dabs, &m_composite[0],
                                                 &m_composite[1], &m_composite[2] }) {
         if (*pipeline) SDL_ReleaseGPUGraphicsPipeline(m_device, *pipeline);
         *pipeline = nullptr;
@@ -239,7 +275,7 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             vertices += batch.fill->vertices.size();
             indices += batch.fill->indices.size();
         } else {
-            capsules += batch.capsules.size();
+            capsules += batch.capsules.size() + batch.dabs.size();
         }
     }
     const auto instanceBytes = static_cast<uint32_t>(capsules * sizeof(CapsuleInstance));
@@ -269,6 +305,7 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             append(indexData, batch.fill->indices.data(), batch.fill->indices.size() * sizeof(uint32_t));
         } else {
             append(instanceData, batch.capsules.data(), batch.capsules.size_bytes());
+            append(instanceData, batch.dabs.data(), batch.dabs.size_bytes());
         }
     }
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -370,6 +407,26 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             SDL_DrawGPUPrimitives(page, 3, 1, 0, 0);
         }
         firstCapsule += batch.capsules.size();
+
+        if (!batch.dabs.empty() && batch.stamp) {
+            openPage();
+            SDL_BindGPUGraphicsPipeline(page, m_dabs);
+            const SDL_GPUBufferBinding bindings[2] = {
+                { m_quad, 0 },
+                { m_instances.buffer, static_cast<Uint32>(firstCapsule * sizeof(CapsuleInstance)) },
+            };
+            SDL_BindGPUVertexBuffers(page, 0, bindings, 2);
+            const CanvasMaterial material = batch.material ? *batch.material : CanvasMaterial::SmoothPaper();
+            const StampUniforms uniforms{
+                { static_cast<float>(static_cast<uint8_t>(batch.stamp->tipShape)),
+                  std::clamp(batch.stamp->aspectRatio, 0.1f, 1.0f), std::clamp(batch.stamp->wetEdge, 0.0f, 1.0f), 0 },
+                { static_cast<float>(static_cast<uint8_t>(material.pattern)), std::clamp(material.toothDepth, 0.0f, 1.0f),
+                  std::max(material.toothScaleMm, 0.05f), std::clamp(material.absorbency, 0.0f, 1.0f) } };
+            SDL_PushGPUVertexUniformData(cmd, 1, uniforms.brush, sizeof(uniforms.brush));
+            SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+            SDL_DrawGPUPrimitives(page, 6, static_cast<Uint32>(batch.dabs.size()), 0, 0);
+        }
+        firstCapsule += batch.dabs.size(); // dabs share the instance buffer
     }
     if (clear && !cleared) openPage(); // nothing to draw, but the target still has to be cleared
     closePage();

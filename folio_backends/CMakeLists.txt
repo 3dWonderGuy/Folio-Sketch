@@ -46,7 +46,7 @@ else()
         desktop/desktop_presenter.hpp
         sdl_gpu/sdl_gpu_presenter.hpp
         sdl_gpu/sdl_gpu_ink_renderer.hpp
-        sdl_gpu/sdl_gpu_shaders_spv.hpp
+        sdl_gpu/sdl_gpu_shaders.hpp
     )
 endif()
 
