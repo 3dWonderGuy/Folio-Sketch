@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 #include <SDL3/SDL_gpu.h>
-#include "core/canvas_material.hpp"
+#include "core/surface_material.hpp"
 #include "folio_backends/common/coat_plan.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "pipelines/fill/ink_fill.hpp"
@@ -31,7 +31,7 @@ struct InkBatch {
 
     std::span<const RasterDabInstance> dabs{};    ///< Raster brush stamps, with the two below
     const RasterBrushConfig* stamp = nullptr;
-    const CanvasMaterial* material = nullptr;     ///< Null means smooth paper
+    const SurfaceMaterial* material = nullptr;     ///< Null means smooth paper
 };
 
 class SdlGpuInkRenderer {

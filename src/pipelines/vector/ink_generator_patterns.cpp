@@ -17,7 +17,6 @@ namespace Folio {
  * - Dotted: Sequence of discrete circular dots with pitch proportional to local stroke thickness.
  * - Dashed: Arc-length parameterized dash-and-gap sequences with round-capped sub-ribbons.
  * - DashDot: Alternating dash segments and discrete circular dots.
- * - TexturedPencil: Physically-modeled graphite lead contact patch accounting for stylus tilt.
  *
  * @param pts Centerline vertices with radii and stylus telemetry.
  * @param pattern Selected stroke pattern.
@@ -32,8 +31,6 @@ InkPath InkGenerator::ApplyDiscontinuousPattern(const std::vector<StrokePoint>& 
             return BuildDashedPattern(pts);
         case StrokePattern::DashDot:
             return BuildDashDotPattern(pts);
-        case StrokePattern::TexturedPencil:
-            return BuildTexturedPencilPattern(pts);
         case StrokePattern::Solid:
         default:
             return BuildSolidRibbon(pts);
@@ -278,58 +275,6 @@ InkPath InkGenerator::BuildDashDotPattern(const std::vector<StrokePoint>& pts) {
         curDist += cycleLen;
     }
     return path;
-}
-
-// =============================================================================
-// 4. TEXTURED PENCIL
-// =============================================================================
-
-/**
- * @brief Generates graphite pencil stroke boundary taking stylus tilt into account.
- *
- * Projects the contact envelope in the tilt direction and constructs the solid outer ribbon.
- */
-InkPath InkGenerator::BuildTexturedPencilPattern(const std::vector<StrokePoint>& pts) {
-    if (pts.empty()) return InkPath{};
-
-    // Check if stylus tilt telemetry is present
-    bool hasTilt = false;
-    for (const auto& pt : pts) {
-        if (pt.tiltX != 0.0f || pt.tiltY != 0.0f) {
-            hasTilt = true;
-            break;
-        }
-    }
-    if (!hasTilt) {
-        return BuildSolidRibbon(pts, CapType::Round);
-    }
-
-    std::vector<StrokePoint> outerPts(pts.size());
-    for (size_t i = 0; i < pts.size(); ++i) {
-        const auto& pt = pts[i];
-        if (pt.tiltX == 0.0f && pt.tiltY == 0.0f) {
-            outerPts[i] = pt;
-            continue;
-        }
-        float tiltMag = std::hypot(pt.tiltX, pt.tiltY);
-        double ux = (tiltMag > 1e-4f) ? (pt.tiltX / tiltMag) : 0.0;
-        double uy = (tiltMag > 1e-4f) ? (pt.tiltY / tiltMag) : 0.0;
-
-        // Smooth transition from tip contact to body contact above 0.22 rad
-        float tiltFactor = 1.0f;
-        if (tiltMag > 0.22f) {
-            float t = std::clamp((tiltMag - 0.22f) / (1.05f - 0.22f), 0.0f, 1.0f);
-            float smoothT = t * t * (3.0f - 2.0f * t);
-            tiltFactor = 1.0f + smoothT * 1.8f;
-        }
-        float rTip = pt.r / tiltFactor;
-        float rTiltExtra = std::max(0.0f, pt.r - rTip);
-
-        // Displace point along tilt unit vector
-        outerPts[i] = StrokePoint(pt.x + ux * rTiltExtra, pt.y + uy * rTiltExtra, pt.r, pt.pressure, pt.tiltX, pt.tiltY);
-    }
-
-    return BuildSolidRibbon(outerPts, CapType::Round);
 }
 
 } // namespace Folio

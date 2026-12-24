@@ -7,7 +7,7 @@
 
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
-#include "core/canvas_material.hpp"
+#include "core/surface_material.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include <imgui.h>
 #include <algorithm>
@@ -19,7 +19,7 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
     if (gui.currentWorkspaceTab == 6) {
         auto& material = layerManager.GetCanvasMaterial();
         auto& brush = layerManager.GetActiveRasterBrush();
-        auto& style = layerManager.GetActiveStyle();
+        auto& style = layerManager.GetPen();
 
         bool materialModified = false;
         bool brushModified = false;
@@ -46,14 +46,14 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
 
         static const struct {
             const char* label;
-            Folio::CanvasMaterial (*factory)();
+            Folio::SurfaceMaterial (*factory)();
         } kMaterialPresets[] = {
-            { "Smooth Paper",         Folio::CanvasMaterial::SmoothPaper },
-            { "Fine Sketchbook",      Folio::CanvasMaterial::SketchbookFine },
-            { "Cold-Press Watercolor",Folio::CanvasMaterial::ColdPressWatercolor },
-            { "Rough Pastel",         Folio::CanvasMaterial::RoughPastel },
-            { "Oil Canvas Weave",     Folio::CanvasMaterial::OilCanvasWeave },
-            { "Concrete Wall",        Folio::CanvasMaterial::ConcreteWall }
+            { "Smooth Paper",         Folio::SurfaceMaterial::SmoothPaper },
+            { "Fine Sketchbook",      Folio::SurfaceMaterial::SketchbookFine },
+            { "Cold-Press Watercolor",Folio::SurfaceMaterial::ColdPressWatercolor },
+            { "Rough Pastel",         Folio::SurfaceMaterial::RoughPastel },
+            { "Oil Canvas Weave",     Folio::SurfaceMaterial::OilCanvasWeave },
+            { "Concrete Wall",        Folio::SurfaceMaterial::ConcreteWall }
         };
 
         int activeMatIdx = layerManager.GetActiveMaterialIndex();
@@ -124,7 +124,7 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
         ImGui::Columns(1);
 
         ImGui::SeparatorText("Size, Pigment & Tip Silhouette");
-        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
+        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.widthMm, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,

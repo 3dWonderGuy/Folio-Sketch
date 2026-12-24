@@ -150,18 +150,17 @@ set(FOLIO_SKETCH_HEADERS
 
     # Core Foundations & Data Types
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_stroke_data.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_presets.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_config.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_collision.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/shape_geometry.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/canvas_material.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/surface_material.hpp"
 
     # Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/stylus_dynamics.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_recipe.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.hpp"
@@ -281,6 +280,12 @@ if(FOLIO_SKETCH_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
     target_include_directories(folio_sketch_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     enable_testing()
     add_test(NAME FolioSketchRegressionTests COMMAND folio_sketch_tests)
+
+    # Behaviour lock: compares library output with recorded values (see test/golden_tests.cpp).
+    add_executable(folio_golden_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_tests.cpp")
+    target_link_libraries(folio_golden_tests PRIVATE folio_sketch)
+    add_test(NAME FolioSketchGoldenTests
+             COMMAND folio_golden_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_values.txt")
 
     # Compiles the integration example, so the umbrella header it includes cannot silently break.
     add_library(folio_sketch_example OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/examples/clean_host_integration.cpp")

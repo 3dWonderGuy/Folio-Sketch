@@ -48,10 +48,5 @@ void TracePolygonCap(InkPath& path,
                      double ux, double uy,
                      CapType capType);
 
-/**
- * @brief Resolves tilt envelope offsets for discontinuous or pencil strokes.
- */
-StrokePoint ResolveEnvelopePoint(const StrokePoint& pt, StrokePattern pattern) noexcept;
-
 } // namespace InkInternal
 } // namespace Folio

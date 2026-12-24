@@ -31,7 +31,7 @@ sm::Input MakeGoogleInput(sm::Input::EventType type, const StylusInputPoint& pt)
     sm::Input input;
     input.event_type = type;
     input.position = { static_cast<float>(pt.x), static_cast<float>(pt.y) };
-    input.time = sm::Time(pt.TimeSec());
+    input.time = sm::Time(pt.timestampSec);
     input.pressure = pt.pressure;
 
     // Fast path for non-tilt devices (mouse, standard pens) to avoid trigonometric calls

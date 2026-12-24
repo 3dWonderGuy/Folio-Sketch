@@ -416,7 +416,7 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
                 { m_instances.buffer, static_cast<Uint32>(firstCapsule * sizeof(CapsuleInstance)) },
             };
             SDL_BindGPUVertexBuffers(page, 0, bindings, 2);
-            const CanvasMaterial material = batch.material ? *batch.material : CanvasMaterial::SmoothPaper();
+            const SurfaceMaterial material = batch.material ? *batch.material : SurfaceMaterial::SmoothPaper();
             const StampUniforms uniforms{
                 { static_cast<float>(static_cast<uint8_t>(batch.stamp->tipShape)),
                   std::clamp(batch.stamp->aspectRatio, 0.1f, 1.0f), std::clamp(batch.stamp->wetEdge, 0.0f, 1.0f), 0 },

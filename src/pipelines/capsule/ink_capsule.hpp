@@ -28,7 +28,7 @@
 #include <type_traits>
 #include <vector>
 #include "core/ink_stroke_data.hpp"
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 
 namespace Folio {
 
@@ -123,12 +123,12 @@ public:
                                        double nominalRadiusMm = 0.0);
 
     /**
-     * @brief Synthesizes a multi-coat BrushRecipe into an instanced GPU capsule stream.
+     * @brief Synthesizes a multi-coat Brush into an instanced GPU capsule stream.
      */
-    static void BuildRecipeInstances(std::span<const StrokePoint> points,
+    static void BuildBrushInstances(std::span<const StrokePoint> points,
                                      ColorRgba baseColor,
                                      float baseWidth,
-                                     const BrushRecipe& recipe,
+                                     const Brush& brush,
                                      double currentTimeSec,
                                      std::vector<CapsuleInstance>& outInstances,
                                      double strokeEndTimeSec = 0.0,

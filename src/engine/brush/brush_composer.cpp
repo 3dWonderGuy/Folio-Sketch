@@ -11,14 +11,14 @@
 
 namespace Folio {
 
-// Appends a new coat/layer to a recipe and returns a reference to configure it
+// Appends a new coat/layer to a brush and returns a reference to configure it
 BrushCoatSpec& BrushComposer::AddLayer(
-    BrushRecipe& recipe,
+    Brush& brush,
     std::string name,
     CoatRole role,
     float widthScale
 ) {
-    return recipe.AddCoat(std::move(name), role, widthScale);
+    return brush.AddCoat(std::move(name), role, widthScale);
 }
 
 // Configures the tip/nib shape for a specific coat layer
@@ -47,45 +47,22 @@ BrushCoatSpec& BrushComposer::BindSignal(
     return coat.Bind(source, target, waveform, bias, amplitude, frequency);
 }
 
-// Builds a multi-coat recipe from high-level StrokeStyle flags (pressure, velocity, tilt)
-BrushRecipe BrushComposer::RecipeFromStyle(const StrokeStyle& style) {
-    BrushRecipe recipe = GetPresetRecipe(BrushPreset::BallpointPen);
-
-    recipe.usePressure = style.usePressure;
-    recipe.useVelocity = style.useVelocity;
-    recipe.useTilt     = style.useTilt;
-
-    recipe.EnsureBaseCoat();
-    BrushCoatSpec& primary = recipe.coats.front();
-    if (style.usePressure) {
-        primary.BindPressureToWidth(0.2f, 1.5f);
-    }
-    if (style.useVelocity) {
-        primary.BindFlowToWidth(0.3f, 1.0f);
-    }
-    if (style.useTilt) {
-        primary.BindTiltToWidth(1.0f, 2.8f);
-    }
-
-    return recipe;
-}
-
 // Forwards multi-coat capsule generation to CapsuleBuilder
-void BrushComposer::BuildRecipeInstances(
+void BrushComposer::BuildBrushInstances(
     std::span<const StrokePoint> points,
     ColorRgba baseColor,
     float baseWidth,
-    const BrushRecipe& recipe,
+    const Brush& brush,
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
     double strokeEndTimeSec,
     std::vector<uint32_t>* coatEnds
 ) {
-    CapsuleBuilder::BuildRecipeInstances(
+    CapsuleBuilder::BuildBrushInstances(
         points,
         baseColor,
         baseWidth,
-        recipe,
+        brush,
         currentTimeSec,
         outInstances,
         strokeEndTimeSec, coatEnds

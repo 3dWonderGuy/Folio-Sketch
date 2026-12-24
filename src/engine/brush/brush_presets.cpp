@@ -1,7 +1,7 @@
 /**
  * =========================================================================================
  * @file src/engine/brush/brush_presets.cpp
- * @brief Folio Stylus & Expressive Multi-Coat Brush Recipe Library
+ * @brief Folio Stylus & Expressive Multi-Coat Brush Library
  *
  * Presets marked "cahier:" were inspired by and rebuilt from the brushes in Google's
  * Cahier app (https://github.com/android/cahier), Apache License 2.0, and modified for
@@ -20,15 +20,26 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 } // namespace
 
-std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
-    std::vector<BrushRecipe> presets;
+namespace {
+
+// A built-in brush keeps one width however fast the pen moves, unless it says otherwise
+Brush NewPreset() {
+    Brush brush;
+    brush.useVelocity = false;
+    return brush;
+}
+
+} // namespace
+
+std::vector<Brush> BrushComposer::CreateFolioPresets() {
+    std::vector<Brush> presets;
     presets.reserve(13);
 
     // =========================================================================
     // 0. Standard Solid (Baseline)
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Standard Solid";
         r.description = "Baseline single-coat smooth capsule ink.";
         r.AddCoat("Solid Core", CoatRole::BasePigment, 1.0f);
@@ -40,7 +51,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Opaque halo + black outline + hue-mirrored core
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Graffiti Spray";
         r.description = "Google Graffiti: base-color halo, thick black outline and a core whose hue shifts smoothly along the stroke.";
 
@@ -64,7 +75,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Flat-based rainbow triangles hanging downward from a string
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Flag Banner";
         r.description = "Google Flag Banner: rainbow triangular flags whose flat top sits on the string and hang downward.";
 
@@ -87,7 +98,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // 4 coats: double wire (+/-0.25 offset), sockets, alternating blinking bulbs
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Holiday Lights";
         r.description = "Google Holiday Lights: twisted wires with sockets and bulbs that blink live while drawing.";
         r.isAnimated = true;
@@ -134,7 +145,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Two bumpy strands weaving over/under each other
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Twisted Yarn";
         r.description = "Google Twisted Yarn: two solid-color strands built from stacked round bumps that weave over and under each other.";
         auto& y = r.AddCoat("Yarn Strands", CoatRole::BasePigment, 0.55f);
@@ -150,7 +161,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Gravity drips + main paint ribbon
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Wet Paint (Gravity Drips)";
         r.description = "Wet paint that runs: drips form on the lower edge, longer where the pen moved slowly.";
         r.isAnimated = true;
@@ -175,7 +186,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Offset darkened shadow coat beneath foreground stroke
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "3D Drop Shadow";
         r.description = "Google Shadow: offset darkened copy of the base color beneath the stroke.";
 
@@ -192,7 +203,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Direction-sensitive nib
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Calligraphy Chisel";
         r.description = "Broad-edge nib held at 45 degrees: thick going down-right, thin going up-right.";
         r.unionOverlap = true;
@@ -206,7 +217,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // 8-10. Standard Pens: Marker, Fountain, Highlighter
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Marker";
         r.description = "Wide opaque felt-tip marker with constant width.";
         r.usePressure = false;
@@ -214,7 +225,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
         presets.push_back(r);
     }
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Fountain Pen";
         r.description = "Pressure and speed sensitive line: thick when slow, thin when fast.";
         r.usePressure = true;
@@ -225,7 +236,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
         presets.push_back(r);
     }
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Highlighter";
         r.description = "Wide translucent stroke; overlaps never darken (set-union), joins are seamless.";
         r.usePressure = false;
@@ -241,7 +252,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Grainy graphite body (pressure -> opacity, tilt -> width) + loose specks
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Shading Pencil";
         r.description = "Google Shading Pencil: paper-grain graphite; light pressure is faint, tilt widens it to shade, specks add texture.";
         r.usePressure = false;
@@ -277,7 +288,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Staff lines + treble clef/notes + bar lines
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Music Staff";
         r.description = "Five staff lines with a treble clef and the opening of Jingle Bells.";
 
@@ -298,7 +309,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Snow Cloud: the drawn line becomes a cloud that SnowSimulation snows from
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Snow Cloud";
         r.description = "Draw a line to make a cloud. Snow falls from it and collects on the ink below.";
         r.emitsSnow = true;
@@ -330,7 +341,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // Single color, smoothly undulating width
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Jelly Wobble";
         r.description = "Google Jelly Wobble: one unified color; width undulates smoothly (0.75x-1.25x) while drawing and settles after pen lift.";
         r.isAnimated = true;
@@ -345,7 +356,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // 4 stacked retro coats with stepped offsets and 1970s hue shifts
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Groovy (1970s Disco)";
         r.description = "Google Groovy: 4 stacked retro ribbons with stepped isometric offsets and 1970s hue shifts.";
 
@@ -369,7 +380,7 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     // 4 filigree strands oscillating in quad phase
     // =========================================================================
     {
-        BrushRecipe r;
+        Brush r = NewPreset();
         r.name = "Lace Ribbon";
         r.description = "Google Lace: 4 interlaced delicate filigree strands oscillating in quad phase.";
 
@@ -400,14 +411,14 @@ std::vector<BrushRecipe> BrushComposer::CreateFolioPresets() {
     return presets;
 }
 
-BrushRecipe BrushComposer::GetPresetRecipe(BrushPreset preset) {
+Brush BrushComposer::GetPresetBrush(BrushPreset preset) {
     auto allPresets = CreateFolioPresets();
 
-    auto findByName = [&](std::string_view name) -> BrushRecipe {
+    auto findByName = [&](std::string_view name) -> Brush {
         for (const auto& p : allPresets) {
             if (p.name == name) return p;
         }
-        return allPresets.empty() ? BrushRecipe{} : allPresets.front();
+        return allPresets.empty() ? Brush{} : allPresets.front();
     };
 
     switch (preset) {
@@ -423,7 +434,7 @@ BrushRecipe BrushComposer::GetPresetRecipe(BrushPreset preset) {
         case BrushPreset::TwistedYarn:   return findByName("Twisted Yarn");
         case BrushPreset::MusicStaff:    return findByName("Music Staff");
         case BrushPreset::Custom: {
-            BrushRecipe r;
+            Brush r = NewPreset();
             r.name = "Custom";
             r.AddCoat("Base Coat", CoatRole::BasePigment, 1.0f);
             return r;
@@ -432,11 +443,11 @@ BrushRecipe BrushComposer::GetPresetRecipe(BrushPreset preset) {
     return findByName("Standard Solid");
 }
 
-BrushRecipe BrushComposer::CreateBallpoint() { return GetPresetRecipe(BrushPreset::BallpointPen); }
-BrushRecipe BrushComposer::CreateMarker() { return GetPresetRecipe(BrushPreset::Marker); }
-BrushRecipe BrushComposer::CreateFountain() { return GetPresetRecipe(BrushPreset::FountainPen); }
-BrushRecipe BrushComposer::CreateHighlighter() { return GetPresetRecipe(BrushPreset::Highlighter); }
-BrushRecipe BrushComposer::CreatePencil() { return GetPresetRecipe(BrushPreset::Pencil); }
-BrushRecipe BrushComposer::CreateCalligraphy() { return GetPresetRecipe(BrushPreset::CalligraphyChisel); }
+Brush BrushComposer::CreateBallpoint() { return GetPresetBrush(BrushPreset::BallpointPen); }
+Brush BrushComposer::CreateMarker() { return GetPresetBrush(BrushPreset::Marker); }
+Brush BrushComposer::CreateFountain() { return GetPresetBrush(BrushPreset::FountainPen); }
+Brush BrushComposer::CreateHighlighter() { return GetPresetBrush(BrushPreset::Highlighter); }
+Brush BrushComposer::CreatePencil() { return GetPresetBrush(BrushPreset::Pencil); }
+Brush BrushComposer::CreateCalligraphy() { return GetPresetBrush(BrushPreset::CalligraphyChisel); }
 
 } // namespace Folio

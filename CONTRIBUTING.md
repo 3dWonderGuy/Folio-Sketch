@@ -32,6 +32,7 @@ needs `glslc` and SDL_shadercross's `shadercross`.
 
 ## Pull requests
 
+- Follow the code style in [STYLE.md](STYLE.md).
 - Open an issue first for a large change, so the direction can be agreed.
 - Keep each pull request to one topic.
 - Add a test in `test/` for a bug fix or a new behaviour.

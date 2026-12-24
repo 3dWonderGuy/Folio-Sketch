@@ -17,13 +17,13 @@ namespace Folio {
 namespace {
 constexpr float kTwoPi = 6.28318530717958647692f;
 
-// Spacing along the path that a recipe's ribbons need; 0 means the stroke's own points are enough.
+// Spacing along the path that a brush's ribbons need; 0 means the stroke's own points are enough.
 // Waves are only as smooth as the points they are evaluated at, and a fast stroke has few.
-double RecipeStepMm(const BrushRecipe& recipe, float baseWidth) {
+double BrushStepMm(const Brush& brush, float baseWidth) {
     const double width = std::max(baseWidth, 0.1f);
     double step = 0.0;
     const auto need = [&](double s) { step = step == 0.0 ? s : std::min(step, s); };
-    for (const auto& coat : recipe.coats) {
+    for (const auto& coat : brush.coats) {
         if (coat.emissionMode != CoatEmissionMode::ContinuousRibbon) continue;
         if (coat.nib.shape != NibShape::Round) {
             need(0.25 * width * coat.widthScale / std::max(coat.nib.aspectRatio, 1.0f)); // stamps must overlap
@@ -207,11 +207,11 @@ void CapsuleBuilder::BuildCapsuleInstances(std::span<const StrokePoint> points,
     }
 }
 
-void CapsuleBuilder::BuildRecipeInstances(
+void CapsuleBuilder::BuildBrushInstances(
     std::span<const StrokePoint> points,
     ColorRgba baseColor,
     float baseWidth,
-    const BrushRecipe& recipe,
+    const Brush& brush,
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
     double strokeEndTimeSec,
@@ -219,12 +219,12 @@ void CapsuleBuilder::BuildRecipeInstances(
 ) {
     outInstances.clear();
     if (coatEnds) coatEnds->clear();
-    if (points.size() < 2 || recipe.coats.empty()) {
+    if (points.size() < 2 || brush.coats.empty()) {
         return;
     }
 
     std::vector<StrokePoint> resampled;
-    if (const double step = RecipeStepMm(recipe, baseWidth); step > 0.0) {
+    if (const double step = BrushStepMm(brush, baseWidth); step > 0.0) {
         resampled = Resample(points, step);
         points = resampled;
     }
@@ -293,7 +293,7 @@ void CapsuleBuilder::BuildRecipeInstances(
 
     // Estimate capacity: continuous ribbons need (N-1) per coat, particles need approx (totalLen / gap)
     size_t approxCount = 0;
-    for (const auto& coat : recipe.coats) {
+    for (const auto& coat : brush.coats) {
         if (coat.emissionMode == CoatEmissionMode::ContinuousRibbon) {
             approxCount += (N - 1);
         } else {
@@ -312,8 +312,8 @@ void CapsuleBuilder::BuildRecipeInstances(
     };
 
     // 2. Synthesize each coat sequentially
-    for (const auto& coat : recipe.coats) {
-        if (coatEnds && &coat != &recipe.coats.front()) coatEnds->push_back(static_cast<uint32_t>(outInstances.size()));
+    for (const auto& coat : brush.coats) {
+        if (coatEnds && &coat != &brush.coats.front()) coatEnds->push_back(static_cast<uint32_t>(outInstances.size()));
         if (coat.emissionMode == CoatEmissionMode::YarnStrandBumps) {
             const float period = std::max(coat.yarnPeriodBrushSizes, 0.5f) * baseWidth;
             const float amp    = coat.yarnAmplitudeRatio * baseWidth;

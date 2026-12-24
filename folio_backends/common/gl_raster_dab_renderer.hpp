@@ -9,7 +9,7 @@
 #include <span>
 #include <cstdint>
 #include <cstddef>
-#include "core/canvas_material.hpp"
+#include "core/surface_material.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 
@@ -44,13 +44,13 @@ public:
     void AppendDabs(std::span<const RasterDabInstance> newDabs, size_t fromIndex);
 
     /**
-     * @brief Renders uploaded dabs modulated by tip shape and physical CanvasMaterial tooth.
+     * @brief Renders uploaded dabs modulated by tip shape and physical SurfaceMaterial tooth.
      */
     void Render(const CanvasTransform& transform,
                 int vpWidth,
                 int vpHeight,
                 const RasterBrushConfig& brushConfig,
-                const CanvasMaterial& material,
+                const SurfaceMaterial& material,
                 const float* surfaceTransform = nullptr);
 
     /**
@@ -62,7 +62,7 @@ public:
                      int vpWidth,
                      int vpHeight,
                      const RasterBrushConfig& brushConfig,
-                     const CanvasMaterial& material,
+                     const SurfaceMaterial& material,
                      const float* surfaceTransform = nullptr);
 
     [[nodiscard]] size_t GetUploadedDabCount() const noexcept { return m_dabCount; }

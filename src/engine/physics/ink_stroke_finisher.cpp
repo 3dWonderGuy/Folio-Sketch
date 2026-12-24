@@ -41,7 +41,7 @@ void InkStrokeFinisher::ResolveSingleTapEdgeCase(
         // Case 1: The tremor/noise filter rejected all inputs because there was no delta movement.
         // We synthesize a single point at the initial touchdown location to represent a dot or period.
         const auto& pt = rawInputs.front();
-        float tapPressure = (pt.pressure >= 0.0f) ? pt.pressure : 0.65f;
+        float tapPressure = (pt.pressure >= 0.0f) ? pt.pressure : kDefaultPressure;
         inoutModeledPoints.push_back(StrokePoint(pt.x, pt.y, tapWidth * 0.5f, tapPressure, pt.tiltX, pt.tiltY));
     } else if (strokeLen < 1e-4) {
         // Case 2: The modeler emitted multiple points, but all were clustered at the exact same spot.
@@ -62,14 +62,14 @@ void InkStrokeFinisher::ResolveSingleTapEdgeCase(
  */
 void InkStrokeFinisher::ApplyTailTaper(
     const InkingConfig& config,
-    const StrokeStyle& style,
+    const Brush& brush,
     std::vector<StrokePoint>& inoutModeledPoints)
 {
     // Skip tapering if disabled in config or if there are fewer than 2 points
     if (config.dynamics.tailTaperLengthMm <= 0.0f || inoutModeledPoints.size() < 2) return;
 
     // Compute the minimum allowable radius floor for the tapered tip
-    float minRadius = style.baseWidth * std::min(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier) * 0.5f;
+    float minRadius = brush.widthMm * std::min(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier) * 0.5f;
     minRadius = std::max(0.001f, minRadius);
     const double taperTargetLen = static_cast<double>(config.dynamics.tailTaperLengthMm);
     const float taperPower = (config.dynamics.tailTaperPower > 0.01f) ? config.dynamics.tailTaperPower : 1.0f;

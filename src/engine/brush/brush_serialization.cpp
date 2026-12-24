@@ -1,7 +1,7 @@
 /**
  * =========================================================================================
  * @file src/engine/brush/brush_serialization.cpp
- * @brief Text form of a BrushRecipe. Each field is listed once, for writing and reading.
+ * @brief Text form of a Brush. Each field is listed once, for writing and reading.
  * =========================================================================================
  */
 
@@ -20,9 +20,12 @@ template <typename E>
 struct Ranged { E& value; std::remove_const_t<E> last; }; // an enum that must not load out of range
 
 template <typename F, typename R>
-void RecipeFields(F&& field, R& r) {
+void BrushFields(F&& field, R& r) {
     field("name", r.name);
     field("description", r.description);
+    field("widthMm", r.widthMm);
+    field("color", r.color);
+    field("pattern", Ranged{ r.pattern, StrokePattern::Custom });
     field("isAnimated", r.isAnimated);
     field("settlingDurationSec", r.settlingDurationSec);
     field("opacity", r.opacity);
@@ -165,14 +168,14 @@ struct Reader {
 
 } // namespace
 
-std::string SerializeBrush(const BrushRecipe& recipe) {
+std::string SerializeBrush(const Brush& brush) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out.precision(9); // floats come back bit for bit
     out << kHeader << '\n';
     const Writer write{ out };
-    RecipeFields(write, recipe);
-    for (const BrushCoatSpec& coat : recipe.coats) {
+    BrushFields(write, brush);
+    for (const BrushCoatSpec& coat : brush.coats) {
         out << "[coat]\n";
         CoatFields(write, coat);
         for (const BrushModulator& mod : coat.modulators) {
@@ -183,9 +186,9 @@ std::string SerializeBrush(const BrushRecipe& recipe) {
     return out.str();
 }
 
-std::optional<BrushRecipe> ParseBrush(std::string_view text) {
-    BrushRecipe recipe;
-    enum class Section { Recipe, Coat, Modulator } section = Section::Recipe;
+std::optional<Brush> ParseBrush(std::string_view text) {
+    Brush brush;
+    enum class Section { Brush, Coat, Modulator } section = Section::Brush;
     bool headerSeen = false;
 
     while (!text.empty()) {
@@ -198,23 +201,23 @@ std::optional<BrushRecipe> ParseBrush(std::string_view text) {
             if (line != kHeader) return std::nullopt;
             headerSeen = true;
         } else if (line == "[coat]") {
-            if (recipe.coats.size() >= kMaxItems) return std::nullopt;
-            recipe.coats.emplace_back();
+            if (brush.coats.size() >= kMaxItems) return std::nullopt;
+            brush.coats.emplace_back();
             section = Section::Coat;
         } else if (line == "[modulator]") {
-            if (recipe.coats.empty() || recipe.coats.back().modulators.size() >= kMaxItems) return std::nullopt;
-            recipe.coats.back().modulators.emplace_back();
+            if (brush.coats.empty() || brush.coats.back().modulators.size() >= kMaxItems) return std::nullopt;
+            brush.coats.back().modulators.emplace_back();
             section = Section::Modulator;
         } else if (const size_t equals = line.find('='); equals != std::string_view::npos) {
             const std::string value(line.substr(equals + 1));
             const Reader read{ line.substr(0, equals), value };
-            if (section == Section::Recipe) RecipeFields(read, recipe);
-            else if (section == Section::Coat) CoatFields(read, recipe.coats.back());
-            else ModulatorFields(read, recipe.coats.back().modulators.back());
+            if (section == Section::Brush) BrushFields(read, brush);
+            else if (section == Section::Coat) CoatFields(read, brush.coats.back());
+            else ModulatorFields(read, brush.coats.back().modulators.back());
         }
     }
     if (!headerSeen) return std::nullopt;
-    return recipe;
+    return brush;
 }
 
 } // namespace Folio

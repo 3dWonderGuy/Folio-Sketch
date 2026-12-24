@@ -13,6 +13,7 @@
  */
 
 #include <vector>
+#include "engine/brush/brush.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/ink_config.hpp"
 
@@ -34,7 +35,7 @@ public:
      */
     static void ApplyTailTaper(
         const InkingConfig& config,
-        const StrokeStyle& style,
+        const Brush& brush,
         std::vector<StrokePoint>& inoutModeledPoints);
 
     /**

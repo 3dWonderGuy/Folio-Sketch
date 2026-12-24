@@ -20,7 +20,7 @@ namespace Folio {
  *
  * @param centerline Ordered list of centerline points with radii.
  * @param capType Endcap style for open stroke endpoints.
- * @param pattern Outline pattern style (Solid, Dashed, Dotted, DashDot, TexturedPencil).
+ * @param pattern Outline pattern style (Solid, Dashed, Dotted, DashDot).
  * @param isStandardShape When true, closes the loop seamlessly from the last point back to the first.
  * @return Closed InkPath geometry ready for rasterization.
  */
@@ -76,7 +76,7 @@ InkPath InkGenerator::BuildPolygon(const std::vector<StrokePoint>& centerline,
         return BuildSolidRibbon(pts, CapType::Round, /*isClosedPolygon=*/true);
     }
 
-    // Discontinuous patterns (Dotted, Dashed, DashDot, TexturedPencil)
+    // Discontinuous patterns (Dotted, Dashed, DashDot)
     return ApplyDiscontinuousPattern(pts, pattern);
 }
 

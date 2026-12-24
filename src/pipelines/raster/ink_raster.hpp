@@ -14,7 +14,7 @@
 #include <vector>
 #include <span>
 #include <type_traits>
-#include "core/canvas_material.hpp"
+#include "core/surface_material.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 
@@ -145,7 +145,7 @@ public:
         ColorRgba baseColor,
         const RasterBrushConfig& config,
         std::vector<RasterDabInstance>& outDabs,
-        const CanvasMaterial& material = CanvasMaterial::SmoothPaper());
+        const SurfaceMaterial& material = SurfaceMaterial::SmoothPaper());
 
     /**
      * @brief Incremental live-stroke emitter: processes only newly added segments while
@@ -157,7 +157,7 @@ public:
         const RasterBrushConfig& config,
         RasterWalkCursor& inoutCursor,
         std::vector<RasterDabInstance>& outDabs,
-        const CanvasMaterial& material = CanvasMaterial::SmoothPaper());
+        const SurfaceMaterial& material = SurfaceMaterial::SmoothPaper());
 
     /**
      * @brief Returns a tuned RasterBrushConfig for the requested ProBrushPreset.

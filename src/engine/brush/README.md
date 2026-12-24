@@ -1,6 +1,6 @@
 # Folio Brush Engine
 
-A multi-coat, data-driven brush system inspired by Google Cahier. Brushes are pure recipes: they define layers, nib shapes, and dynamic signal bindings (pressure, tilt, speed) that map to visual outputs (width, opacity, color, offset).
+A multi-coat, data-driven brush system inspired by Google Cahier. Brushes are pure brushes: they define layers, nib shapes, and dynamic signal bindings (pressure, tilt, speed) that map to visual outputs (width, opacity, color, offset).
 
 ---
 
@@ -10,7 +10,7 @@ A brush consists of three parts:
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
-│                              BrushRecipe                               │
+│                              Brush                               │
 │  Global settings: opacity, paper grain depth, union overlap            │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
@@ -26,7 +26,7 @@ A brush consists of three parts:
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **`BrushRecipe`**: The container for the brush. Holds one or more coat layers.
+1. **`Brush`**: The container for the brush. Holds one or more coat layers.
 2. **`BrushCoatSpec`**: A single layer in the stroke. Has its own **`BrushNib`** (tip shape), rendering role, blend mode, and modulators.
 3. **`BrushModulator`**: Routes an input **Source** (pressure, tilt, speed) through a **Waveform** curve to a visual **Target** (width, opacity, color, offset).
 
@@ -34,11 +34,22 @@ A brush consists of three parts:
 
 ## How to Create Brushes
 
+A `Brush` is everything about how a stroke looks: width, colour, line pattern, which pen inputs
+change the width, and the coats that paint it. `Brush{}` is a plain solid pen. Change what you
+like, then pass it to `InkEngine::BeginStroke`:
+
+```cpp
+Folio::Brush pen;
+pen.widthMm = 0.8f;
+pen.color = Folio::ColorRgba::FromArgb(0xFF0073FF);
+engine.BeginStroke(sample, pen);
+```
+
 ### 1. Basic Single-Coat Pen (Ballpoint / Ink)
 ```cpp
 #include "engine/brush/brush_composer.hpp"
 
-Folio::BrushRecipe pen;
+Folio::Brush pen;
 pen.name = "Ballpoint Pen";
 
 pen.AddCoat("Ink", Folio::CoatRole::BasePigment, 0.40f)
@@ -48,7 +59,7 @@ pen.AddCoat("Ink", Folio::CoatRole::BasePigment, 0.40f)
 
 ### 2. Highlighter (Chisel Nib + No Darkening Overlaps)
 ```cpp
-Folio::BrushRecipe highlighter;
+Folio::Brush highlighter;
 highlighter.name = "Highlighter";
 highlighter.opacity = 0.38f;
 highlighter.unionOverlap = true; // Overlapping lines will not darken
@@ -61,7 +72,7 @@ coat.blendMode = Folio::CoatBlendMode::MaxUnion;
 ### 3. Multi-Coat Brush (Calligraphy with 3D Drop Shadow)
 Each layer can use a completely different nib shape and offset:
 ```cpp
-Folio::BrushRecipe brush;
+Folio::Brush brush;
 brush.name = "3D Calligraphy";
 
 // Layer 1: Darkened offset shadow underneath using a Round nib
@@ -79,7 +90,7 @@ core.BindDirectionToWidth(1.15f, 0.85f, -0.785f);
 
 ### 4. Shading Pencil (Tilt Widening + Paper Tooth Specks)
 ```cpp
-Folio::BrushRecipe pencil;
+Folio::Brush pencil;
 pencil.name = "Shading Pencil";
 pencil.useTilt = true;
 pencil.SetTextureGrain(/*depth=*/0.85f, /*scale=*/2.4f);

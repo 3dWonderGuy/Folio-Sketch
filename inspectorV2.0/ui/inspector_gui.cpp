@@ -69,7 +69,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         // Quick Inking Color Palette (sets active stroke color for both wet inking and document)
         ImGui::Text("Pen Color:");
         ImGui::SameLine();
-        auto& activeStyle = layerManager.GetActiveStyle();
+        auto& activeStyle = layerManager.GetPen();
         static const struct { const char* label; ImVec4 col; Folio::ColorRgba rgba; } kPalette[] = {
             { "Blue##pen",   ImVec4(0.0f, 0.45f, 1.0f, 1.0f),  Folio::ColorRgba(0, 115, 255, 255) },
             { "White##pen",  ImVec4(1.0f, 1.0f, 1.0f, 1.0f),  Folio::ColorRgba(255, 255, 255, 255) },

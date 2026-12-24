@@ -35,7 +35,7 @@
 #include "core/ink_stroke_data.hpp"
 #include "core/ink_config.hpp"
 #include "core/shape_types.hpp"
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 
@@ -53,6 +53,7 @@ class InkPhysicsBridge;
  *        Rendering geometry (capsules, vector outlines, raster dabs) is built on demand.
  */
 struct FinishedStrokeData {
+    Brush                  brush;            ///< What it was drawn with
     std::vector<Segment1D>       liveSegments;
     ShapeDefinition              shape;            ///< Set when the stroke was snapped to a shape
     std::vector<StrokePoint>     rawModeledPoints; ///< Modeler points before simplification / Gaussian smoothing
@@ -83,13 +84,13 @@ public:
      * @param worldY Initial stylus Y position in physical millimeters.
      * @param pressure Initial contact pressure [0.0, 1.0].
      * @param timeSec Monotonic event timestamp in seconds.
-     * @param style Active stroke style, nib dimensions, pattern, and pigment.
+     * @param brush How the stroke looks. It is copied, so it may change afterwards.
      * @param zoomScale Current viewport zoom factor.
      * @param tiltX Stylus tilt angle along X axis in radians.
      * @param tiltY Stylus tilt angle along Y axis in radians.
      */
     void BeginStroke(double worldX, double worldY, float pressure, double timeSec,
-                     const StrokeStyle& style, float zoomScale = 1.0f,
+                     const Brush& brush, float zoomScale = 1.0f,
                      float tiltX = 0.0f, float tiltY = 0.0f);
 
     /**
@@ -108,8 +109,8 @@ public:
     /**
      * @brief Packet-oriented entry point: begins a stroke from a raw digitizer packet.
      */
-    void BeginStroke(const StylusInputPoint& sample, const StrokeStyle& style, float zoomScale = 1.0f) {
-        BeginStroke(sample.x, sample.y, sample.pressure, sample.TimeSec(), style, zoomScale,
+    void BeginStroke(const StylusInputPoint& sample, const Brush& brush, float zoomScale = 1.0f) {
+        BeginStroke(sample.x, sample.y, sample.pressure, sample.timestampSec, brush, zoomScale,
                     sample.tiltX, sample.tiltY);
     }
 
@@ -122,7 +123,7 @@ public:
      */
     void IngestSamples(std::span<const StylusInputPoint> samples) {
         for (const StylusInputPoint& s : samples) {
-            AppendPoint(s.x, s.y, s.pressure, s.TimeSec(), s.tiltX, s.tiltY);
+            AppendPoint(s.x, s.y, s.pressure, s.timestampSec, s.tiltX, s.tiltY);
         }
     }
 
@@ -186,7 +187,7 @@ public:
     [[nodiscard]] std::span<const CapsuleInstance> LiveCapsuleSpan() const noexcept { return GetLiveCapsules(); }
     [[nodiscard]] std::span<const CapsuleInstance> PredictedCapsuleSpan() const noexcept { return GetPredictedCapsules(); }
     void BuildLiveWetCapsules(std::vector<CapsuleInstance>& outCapsules) const;
-    [[nodiscard]] const StrokeStyle& GetActiveStyle() const noexcept { return m_activeStyle; } // current stroke style
+    [[nodiscard]] const Brush& GetActiveBrush() const noexcept { return m_activeBrush; }
 
     // -------------------------------------------------------------------------
     // 3. CONFIGURATION MANAGEMENT
@@ -255,36 +256,33 @@ public:
     // 5. BRUSH ORCHESTRATOR (delegating to BrushComposer)
     // -------------------------------------------------------------------------
 
-    [[nodiscard]] static std::vector<BrushRecipe> GetBuiltInBrushPresets();
-    [[nodiscard]] static BrushRecipe GetBrushPreset(BrushPreset preset);
-    [[nodiscard]] static BrushRecipe CreateRecipeFromStyle(const StrokeStyle& style);
+    [[nodiscard]] static std::vector<Brush> GetBuiltInBrushPresets();
+    [[nodiscard]] static Brush GetBrushPreset(BrushPreset preset);
     /// A brush definition as text to store with the document, and back again
-    [[nodiscard]] static std::string SaveBrush(const BrushRecipe& recipe);
-    [[nodiscard]] static std::optional<BrushRecipe> LoadBrush(std::string_view text);
+    [[nodiscard]] static std::string SaveBrush(const Brush& brush);
+    [[nodiscard]] static std::optional<Brush> LoadBrush(std::string_view text);
 
     /**
      * @brief The box around everything a finished brush stroke draws: notes, drips and lights
      *        reach past the centerline. Use it for selection, tapping and redraw areas.
      */
     [[nodiscard]] static BoundingBox2D ComputeBrushBounds(std::span<const StrokePoint> points,
-                                                          float baseWidth, const BrushRecipe& recipe);
+                                                          const Brush& brush);
 
     /**
      * @brief Outline of a finished brush stroke, nib included, for hit testing and export.
      *        One closed contour per piece; fill or test it with the non-zero rule.
      */
     [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
-                                                   float baseWidth, const BrushRecipe& recipe);
+                                                   const Brush& brush);
 
     static void BuildBrushCapsules(std::span<const StrokePoint> points,
-                                   ColorRgba baseColor,
-                                   float baseWidth,
-                                   const BrushRecipe& recipe,
+                                   const Brush& brush,
                                    double currentTimeSec,
                                    std::vector<CapsuleInstance>& outInstances,
                                    double strokeEndTimeSec = 0.0,
         std::vector<uint32_t>* coatEnds = nullptr);
-    static BrushCoatSpec& AddBrushLayer(BrushRecipe& recipe,
+    static BrushCoatSpec& AddBrushLayer(Brush& brush,
                                         std::string name,
                                         CoatRole role = CoatRole::BasePigment,
                                         float widthScale = 1.0f);
@@ -339,7 +337,7 @@ private:
 
     // Gesture State
     bool m_isStrokeActive = false;
-    StrokeStyle m_activeStyle;
+    Brush m_activeBrush;
     InkingConfig m_config;
     InkingConfig m_evalConfig;
     float m_zoomScale = 1.0f;

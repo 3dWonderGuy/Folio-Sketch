@@ -12,6 +12,13 @@
 #include <cstring>
 #include <cmath>
 
+// A built-in brush in a given colour and width
+static Folio::Brush Pen(Folio::Brush brush, Folio::ColorRgba color, float widthMm) {
+    brush.color = color;
+    brush.widthMm = widthMm;
+    return brush;
+}
+
 int main() {
     std::cout << "[Folio-Sketch Tests] Starting regression test suite..." << std::endl;
 
@@ -84,7 +91,7 @@ int main() {
     // Hold to snap: a resting pen turns a drawn square into its corners
     {
         Folio::InkEngine engine;
-        Folio::StrokeStyle style;
+        Folio::Brush style;
         engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
         const double corners[5][2] = { { 0, 0 }, { 40, 0 }, { 40, 40 }, { 0, 40 }, { 0, 0 } };
         double time = 1.0;
@@ -224,8 +231,8 @@ int main() {
             Folio::InkEngine engine;
             engine.SetConfig(config);
 
-            Folio::StrokeStyle style;
-            style.baseWidth = 1.0f;
+            Folio::Brush style;
+            style.widthMm = 1.0f;
             style.usePressure = false;
             style.useVelocity = true;
             engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
@@ -248,7 +255,7 @@ int main() {
             config.prediction.enable = false;
             Folio::InkEngine engine;
             engine.SetConfig(config);
-            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, Folio::StrokeStyle{});
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, Folio::Brush{});
             double t = 1.0, x = 0.0;
             for (int i = 0; i < 20; ++i) engine.AppendPoint(x += 1.0, 0.0, 0.5f, t += 0.004);
             const double resumeAt = t + pauseSec;
@@ -277,7 +284,7 @@ int main() {
             assert(it != presets.end());
             const std::vector<Folio::StrokePoint> sparse{ { 0.0, 0.0, 1.5f, 0.8f }, { toX, toY, 1.5f, 0.8f } };
             std::vector<Folio::CapsuleInstance> out;
-            Folio::InkEngine::BuildBrushCapsules(sparse, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *it, 0.0, out);
+            Folio::InkEngine::BuildBrushCapsules(sparse, Pen(*it, Folio::ColorRgba(0, 0, 0, 255), 3.0f), 0.0, out);
             return out;
         };
 
@@ -304,20 +311,20 @@ int main() {
                 const auto loaded = Folio::InkEngine::LoadBrush(text);
                 assert(loaded && Folio::InkEngine::SaveBrush(*loaded) == text);
                 std::vector<Folio::CapsuleInstance> before, after;
-                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, recipe, 100.0, before, 1.0);
-                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, *loaded, 100.0, after, 1.0);
+                Folio::InkEngine::BuildBrushCapsules(line, Pen(recipe, Folio::ColorRgba(20, 30, 40, 255), 2.5f), 100.0, before, 1.0);
+                Folio::InkEngine::BuildBrushCapsules(line, Pen(*loaded, Folio::ColorRgba(20, 30, 40, 255), 2.5f), 100.0, after, 1.0);
                 assert(before.size() == after.size());
                 assert(std::memcmp(before.data(), after.data(), before.size() * sizeof(Folio::CapsuleInstance)) == 0);
 
-                const auto box = Folio::InkEngine::ComputeBrushBounds(line, 2.5f, recipe);
-                const auto outline = Folio::InkEngine::BuildBrushOutline(line, 2.5f, recipe);
+                const auto box = Folio::InkEngine::ComputeBrushBounds(line, Pen(recipe, Folio::ColorRgba(0, 0, 0, 255), 2.5f));
+                const auto outline = Folio::InkEngine::BuildBrushOutline(line, Pen(recipe, Folio::ColorRgba(0, 0, 0, 255), 2.5f));
                 assert(!box.empty() && !outline.empty());
                 const auto drawn = outline.bounds();
                 assert(drawn.x0 >= box.x0 - 0.05 && drawn.x1 <= box.x1 + 0.05 && drawn.y0 >= box.y0 - 0.05 && drawn.y1 <= box.y1 + 0.05);
                 assert(box.width() - drawn.width() < 0.5 && box.height() - drawn.height() < 0.5);
             }
             // Text with line breaks, unknown keys, and things that are not brushes
-            Folio::BrushRecipe odd;
+            Folio::Brush odd;
             odd.name = "two\nlines \\ and = signs";
             assert(Folio::InkEngine::LoadBrush(Folio::InkEngine::SaveBrush(odd))->name == odd.name);
             assert(Folio::InkEngine::LoadBrush("folio-brush 1\nfuture=9\nopacity=0.5\n")->opacity == 0.5f);
@@ -326,12 +333,12 @@ int main() {
 
         // Every nib shape keeps to its size: 4 mm wide, 1 mm thick, held flat
         for (const auto shape : { Folio::NibShape::Oval, Folio::NibShape::Square, Folio::NibShape::Chisel }) {
-            Folio::BrushRecipe nib;
+            Folio::Brush nib;
             nib.usePressure = false;
             nib.AddCoat("Nib").SetNib(shape, 4.0f, 0.0f);
             const std::vector<Folio::StrokePoint> dot{ { 0.0, 0.0, 2.0f, 0.8f }, { 0.01, 0.0, 2.0f, 0.8f } };
             std::vector<Folio::CapsuleInstance> stamp;
-            Folio::InkEngine::BuildBrushCapsules(dot, Folio::ColorRgba(0, 0, 0, 255), 4.0f, nib, 0.0, stamp);
+            Folio::InkEngine::BuildBrushCapsules(dot, Pen(nib, Folio::ColorRgba(0, 0, 0, 255), 4.0f), 0.0, stamp);
             float wide = 0.0f, tall = 0.0f;
             for (const auto& cap : stamp) {
                 wide = std::max({ wide, std::abs(cap.pointA.x) + cap.radii.x, std::abs(cap.pointB.x) + cap.radii.y });
@@ -345,7 +352,7 @@ int main() {
         const std::vector<Folio::StrokePoint> line{ { 0.0, 0.0, 1.5f, 0.8f }, { 10.0, 0.0, 1.5f, 0.8f } };
         std::vector<Folio::CapsuleInstance> out;
         std::vector<uint32_t> ends;
-        Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *shadow, 0.0, out, 0.0, &ends);
+        Folio::InkEngine::BuildBrushCapsules(line, Pen(*shadow, Folio::ColorRgba(0, 0, 0, 255), 3.0f), 0.0, out, 0.0, &ends);
         assert(ends.size() == shadow->coats.size() && ends.back() == out.size());
         assert((out.front().colorRgba >> 24) < 255u && (out.back().colorRgba >> 24) == 255u);
         std::cout << "  ✓ Brushes: waves on sparse strokes, flat nib, preset list." << std::endl;

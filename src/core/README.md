@@ -8,11 +8,10 @@ All components live in `namespace Folio`, depend strictly on the C++20 standard 
 
 ```
 src/core/
-├── ink_stroke_data.hpp    # Fundamental value types, coordinates, colors, and global StrokeStyle
-├── stroke_presets.hpp     # Ready-to-use factory presets (Ballpoint, Marker, Fountain, Highlighter, etc.)
+├── ink_stroke_data.hpp    # Fundamental value types, coordinates, colors, and fill styles
 ├── ink_config.hpp         # Hierarchical runtime physics, calibration, and filtering configuration
 ├── stroke_collision.hpp   # Continuous swept-capsule hit-testing and analytic quadratic slicing
-└── canvas_material.hpp    # Physical substrate material & surface tooth presets (Paper, Canvas, Concrete)
+└── surface_material.hpp   # Physical substrate material & surface tooth presets (Paper, Canvas, Concrete)
 ```
 
 ---
@@ -20,17 +19,16 @@ src/core/
 ## Detailed File Specifications
 
 ### 1. `ink_stroke_data.hpp` — Fundamental Types & Stylus Telemetry
-* **Role:** Establishes coordinates, colors, centerline samples, global stroke styles, and geometric primitives used across all downstream modules (`engine`, `gpu`, `geometry`, `vector`).
+* **Role:** Establishes coordinates, colors, centerline samples, fill styles, and geometric primitives used across all downstream modules (`engine`, `gpu`, `geometry`, `vector`).
 * **Key Components:**
   - **Coordinates & Colors:**
     - `Point2D`: Double-precision $(x, y)$ coordinate in physical millimeters ($\text{mm}$).
-    - `ColorRgba`: 32-bit color representation (`r`, `g`, `b`, `a`) with fast bit-packed serialization (`toU32()` returning `0xAABBGGRR` / integer hex conversions).
+    - `ColorRgba`: 32-bit color representation (`r`, `g`, `b`, `a`) with fast bit-packed serialization (`FromArgb()` reads `0xAARRGGBB`, `ToGpuRgba()` writes `0xAABBGGRR`).
   - **Stylus Telemetry & Trajectory Points:**
     - `StylusInputPoint`: Hardware digitizer packet before physics simulation (position in mm, contact pressure $[0.0, 1.0]$, timestamp in seconds / nanoseconds, velocity, tilt projection angles).
     - `StrokePoint`: Processed centerline sample produced by the physics modeler, deriving directly from `StylusInputPoint` and adding dynamic stroke half-thickness radius $r$. Implicitly convertible to `Point2D`.
-  - **Global Stroke Aesthetics:**
+  - **Line Patterns:**
     - `StrokePattern`: Visual geometric line patterns (`Solid`, `Dashed`, `Dotted`, `DashDot`, `Custom`).
-    - `StrokeStyle`: Clean global configuration of a stroke gesture: base thickness (`baseWidth`), pattern (`StrokePattern`), color (`ColorRgba`), and dynamic modulation flags (`usePressure`, `useVelocity`, `useTilt`).
   - **Closed Shape Infill:**
     - `InfillStyle`: Geometric fill rules (`InfillType::None`, `Solid`, `HatchDiagonal`, `HatchCross`, `HatchHorizontal`, `HatchVertical`, `HatchDots`) and hatch colors for closed vector loops.
   - **Collision Primitives:**
@@ -38,18 +36,9 @@ src/core/
 
 ---
 
-### 2. `stroke_presets.hpp` — Turnkey Tool Presets
-* **Role:** Developer convenience header providing ready-to-use factory constructors for standard inking tools:
-  - `StrokePresets::BallpointPen(width, color)`: Crisp, pressure-modulated isotropic line.
-  - `StrokePresets::Marker(width, color)`: Constant-width felt-tip marker.
-  - `StrokePresets::FountainPen(width, color)`: Hydrodynamic velocity thinning.
-  - `StrokePresets::Highlighter(width, color)`: Translucent highlighting.
-  - `StrokePresets::ShadingPencil(width, color)`: Tilt-responsive graphite shading.
-  - `StrokePresets::DashedLine(width, color)`, `DottedLine`, `DashDotLine`: Standard drafting lines.
-
 ---
 
-### 3. `ink_config.hpp` — Comprehensive Physics & Modeling Configuration
+### 2. `ink_config.hpp` — Comprehensive Physics & Modeling Configuration
 * **Role:** Centralized runtime tuning repository. Governs the entire mathematical behavior of the pipeline across 7 distinct operational domains inside `InkingConfig`:
   1. **`Calibration` (Stylus Normalization):**
      - Deadzone and saturation clamping (`pressureDeadzoneMin`, `pressureSaturationMax`).

@@ -46,7 +46,7 @@ namespace {
     float tangentX, float tangentY, float tiltX, float tiltY,
     float speedMmPerSec, float remainingCharge,
     ColorRgba baseColor, const RasterBrushConfig& cfg,
-    const CanvasMaterial& material, uint32_t dabIdx) noexcept
+    const SurfaceMaterial& material, uint32_t dabIdx) noexcept
 {
     const float safeR = std::max(radius, 0.01f);
 
@@ -128,7 +128,7 @@ namespace {
 [[nodiscard]] constexpr float ComputeRemainingCharge(
     float traveledDistanceMm,
     const RasterBrushConfig& config,
-    const CanvasMaterial& material) noexcept
+    const SurfaceMaterial& material) noexcept
 {
     if (config.chargeDistanceMm <= 0.0f) {
         return 1.0f;
@@ -145,7 +145,7 @@ void RasterDabBuilder::BuildDabInstances(
     ColorRgba baseColor,
     const RasterBrushConfig& config,
     std::vector<RasterDabInstance>& outDabs,
-    const CanvasMaterial& material)
+    const SurfaceMaterial& material)
 {
     outDabs.clear();
     RasterWalkCursor cursor{};
@@ -158,7 +158,7 @@ void RasterDabBuilder::AppendDabInstances(
     const RasterBrushConfig& config,
     RasterWalkCursor& inoutCursor,
     std::vector<RasterDabInstance>& outDabs,
-    const CanvasMaterial& material)
+    const SurfaceMaterial& material)
 {
     const size_t n = points.size();
     if (n == 0) return;

@@ -7,7 +7,7 @@
  */
 
 #include <cstdint>
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 
 namespace Folio {
 

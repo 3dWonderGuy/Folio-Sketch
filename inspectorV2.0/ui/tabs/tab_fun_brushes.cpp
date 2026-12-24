@@ -17,16 +17,16 @@ namespace Folio::V2 {
 
 void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
     if (gui.currentWorkspaceTab == 5) {
-        static std::vector<Folio::BrushRecipe> s_presets = Folio::InkEngine::GetBuiltInBrushPresets();
-        auto& activeRecipe = layerManager.GetActiveRecipe();
+        static std::vector<Folio::Brush> s_presets = Folio::InkEngine::GetBuiltInBrushPresets();
+        auto& activeRecipe = layerManager.GetPen();
         int activeIdx = layerManager.GetActivePresetIndex();
 
         if (activeRecipe.empty() && !s_presets.empty()) {
             activeRecipe = s_presets[0];
-            layerManager.SetActiveRecipe(activeRecipe);
+            layerManager.SetPen(activeRecipe);
         }
 
-        auto& style = layerManager.GetActiveStyle();
+        auto& style = layerManager.GetPen();
         bool recipeModified = false;
 
         ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "UNIVERSAL MULTI-COAT BRUSH COMPOSER");
@@ -67,7 +67,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
 
             if (ImGui::Button(s_presets[i].name.c_str(), ImVec2(-1.0f, 28.0f))) {
                 layerManager.SetActivePresetIndex(i);
-                layerManager.SetActiveRecipe(s_presets[i]);
+                layerManager.SetPen(s_presets[i]);
                 recipeModified = true;
                 if (s_presets[i].emitsSnow) { // snow needs the other strokes kept, and the clock running
                     gui.funBrushMultiStroke = true;
@@ -94,7 +94,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         ImGui::PopStyleColor();
 
         ImGui::SeparatorText("Quick Macro Controls");
-        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
+        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.widthMm, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,

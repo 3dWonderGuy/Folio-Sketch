@@ -9,20 +9,20 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 
 namespace Folio {
 
 /**
- * @brief Every field of the recipe, coats and modulators included, as "key=value" lines.
+ * @brief Every field of the brush, coats and modulators included, as "key=value" lines.
  */
-[[nodiscard]] std::string SerializeBrush(const BrushRecipe& recipe);
+[[nodiscard]] std::string SerializeBrush(const Brush& brush);
 
 /**
  * @brief Reads SerializeBrush text. Unknown keys are skipped and missing ones keep their
  *        defaults, so old saves survive new fields. Returns nothing for text that is not a
  *        brush, or was written by a newer format version.
  */
-[[nodiscard]] std::optional<BrushRecipe> ParseBrush(std::string_view text);
+[[nodiscard]] std::optional<Brush> ParseBrush(std::string_view text);
 
 } // namespace Folio

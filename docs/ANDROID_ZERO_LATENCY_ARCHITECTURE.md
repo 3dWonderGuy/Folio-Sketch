@@ -21,7 +21,6 @@ Folio-Sketch/
 │   ├── core/
 │   │   ├── ink_config.hpp              <-- STRICT CONFIG: Modeler spring-mass physics & Kalman prediction constants
 │   │   ├── ink_stroke_data.hpp         <-- StylusInputPoint representation (x, y, pressure, tilt, time)
-│   │   └── stroke_presets.hpp          <-- Brush factory presets & signal modulator helpers
 │   └── engine/
 │       └── ink_engine.hpp              <-- Core C++ inking pipeline: Modeler + Predictor + Outline Builder
 ├── folio_backends/

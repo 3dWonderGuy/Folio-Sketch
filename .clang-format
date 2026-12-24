@@ -1,0 +1,7 @@
+# Google C++ style with a 100-column limit. See STYLE.md.
+BasedOnStyle: Google
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+# Keep the include groups and order as written in the file.
+IncludeBlocks: Preserve

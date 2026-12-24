@@ -47,7 +47,7 @@ InkEngine::~InkEngine() = default;
 // -----------------------------------------------------------------------------
 
 void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double timeSec,
-                            const StrokeStyle& style, float zoomScale, float tiltX, float tiltY) {
+                            const Brush& brush, float zoomScale, float tiltX, float tiltY) {
     CancelStroke();
  
     // null-pointer safety guard
@@ -57,14 +57,14 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
     }
 
     m_isStrokeActive = true;
-    m_activeStyle = style;
+    m_activeBrush = brush;
     UpdateEvalConfig();
     m_zoomScale = zoomScale > 0.001f ? zoomScale : 1.0f;
 
     /// -- Seeds the raw point buffer with the initial touch down and resets all kinematic variables
 
     // 1. Record initial stylus touchdown sample
-    StylusInputPoint startPt(worldX, worldY, pressure, timeSec, 0.0f, tiltX, tiltY);
+    StylusInputPoint startPt{{worldX, worldY}, pressure, timeSec, 0.0f, tiltX, tiltY};
     m_activeStrokePoints.push_back(startPt);
 
     // 2. Initialize temporal dynamics tracking for acceleration and corner compensation
@@ -81,7 +81,7 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
     m_currentTurnAngleRad = 0.0f;
 
     // 3. Compute initial line width (initial safety check for negative pressure values)
-    float startPressure = (startPt.pressure >= 0.0f) ? startPt.pressure : 0.65f;
+    float startPressure = (startPt.pressure >= 0.0f) ? startPt.pressure : kDefaultPressure;
     float dynamicWidth = EvaluateTapWidth(startPressure);
 
     // 4. Seed immediate touchdown point into modeled centerline (0ms visual feedback while filter buffers;
@@ -132,7 +132,7 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
     m_lastPointTimeSec = timeSec;
 
     // 2. Record the new stylus sample into the raw point buffer
-    StylusInputPoint pt(worldX, worldY, pressure, timeSec, 0.0f, tiltX, tiltY);
+    StylusInputPoint pt{{worldX, worldY}, pressure, timeSec, 0.0f, tiltX, tiltY};
     m_activeStrokePoints.push_back(pt);
 
     // 3. Feed physics modeler (kinematic speed, heading, and turn-angle state are updated on modeled results)
@@ -154,7 +154,7 @@ bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out)
     constexpr double kResumeStepSec = 0.004;
 
     const double limit = m_config.physics.restTimeLimitMs * 0.001;
-    const double nowSec = pt.TimeSec();
+    const double nowSec = pt.timestampSec;
     double step = std::max(0.0, nowSec - m_fedTimeSec);
     bool feed = true;
 
@@ -175,7 +175,7 @@ bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out)
         m_fedTimeSec = nowSec;
         m_modelTimeSec += step;
     }
-    out = StylusInputPoint(pt.x, pt.y, pt.pressure, m_modelTimeSec, 0.0f, pt.tiltX, pt.tiltY);
+    out = StylusInputPoint{{pt.x, pt.y}, pt.pressure, m_modelTimeSec, 0.0f, pt.tiltX, pt.tiltY};
     return feed;
 }
 
@@ -223,7 +223,7 @@ FinishedStrokeData InkEngine::FinishStroke() {
     // Stage 2: Handle stationary tap edge-case (synthesizes single dot if no lateral movement occurred)
     const float tapPressure = (!m_activeStrokePoints.empty() && m_activeStrokePoints.front().pressure >= 0.0f)
                                   ? m_activeStrokePoints.front().pressure
-                                  : 0.65f;
+                                  : kDefaultPressure;
     const float tapWidth = EvaluateTapWidth(tapPressure);
     InkStrokeFinisher::ResolveSingleTapEdgeCase(m_activeStrokePoints, tapWidth, m_liveModeledPoints);
 
@@ -231,7 +231,7 @@ FinishedStrokeData InkEngine::FinishStroke() {
     std::vector<StrokePoint> rawPointsBeforePost = m_liveModeledPoints;
 
     // Stage 3: Optional Tail Tapering (for high-latency stylus devices))
-    InkStrokeFinisher::ApplyTailTaper(m_config, m_activeStyle, m_liveModeledPoints);
+    InkStrokeFinisher::ApplyTailTaper(m_config, m_activeBrush, m_liveModeledPoints);
 
     // Stage 3.5: Spatial Gaussian Radius Smoothing (Rounds sharp spikes into smooth hills)
     if (m_config.dynamics.enableGaussianRadiusSmoothing && m_liveModeledPoints.size() > 2) {
@@ -252,6 +252,7 @@ FinishedStrokeData InkEngine::FinishStroke() {
 
     // Stage 5: Package finished stroke data
     FinishedStrokeData data;
+    data.brush = m_activeBrush;
     data.rawModeledPoints = std::move(rawPointsBeforePost);
     data.modeledPoints = std::move(m_liveModeledPoints);
     data.liveSegments  = InkStrokeFinisher::BuildCollisionSegments(data.modeledPoints);
@@ -455,22 +456,22 @@ void InkEngine::SyncLiveCapsules() const {
     if (m_liveModeledPoints.size() == 1) {
 
         CapsuleBuilder::BuildCapsuleInstances(
-            m_liveModeledPoints, PackPremultipliedGpuColor(m_activeStyle.color), m_liveCapsules);
+            m_liveModeledPoints, PackPremultipliedGpuColor(m_activeBrush.color), m_liveCapsules);
         m_validLiveSegments = 0;
         return;
     }
 
     // Dashes and dots are rebuilt whole: their count does not follow the point count
-    if (m_activeStyle.pattern != StrokePattern::Solid) {
-        CapsuleBuilder::BuildPatternedCapsules(m_liveModeledPoints, PackPremultipliedGpuColor(m_activeStyle.color),
-                                               m_activeStyle.pattern, m_liveCapsules, 0.5 * m_activeStyle.baseWidth);
+    if (m_activeBrush.pattern != StrokePattern::Solid) {
+        CapsuleBuilder::BuildPatternedCapsules(m_liveModeledPoints, PackPremultipliedGpuColor(m_activeBrush.color),
+                                               m_activeBrush.pattern, m_liveCapsules, 0.5 * m_activeBrush.widthMm);
         m_validLiveSegments = 0;
         return;
     }
 
     // Incremental build from m_validLiveSegments for O(1) per-packet append efficiency
     CapsuleBuilder::BuildCapsuleInstances(
-        m_liveModeledPoints, PackPremultipliedGpuColor(m_activeStyle.color), m_liveCapsules, m_validLiveSegments);
+        m_liveModeledPoints, PackPremultipliedGpuColor(m_activeBrush.color), m_liveCapsules, m_validLiveSegments);
     m_validLiveSegments = m_liveCapsules.size();
 }
 
@@ -542,7 +543,7 @@ void InkEngine::ComputePredictedPoints() const {
         headingX = pen->x - before.x;
         headingY = pen->y - before.y;
         const double step = std::hypot(headingX, headingY);
-        const double dt = pen->TimeSec() - before.TimeSec();
+        const double dt = pen->timestampSec - before.timestampSec;
         const double speed = dt > 1e-4 ? std::min<double>(step / dt, m_modeledSpeedMmPerSec) : m_modeledSpeedMmPerSec;
         reachMm = speed * m_config.prediction.durationMs * 0.001 + 0.3;
     }
@@ -606,9 +607,9 @@ void InkEngine::BuildPredictedCapsules() const {
     }
 
     // A solid predicted tail would draw over the gaps of a patterned line
-    if (m_predictedPointsBuffer.size() >= 2 && m_activeStyle.pattern == StrokePattern::Solid) {
+    if (m_predictedPointsBuffer.size() >= 2 && m_activeBrush.pattern == StrokePattern::Solid) {
         CapsuleBuilder::BuildCapsuleInstances(
-            m_predictedPointsBuffer, PackPremultipliedGpuColor(m_activeStyle.color), m_predictedCapsules);
+            m_predictedPointsBuffer, PackPremultipliedGpuColor(m_activeBrush.color), m_predictedCapsules);
 
         // Distance-attenuated alpha fading: confidence degrades with lookahead distance
         if (m_config.prediction.fadeEnable && !m_predictedCapsules.empty()) {
@@ -638,7 +639,7 @@ void InkEngine::BuildPredictedCapsules() const {
                         
                         float t = std::clamp((midDist - fadeStart) / fadeSpan, 0.0f, 1.0f);
                         float fade = std::lerp(1.0f, m_config.prediction.fadeEndAlpha, t);
-                        cap.colorRgba    = PackPremultipliedGpuColor(m_activeStyle.color, fade);
+                        cap.colorRgba    = PackPremultipliedGpuColor(m_activeBrush.color, fade);
                         cap.colorRgbaEnd = cap.colorRgba;
                     }
                 }
@@ -656,7 +657,7 @@ float InkEngine::EvaluateTapWidth(float pressure) const noexcept {
 
     // Safety check: If pressure dynamics are disabled or the pressure value is negative
     if (!m_evalConfig.dynamics.usePressure || pressure < 0.0f) {
-        return m_activeStyle.baseWidth;
+        return m_activeBrush.widthMm;
     }
 
     // Evaluate pressure dynamics to compute a normalized pressure fraction [0.0, 1.0] and scale the base width accordingly
@@ -664,7 +665,7 @@ float InkEngine::EvaluateTapWidth(float pressure) const noexcept {
     float minFrac = std::min(m_evalConfig.dynamics.minWidthMultiplier, m_evalConfig.dynamics.maxWidthMultiplier);
     float maxFrac = std::max(m_evalConfig.dynamics.minWidthMultiplier, m_evalConfig.dynamics.maxWidthMultiplier);
     
-    return m_activeStyle.baseWidth * std::clamp(minFrac + p * (maxFrac - minFrac), minFrac, maxFrac);
+    return m_activeBrush.widthMm * std::clamp(minFrac + p * (maxFrac - minFrac), minFrac, maxFrac);
 }
 
 // converts a physics-modeled result into a StrokePoint for rendering and capsule building. 
@@ -678,7 +679,7 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
         tiltX = tiltRad * std::cos(res.orientation);
         tiltY = tiltRad * std::sin(res.orientation);
     }
-    float effectivePressure = (res.pressure >= 0.0f) ? res.pressure : 0.65f;
+    float effectivePressure = (res.pressure >= 0.0f) ? res.pressure : kDefaultPressure;
     float dynamicWidth = EvaluateTapWidth(effectivePressure);
 
     // Tilting the pen widens the line, like shading with the side of a pencil
@@ -809,9 +810,9 @@ void InkEngine::SetConfig(const InkingConfig& config) {
 // Caches zoom-scaled configuration parameters for tight loop evaluation
 void InkEngine::UpdateEvalConfig() noexcept {
     m_evalConfig = m_config;
-    m_evalConfig.dynamics.usePressure = m_config.dynamics.usePressure && m_activeStyle.usePressure;
-    m_evalConfig.dynamics.useVelocity = m_config.dynamics.useVelocity && m_activeStyle.useVelocity;
-    m_evalConfig.dynamics.useTilt     = m_config.dynamics.useTilt || m_activeStyle.useTilt;
+    m_evalConfig.dynamics.usePressure = m_config.dynamics.usePressure && m_activeBrush.usePressure;
+    m_evalConfig.dynamics.useVelocity = m_config.dynamics.useVelocity && m_activeBrush.useVelocity;
+    m_evalConfig.dynamics.useTilt     = m_config.dynamics.useTilt || m_activeBrush.useTilt;
 }
 
 // Updates the physics bridge with the current configuration parameters
@@ -825,43 +826,37 @@ void InkEngine::UpdatePhysicsParams() {
 // 5. BRUSH ORCHESTRATOR
 // -----------------------------------------------------------------------------
 
-std::vector<BrushRecipe> InkEngine::GetBuiltInBrushPresets() {
+std::vector<Brush> InkEngine::GetBuiltInBrushPresets() {
     return BrushComposer::CreateFolioPresets();
 }
 
-BrushRecipe InkEngine::GetBrushPreset(BrushPreset preset) {
-    return BrushComposer::GetPresetRecipe(preset);
-}
-
-BrushRecipe InkEngine::CreateRecipeFromStyle(const StrokeStyle& style) {
-    return BrushComposer::RecipeFromStyle(style);
+Brush InkEngine::GetBrushPreset(BrushPreset preset) {
+    return BrushComposer::GetPresetBrush(preset);
 }
 
 void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points,
-                                     ColorRgba baseColor,
-                                     float baseWidth,
-                                     const BrushRecipe& recipe,
+                                     const Brush& brush,
                                      double currentTimeSec,
                                      std::vector<CapsuleInstance>& outInstances,
                                      double strokeEndTimeSec,
     std::vector<uint32_t>* coatEnds) {
-    BrushComposer::BuildRecipeInstances(
-        points, baseColor, baseWidth, recipe, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds);
+    BrushComposer::BuildBrushInstances(
+        points, brush.color, brush.widthMm, brush, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds);
 }
 
-std::string InkEngine::SaveBrush(const BrushRecipe& recipe) { return SerializeBrush(recipe); }
+std::string InkEngine::SaveBrush(const Brush& brush) { return SerializeBrush(brush); }
 
-std::optional<BrushRecipe> InkEngine::LoadBrush(std::string_view text) { return ParseBrush(text); }
+std::optional<Brush> InkEngine::LoadBrush(std::string_view text) { return ParseBrush(text); }
 
 namespace {
 
 // The stroke as it looks long after the pen lifted: nothing left to drip, blink or wobble
-std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points, float baseWidth,
-                                                  const BrushRecipe& recipe) {
+std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points,
+                                                  const Brush& brush) {
     std::vector<CapsuleInstance> instances;
     if (points.empty()) return instances;
     const double ended = std::max(points.back().timestampSec, 1e-3);
-    InkEngine::BuildBrushCapsules(points, ColorRgba(0, 0, 0, 255), baseWidth, recipe, ended + 3600.0,
+    InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0,
                                   instances, ended);
     std::erase_if(instances, [](const CapsuleInstance& c) {
         return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;
@@ -871,11 +866,11 @@ std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> p
 
 } // namespace
 
-BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points, float baseWidth,
-                                            const BrushRecipe& recipe) {
+BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
+                                            const Brush& brush) {
     BoundingBox2D box;
     bool first = true;
-    for (const CapsuleInstance& c : SettledBrushCapsules(points, baseWidth, recipe)) {
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush)) {
         for (const auto& [p, r] : { std::pair{ c.pointA, c.radii.x }, std::pair{ c.pointB, c.radii.y } }) {
             const BoundingBox2D end(p.x - r, p.y - r, p.x + r, p.y + r);
             box = first ? end : BoundingBox2D(std::min(box.x0, end.x0), std::min(box.y0, end.y0),
@@ -886,11 +881,11 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
     return box;
 }
 
-InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, float baseWidth,
-                                     const BrushRecipe& recipe) {
+InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points,
+                                     const Brush& brush) {
     constexpr double kPi = 3.14159265358979323846;
     InkPath path;
-    for (const CapsuleInstance& c : SettledBrushCapsules(points, baseWidth, recipe)) {
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush)) {
         const double ax = c.pointA.x, ay = c.pointA.y, bx = c.pointB.x, by = c.pointB.y;
         const double ra = c.radii.x, rb = c.radii.y;
         const double length = std::hypot(bx - ax, by - ay);
@@ -922,11 +917,11 @@ InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, float 
     return path;
 }
 
-BrushCoatSpec& InkEngine::AddBrushLayer(BrushRecipe& recipe,
+BrushCoatSpec& InkEngine::AddBrushLayer(Brush& brush,
                                         std::string name,
                                         CoatRole role,
                                         float widthScale) {
-    return BrushComposer::AddLayer(recipe, std::move(name), role, widthScale);
+    return BrushComposer::AddLayer(brush, std::move(name), role, widthScale);
 }
 
 BrushCoatSpec& InkEngine::SetBrushLayerNib(BrushCoatSpec& coat,

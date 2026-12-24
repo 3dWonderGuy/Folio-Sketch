@@ -2,16 +2,16 @@
 /**
  * =========================================================================================
  * @file src/engine/brush/brush_composer.hpp
- * @brief Brush Layer Manager, Signal Router, and Preset Recipe Assembler
+ * @brief Brush Layer Manager, Signal Router, and Preset Brush Assembler
  * =========================================================================================
  *
- * Pure builder/assembler for multi-coat BrushRecipes:
+ * Pure builder/assembler for multi-coat brushes:
  *   1. Coat/Layer Stack Management (`AddLayer` — BasePigment, UnderlayShadow, GrainTexture, Highlight)
  *   2. Input Telemetry Signal Routing (`BindSignal` — Pressure/Tilt/Velocity -> Width/Opacity/Color)
- *   3. Folio Stylus & Expressive Preset Factory (`CreateFolioPresets`, `GetPresetRecipe`)
+ *   3. Folio Stylus & Expressive Preset Factory (`CreateFolioPresets`, `GetPresetBrush`)
  *
  * Signal waveform evaluation lives in `brush_modulator.hpp` (`ModulatorEvaluator`) and
- * GPU capsule emission lives in `ink_capsule.hpp` (`CapsuleBuilder::BuildRecipeInstances`).
+ * GPU capsule emission lives in `ink_capsule.hpp` (`CapsuleBuilder::BuildBrushInstances`).
  */
 
 #include <cstdint>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 #include "core/ink_stroke_data.hpp"
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 
 namespace Folio {
@@ -27,10 +27,10 @@ namespace Folio {
 class BrushComposer {
 public:
     /**
-     * @brief Appends a new coat layer to a BrushRecipe and returns it for fluent configuration.
+     * @brief Appends a new coat layer to a Brush and returns it for fluent configuration.
      */
     static BrushCoatSpec& AddLayer(
-        BrushRecipe& recipe,
+        Brush& brush,
         std::string name,
         CoatRole role = CoatRole::BasePigment,
         float widthScale = 1.0f
@@ -63,35 +63,30 @@ public:
     );
 
     /**
-     * @brief Resolves any StrokeStyle into a concrete multi-coat BrushRecipe.
+     * @brief Looks up a pre-tuned preset brush by preset enum.
      */
-    static BrushRecipe RecipeFromStyle(const StrokeStyle& style);
+    static Brush GetPresetBrush(BrushPreset preset);
 
     /**
-     * @brief Looks up a pre-tuned preset recipe by preset enum.
+     * @brief Returns the built-in library of Folio brushes plus Standard Solid. In brush presets
      */
-    static BrushRecipe GetPresetRecipe(BrushPreset preset);
+    static std::vector<Brush> CreateFolioPresets();
+
+    static Brush CreateBallpoint();
+    static Brush CreateMarker();
+    static Brush CreateFountain();
+    static Brush CreateHighlighter();
+    static Brush CreatePencil();
+    static Brush CreateCalligraphy();
 
     /**
-     * @brief Returns the built-in library of Folio brush recipes plus Standard Solid. In brush presets
+     * @brief Delegates brush synthesis to CapsuleBuilder for callers using BrushComposer.
      */
-    static std::vector<BrushRecipe> CreateFolioPresets();
-
-    static BrushRecipe CreateBallpoint();
-    static BrushRecipe CreateMarker();
-    static BrushRecipe CreateFountain();
-    static BrushRecipe CreateHighlighter();
-    static BrushRecipe CreatePencil();
-    static BrushRecipe CreateCalligraphy();
-
-    /**
-     * @brief Delegates recipe synthesis to CapsuleBuilder for callers using BrushComposer.
-     */
-    static void BuildRecipeInstances(
+    static void BuildBrushInstances(
         std::span<const StrokePoint> points,
         ColorRgba baseColor,
         float baseWidth,
-        const BrushRecipe& recipe,
+        const Brush& brush,
         double currentTimeSec,
         std::vector<CapsuleInstance>& outInstances,
         double strokeEndTimeSec = 0.0,

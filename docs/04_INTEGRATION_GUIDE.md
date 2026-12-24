@@ -104,24 +104,22 @@ public:
         m_uploadedCount = 0;
         m_renderer.Reset();
 
-        Folio::StylusInputPoint sample{
-            .x = xPx * m_pxToMm,
-            .y = yPx * m_pxToMm,
-            .pressure = pressure,
-            .timeNs = static_cast<int64_t>(timestampNs)
-        };
+        Folio::StylusInputPoint sample{};
+        sample.x = xPx * m_pxToMm;
+        sample.y = yPx * m_pxToMm;
+        sample.pressure = pressure;
+        sample.timestampSec = static_cast<double>(timestampNs) * 1e-9;
         m_engine.StartStroke(sample);
     }
 
     void OnPointerMotion(float xPx, float yPx, float pressure, uint64_t timestampNs) {
         if (!m_active) return;
 
-        Folio::StylusInputPoint sample{
-            .x = xPx * m_pxToMm,
-            .y = yPx * m_pxToMm,
-            .pressure = pressure,
-            .timeNs = static_cast<int64_t>(timestampNs)
-        };
+        Folio::StylusInputPoint sample{};
+        sample.x = xPx * m_pxToMm;
+        sample.y = yPx * m_pxToMm;
+        sample.pressure = pressure;
+        sample.timestampSec = static_cast<double>(timestampNs) * 1e-9;
         auto newCapsules = m_engine.ProcessSample(sample);
 
         if (!newCapsules.empty()) {

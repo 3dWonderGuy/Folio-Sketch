@@ -171,7 +171,7 @@ Instead of triangulating variable-width ribbons on the CPU, `GlCapsuleRenderer` 
 - **Incremental Uploads**: `UploadIncremental(fromIndex, newCapsules)` uses `glBufferSubData` to stream only newly generated capsules during live inking.
 
 ### Pro Raster Dab Renderer (`GlRasterDabRenderer`)
-Renders textured, oriented raster stamps (`RasterDabInstance`) for natural media presets (pencil, charcoal, watercolor, oil bristle) interacting with `CanvasMaterial` world-space paper tooth.
+Renders textured, oriented raster stamps (`RasterDabInstance`) for natural media presets (pencil, charcoal, watercolor, oil bristle) interacting with `SurfaceMaterial` world-space paper tooth.
 
 ---
 

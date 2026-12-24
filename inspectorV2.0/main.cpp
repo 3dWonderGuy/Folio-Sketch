@@ -277,9 +277,7 @@ int main(int argc, char* argv[]) {
             for (const auto& r : presets) {
                 testInstances.clear();
                 Folio::InkEngine::BuildBrushCapsules(
-                    layerManager.GetLastFinishedPoints(),
-                    Folio::ColorRgba(0, 115, 255, 255), 10.0f,
-                    r, 1.25, testInstances
+                    layerManager.GetLastFinishedPoints(), r, 1.25, testInstances
                 );
                 std::cout << "  - Preset [" << r.name << "]: "
                           << r.coats.size() << " coats -> "
@@ -645,7 +643,7 @@ int main(int argc, char* argv[]) {
             if (isLiveInking) {
                 const auto& livePts = layerManager.GetLiveEngine().GetLiveModeledPoints();
                 if (!livePts.empty()) {
-                    appendCapsules(livePts, Folio::InkEngine::PackGpuColor(layerManager.GetActiveStyle().color), wetCapsules);
+                    appendCapsules(livePts, Folio::InkEngine::PackGpuColor(layerManager.GetPen().color), wetCapsules);
                 }
             }
 

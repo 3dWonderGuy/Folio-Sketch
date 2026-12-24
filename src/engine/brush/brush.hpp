@@ -1,8 +1,8 @@
 #pragma once
 /**
  * =========================================================================================
- * @file src/engine/brush/brush_recipe.hpp
- * @brief Data-Driven Multi-Coat Brush Recipe & Signal Modulator Types
+ * @file src/engine/brush/brush.hpp
+ * @brief The Brush: everything that decides how a stroke looks
  * =========================================================================================
  */
 
@@ -424,28 +424,39 @@ struct BrushCoatSpec {
 };
 
 // =============================================================================
-// 6. BRUSH RECIPE (FULL MULTI-COAT BRUSH DEFINITION)
+// 6. BRUSH
 // =============================================================================
 
-struct BrushRecipe {
+// Everything that decides how a stroke looks. Hand one to InkEngine::BeginStroke.
+// Brush{} is a plain solid pen. The built-in brushes come from InkEngine::GetBuiltInBrushPresets().
+struct Brush {
     std::string                name;
     std::string                description;
+
+    // What you change all the time
+    float                      widthMm             = 2.5f; ///< Before pressure, speed and tilt change it
+    ColorRgba                  color{0x18, 0x1A, 0x20, 0xFF};
+    StrokePattern              pattern             = StrokePattern::Solid;
+
+    // How the pen changes the width
+    bool                       usePressure         = true;  ///< Only if InkingConfig allows it too
+    bool                       useVelocity         = true;  ///< Faster is thinner; only if the config allows it too
+    bool                       useTilt             = false; ///< On if this or the config asks for it
+
+    // How it is painted. A brush with no coats draws as a plain line.
     bool                       isAnimated          = false;
     float                      settlingDurationSec = 0.0f;
     float                      opacity             = 1.0f;
     float                      grain               = 0.0f;
     float                      grainScale          = 2.0f;
     bool                       unionOverlap        = false;
-    bool                       usePressure         = true;
-    bool                       useVelocity         = false;
-    bool                       useTilt             = false;
     bool                       emitsSnow           = false; ///< A cloud: hosts feed it to SnowSimulation
     std::vector<BrushCoatSpec> coats;
 
     [[nodiscard]] bool empty() const noexcept { return coats.empty(); }
     [[nodiscard]] size_t CoatCount() const noexcept { return coats.size(); }
 
-    BrushRecipe& SetTextureGrain(float grainDepth, float scale = 2.0f) noexcept {
+    Brush& SetTextureGrain(float grainDepth, float scale = 2.0f) noexcept {
         grain = grainDepth;
         grainScale = scale;
         return *this;
@@ -497,50 +508,50 @@ struct BrushRecipe {
         return coats.back();
     }
 
-    BrushRecipe& EnsureBaseCoat() {
+    Brush& EnsureBaseCoat() {
         if (coats.empty()) {
             AddCoat("Primary Coat", CoatRole::BasePigment, 1.0f);
         }
         return *this;
     }
 
-    BrushRecipe& BindPressureToWidth(float minScale = 0.2f, float maxScale = 1.5f) {
+    Brush& BindPressureToWidth(float minScale = 0.2f, float maxScale = 1.5f) {
         EnsureBaseCoat();
         coats.front().BindPressureToWidth(minScale, maxScale);
         return *this;
     }
 
-    BrushRecipe& BindTiltToWidth(float minScale = 1.0f, float maxScale = 2.8f) {
+    Brush& BindTiltToWidth(float minScale = 1.0f, float maxScale = 2.8f) {
         EnsureBaseCoat();
         coats.front().BindTiltToWidth(minScale, maxScale);
         return *this;
     }
 
-    BrushRecipe& BindPressureToOpacity(float minOpacity = 0.1f, float maxOpacity = 1.0f) {
+    Brush& BindPressureToOpacity(float minOpacity = 0.1f, float maxOpacity = 1.0f) {
         EnsureBaseCoat();
         coats.front().BindPressureToOpacity(minOpacity, maxOpacity);
         return *this;
     }
 
-    BrushRecipe& BindPressureToHue(float hueDeltaDeg = 180.0f) {
+    Brush& BindPressureToHue(float hueDeltaDeg = 180.0f) {
         EnsureBaseCoat();
         coats.front().BindPressureToHue(hueDeltaDeg);
         return *this;
     }
 
-    BrushRecipe& BindVelocityToWidth(float minScale = 0.3f, float maxSpeedMmPerSec = 1500.0f) {
+    Brush& BindVelocityToWidth(float minScale = 0.3f, float maxSpeedMmPerSec = 1500.0f) {
         EnsureBaseCoat();
         coats.front().BindVelocityToWidth(minScale, maxSpeedMmPerSec);
         return *this;
     }
 
-    BrushRecipe& BindFlowToWidth(float minScale = 0.2f, float maxScale = 1.0f) {
+    Brush& BindFlowToWidth(float minScale = 0.2f, float maxScale = 1.0f) {
         EnsureBaseCoat();
         coats.front().BindFlowToWidth(minScale, maxScale);
         return *this;
     }
 
-    BrushRecipe& BindFlowToOpacity(float minOpacity = 0.2f, float maxOpacity = 1.0f) {
+    Brush& BindFlowToOpacity(float minOpacity = 0.2f, float maxOpacity = 1.0f) {
         EnsureBaseCoat();
         coats.front().BindFlowToOpacity(minOpacity, maxOpacity);
         return *this;

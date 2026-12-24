@@ -341,7 +341,7 @@ void GlRasterDabRenderer::Render(const CanvasTransform& transform,
                                  int vpWidth,
                                  int vpHeight,
                                  const RasterBrushConfig& brushConfig,
-                                 const CanvasMaterial& material,
+                                 const SurfaceMaterial& material,
                                  const float* surfaceTransform) {
     RenderRange(0, m_dabCount, transform, vpWidth, vpHeight, brushConfig, material, surfaceTransform);
 }
@@ -352,7 +352,7 @@ void GlRasterDabRenderer::RenderRange(size_t firstDab,
                                       int vpWidth,
                                       int vpHeight,
                                       const RasterBrushConfig& brushConfig,
-                                      const CanvasMaterial& material,
+                                      const SurfaceMaterial& material,
                                       const float* surfaceTransform) {
     if (!m_program || !m_vao || dabCount == 0 || firstDab >= m_dabCount || vpWidth <= 0 || vpHeight <= 0) {
         return;

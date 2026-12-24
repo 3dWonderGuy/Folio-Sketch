@@ -24,10 +24,10 @@ void RenderTabShapes(InspectorGui& gui, LayerManager& layerManager, bool& needsR
     ImGui::Checkbox("Lock fills to their border strokes", &gui.lockFills);
     ImGui::Checkbox("Keep strokes on the canvas", &gui.keepShapes);
     static constexpr const char* kPatterns[] = { "Solid", "Dashed", "Dotted", "Dash-dot" };
-    int pattern = static_cast<int>(layerManager.GetActiveStyle().pattern);
+    int pattern = static_cast<int>(layerManager.GetPen().pattern);
     bool shapeChanged = false;
     if (ImGui::Combo("Line pattern", &pattern, kPatterns, IM_ARRAYSIZE(kPatterns))) {
-        layerManager.GetActiveStyle().pattern = static_cast<Folio::StrokePattern>(pattern);
+        layerManager.GetPen().pattern = static_cast<Folio::StrokePattern>(pattern);
         shapeChanged = true;
     }
 

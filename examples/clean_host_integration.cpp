@@ -34,17 +34,16 @@ public:
     }
 
     void OnPointerDown(float xPx, float yPx, float pressure, uint64_t timestampNs,
-                       const Folio::StrokeStyle& style) {
+                       const Folio::Brush& brush) {
         m_active = true;
         m_uploadedCount = 0;
 
-        Folio::StylusInputPoint sample{
-            .x = xPx * m_pxToMm,
-            .y = yPx * m_pxToMm,
-            .pressure = pressure,
-            .timeNs = static_cast<int64_t>(timestampNs)
-        };
-        m_engine.BeginStroke(sample, style);
+        Folio::StylusInputPoint sample{};
+        sample.x = xPx * m_pxToMm;
+        sample.y = yPx * m_pxToMm;
+        sample.pressure = pressure;
+        sample.timestampSec = static_cast<double>(timestampNs) * 1e-9;
+        m_engine.BeginStroke(sample, brush);
     }
 
     void OnPointerMotion(float xPx, float yPx, float pressure, uint64_t timestampNs,
@@ -52,13 +51,12 @@ public:
                          const Folio::Backends::CanvasTransform& transform) {
         if (!m_active) return;
 
-        Folio::StylusInputPoint sample{
-            .x = xPx * m_pxToMm,
-            .y = yPx * m_pxToMm,
-            .pressure = pressure,
-            .timeNs = static_cast<int64_t>(timestampNs)
-        };
-        m_engine.AppendPoint(sample.x, sample.y, sample.pressure, sample.TimeSec());
+        Folio::StylusInputPoint sample{};
+        sample.x = xPx * m_pxToMm;
+        sample.y = yPx * m_pxToMm;
+        sample.pressure = pressure;
+        sample.timestampSec = static_cast<double>(timestampNs) * 1e-9;
+        m_engine.AppendPoint(sample.x, sample.y, sample.pressure, sample.timestampSec);
 
         std::span<const Folio::CapsuleInstance> live = m_engine.LiveCapsuleSpan();
         if (live.size() > m_uploadedCount) {

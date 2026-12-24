@@ -68,7 +68,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
     if (gui.currentWorkspaceTab == 1) {
         auto& liveEngine = layerManager.GetLiveEngine();
         auto config = liveEngine.GetConfig();
-        auto& style = layerManager.GetActiveStyle();
+        auto& style = layerManager.GetPen();
         bool configDirty = false;
         bool styleDirty = false;
 
@@ -111,7 +111,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
         }
 
         ImGui::SeparatorText("Pressure Width Bounds");
-        styleDirty  |= ImGui::SliderFloat("baseWidth (mm)", &style.baseWidth, 0.1f, 13.0f, "%.2f mm");
+        styleDirty  |= ImGui::SliderFloat("baseWidth (mm)", &style.widthMm, 0.1f, 13.0f, "%.2f mm");
         HelpTooltip("Nominal pen diameter before pressure, velocity, or tilt scaling is applied.");
         configDirty |= ImGui::SliderFloat("minWidthRatio", &config.dynamics.minWidthMultiplier, 0.05f, 1.0f, "%.2f");
         HelpTooltip("Minimum fraction of baseWidth at zero stylus pressure.");
@@ -170,7 +170,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
             HelpTooltip("Raw pressure values above this map to 100%, so you don't have to press dangerously hard to reach full width.");
         }
 
-        RenderPressureCurve(layerManager, config, style.baseWidth);
+        RenderPressureCurve(layerManager, config, style.widthMm);
 
         ImGui::SeparatorText("Gaussian Peak Smoothing & Tail Taper");
         configDirty |= ImGui::Checkbox("enableGaussianRadiusSmoothing", &config.dynamics.enableGaussianRadiusSmoothing);

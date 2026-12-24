@@ -107,9 +107,6 @@ private:
 
     // Generates an arc-length parameterized dash-dot sequence contour
     static InkPath BuildDashDotPattern(const std::vector<StrokePoint>& pts);
-
-    // Generates a graphite pencil stroke contour with paper tooth micro-texture and fiber striations
-    static InkPath BuildTexturedPencilPattern(const std::vector<StrokePoint>& pts);
 };
 
 } // namespace Folio

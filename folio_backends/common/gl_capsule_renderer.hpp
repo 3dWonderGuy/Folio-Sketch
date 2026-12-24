@@ -17,7 +17,7 @@
 #include <cstddef>
 #include "core/ink_stroke_data.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
-#include "engine/brush/brush_recipe.hpp"
+#include "engine/brush/brush.hpp"
 
 #if __has_include(<imgui.h>)
 #include <imgui.h>

@@ -43,7 +43,7 @@ Comprehensive design documents, mathematical proofs, and architectural details a
 * **Three On-Demand Output Pipelines**:
   - **Capsule SDF (`CapsuleBuilder`)**: Real-time GPU-instanced segments for sub-millisecond vector inking.
   - **2D Vector Export (`InkGenerator` / `InkPath`)**: Resolution-independent contours, patterns, and [ThorSVG](https://www.thorvg.org) / SVG / PDF export.
-  - **Pro Raster Dab & Paint (`RasterDabBuilder`)**: Procreate-style textured dab emission with bristle anisotropy, paint reservoir depletion, watercolor wet-edge pooling, and `CanvasMaterial` substrate interaction.
+  - **Pro Raster Dab & Paint (`RasterDabBuilder`)**: Procreate-style textured dab emission with bristle anisotropy, paint reservoir depletion, watercolor wet-edge pooling, and `SurfaceMaterial` substrate interaction.
 
 ### 2. Universal Multi-Coat Brush Engine (`BrushComposer`)
 * **Layered Multi-Coat Styling**: Composes continuous ribbons, particle stamps, braided weaves, and musical notations in a unified pass.
@@ -55,7 +55,7 @@ Comprehensive design documents, mathematical proofs, and architectural details a
 
 ### 3. GPU Renderers (`GlCapsuleRenderer` & `GlRasterDabRenderer`)
 * **Sub-Millisecond Rasterization**: GPU-instanced Euclidean capsule SDFs and oriented pro raster dabs with sub-pixel antialiasing.
-* **Physical `CanvasMaterial` Substrates**: World-space procedural paper tooth & surface textures (`SmoothPaper`, `ColdPressPaper`, `RoughPastelTooth`, `WovenCanvas`, `ConcreteWall`) with height-thresholded pigment pickup.
+* **Physical `SurfaceMaterial` Substrates**: World-space procedural paper tooth & surface textures (`SmoothPaper`, `ColdPressPaper`, `RoughPastelTooth`, `WovenCanvas`, `ConcreteWall`) with height-thresholded pigment pickup.
 * **Artifact-Free Scanout**: Offscreen scratch composition delivered via a single scissored blit to eliminate frontbuffer flicker.
 
 ---
@@ -71,8 +71,6 @@ Tested on standard modern desktop hardware ($1920 \times 1080$ surface, 120 FPS 
 | **CPU Tessellation** | 2,500 points (10-second stroke) | **~0.53 ms** |
 | **Solid Rasterization** | 1,000 points path | **~0.45 ms** / frame |
 | **Solid Rasterization** | 2,500 points path | **~0.67 ms** / frame |
-| **Textured Pencil** | 1,000 points path | **~1.47 ms** / frame |
-| **Textured Pencil** | 2,500 points path | **~3.46 ms** / frame |
 
 ---
 
