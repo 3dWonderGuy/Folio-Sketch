@@ -1,0 +1,61 @@
+name: Bug report
+description: Something draws, behaves or builds wrong
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Pick the ... brush\n2. Draw a fast stroke\n3. ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Linux, Windows, Android, macOS, iOS, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Renderer
+      options: [OpenGL, Android front buffer, SDL_GPU, Not about rendering, Not sure]
+  - type: dropdown
+    id: device_type
+    attributes:
+      label: What kind of device?
+      options: [Tablet, Phone, Desktop computer, Laptop, 2-in-1 / convertible, Other]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Exact device model
+      description: Brand and model of the tablet, phone or computer, plus the OS version. Add the GPU if you know it.
+      placeholder: "e.g. Samsung Galaxy Tab S10+, Android 15, or ThinkPad X1 Carbon, Fedora 45"
+    validations:
+      required: true
+  - type: dropdown
+    id: input_type
+    attributes:
+      label: Input type
+      options: [Stylus / pen, Finger / touch, Mouse, Touchpad, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshot, log or stroke report
+      description: For a drawing bug, the report from the inspector's Stroke Data tab helps a lot. Remove anything private, such as your user name in file paths.

@@ -1,0 +1,14 @@
+name: Commercial license
+description: Ask about using Folio-Sketch in a closed-source product
+title: "[License] "
+body:
+  - type: markdown
+    attributes:
+      value: "**Issues are public.** Don't include confidential details, prices or contact information. Say that you are interested, and we will agree on a private channel."
+  - type: textarea
+    id: use
+    attributes:
+      label: What kind of product is it?
+      description: A short, non-confidential description.
+    validations:
+      required: true
