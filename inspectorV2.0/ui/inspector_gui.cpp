@@ -8,23 +8,29 @@
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
 #include <imgui.h>
+#include "engine/ink_engine.hpp"
+#include <cmath>
+#include <algorithm>
 
 namespace Folio::V2 {
 
-void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight, bool& needsRedraw) {
+void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight, bool& needsRedraw, bool panelsOnly) {
     ImGuiIO& io = ImGui::GetIO();
 
-    // Sync testbed mode: Tabs 0, 1, 2, 3 are single-stroke testbeds.
-    // Tab 4 (Canvas & Document) is multi-stroke artwork canvas.
-    // Tab 5 (Brush Studio) & Tab 6 (Pro Studio) respect funBrushMultiStroke toggle.
-    bool isArtworkTab = (currentWorkspaceTab == 4) ||
-                        ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke);
+    // Sync testbed mode: most tabs are single-stroke testbeds.
+    // Brushes (5) and Materials (6) respect funBrushMultiStroke, Shapes (7) respects keepShapes.
+    bool isArtworkTab = ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
+                        (currentWorkspaceTab == 7 && keepShapes);
+    if (currentWorkspaceTab != 7) fillTool = moveTool = false; // their switches are only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
 
     {
-        ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(520.0f, 680.0f), ImGuiCond_FirstUseEver);
+        // Hosts with large fonts (tablets) need a panel that grows with them
+        const float uiScale = std::max(1.0f, io.FontGlobalScale);
+        const float height = std::min(680.0f * uiScale, io.DisplaySize.y - 100.0f);
+        ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f * uiScale * uiScale), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(520.0f * uiScale, height), ImGuiCond_FirstUseEver);
         ImGui::Begin("Inspector V2.0 Controls", nullptr);
 
         const auto& telem = layerManager.GetStylusTelemetry();
@@ -85,25 +91,45 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         }
         ImGui::NewLine();
 
-        if (ImGui::BeginTabBar("InspectorWorkspaces", ImGuiTabBarFlags_None)) {
-            RenderTabModeler(*this, layerManager, needsRedraw);
-            RenderTabDynamics(*this, layerManager, needsRedraw);
-            RenderTabPostProcessing(*this, layerManager, needsRedraw);
-            RenderTabShapeSnapping(*this, layerManager, needsRedraw);
-            RenderTabCanvas(*this, layerManager, needsRedraw);
-            RenderTabFunBrushes(*this, layerManager, needsRedraw);
-            RenderTabProStudio(*this, layerManager, needsRedraw);
-            ImGui::EndTabBar();
+        // Two rows of workspace buttons: a single tab bar needs scrolling to reach the last ones
+        static constexpr struct { const char* label; int tab; } kWorkspaces[] = {
+            {"Modeler", 0}, {"Width", 1}, {"Post-process", 2}, {"Shapes", 7}, {"Recognizer", 3},
+            {"Brushes", 5}, {"AdvanceInk", 6}, {"Stroke Data", 8},
+        };
+        constexpr int kPerRow = 5;
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float buttonWidth = (ImGui::GetContentRegionAvail().x - gap * (kPerRow - 1)) / kPerRow;
+        ImGui::Separator();
+        for (int i = 0; i < IM_ARRAYSIZE(kWorkspaces); ++i) {
+            if (i % kPerRow != 0) ImGui::SameLine();
+            const bool selected = currentWorkspaceTab == kWorkspaces[i].tab;
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
+            if (ImGui::Button(kWorkspaces[i].label, ImVec2(buttonWidth, 0.0f)) && !selected) {
+                currentWorkspaceTab = kWorkspaces[i].tab;
+                needsRedraw = true;
+            }
+            ImGui::PopStyleColor();
         }
+        ImGui::Separator();
+
+        RenderTabModeler(*this, layerManager, needsRedraw);
+        RenderTabDynamics(*this, layerManager, needsRedraw);
+        RenderTabPostProcessing(*this, layerManager, needsRedraw);
+        RenderTabShapes(*this, layerManager, needsRedraw);
+        RenderTabShapeSnapping(*this, layerManager, needsRedraw);
+        RenderTabFunBrushes(*this, layerManager, needsRedraw);
+        RenderTabProStudio(*this, layerManager, needsRedraw);
+        RenderTabStrokeData(*this, layerManager);
 
         ImGui::End();
     }
 
     // Diagnostics overlays (Grid, Centerlines, Predictions, Key Vertices, Recognized Shapes)
-    RenderDiagnosticsOverlay(*this, layerManager, fbWidth, fbHeight);
+    if (!panelsOnly) RenderDiagnosticsOverlay(*this, layerManager, fbWidth, fbHeight);
 
     // Top-Right Live Stylus Telemetry HUD
-    RenderTelemetryHud(layerManager, /*drawOpaqueBackdrop=*/false);
+    RenderTelemetryHud(layerManager, /*drawOpaqueBackdrop=*/panelsOnly);
 }
 
 void InspectorGui::RenderTelemetryHud(LayerManager& layerManager, bool drawOpaqueBackdrop,
@@ -141,6 +167,14 @@ void InspectorGui::RenderTelemetryHud(LayerManager& layerManager, bool drawOpaqu
         ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "PERFORMANCE");
         const float activeFps = (telem.displayFps > 0.0f) ? telem.displayFps : (io.Framerate > 0.0f ? io.Framerate : 120.0f);
         ImGui::Text("FPS:           %.1f", activeFps);
+#if defined(__ANDROID__)
+        // Last frame of the latest stroke. Scan-out and panel time after submit are not included.
+        ImGui::Text("Pen to app:      %.1f ms", telem.deliveryMs);
+        ImGui::Text("Queue wait:      %.1f ms", telem.queueMs);
+        ImGui::Text("Stroke modeling: %.2f ms", telem.ingestMs);
+        ImGui::Text("Draw:            %.2f ms", telem.engineDrawMs);
+        ImGui::Text("Pen to submit:   %.1f ms", telem.inputToSwapMs);
+#else
         if (telem.inputToSwapMs > 0.0f) {
             ImGui::Text("Input-to-Swap: %.2f ms", telem.inputToSwapMs);
         } else {
@@ -148,10 +182,44 @@ void InspectorGui::RenderTelemetryHud(LayerManager& layerManager, bool drawOpaqu
         }
         ImGui::Text("Engine Draw:   %.2f ms", telem.engineDrawMs);
         ImGui::Text("Swap Wait:     %.2f ms", telem.swapWaitMs);
+#endif
         if (telem.sampleRateHz > 0.0f) {
             ImGui::Text("Sample Rate:   %.0f Hz", telem.sampleRateHz);
         } else {
             ImGui::Text("Sample Rate:   -- Hz");
+        }
+
+        // Live while drawing: this panel is the one part of the UI redrawn mid-stroke
+        if (currentWorkspaceTab == 3) {
+            auto& engine = layerManager.GetLiveEngine();
+            const auto& points = layerManager.IsLiveInkingActive() ? engine.GetLiveModeledPoints()
+                                                                   : layerManager.GetLastFinishedPoints();
+            const auto config = engine.GetConfig();
+            const auto shape = Folio::InkEngine::RecognizeShape(points, config);
+
+            // The same two measurements the recognizer makes before it looks at shapes
+            float length = 0.0f, chord = 0.0f;
+            for (size_t i = 1; i < points.size(); ++i) {
+                length += static_cast<float>(std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+            }
+            if (points.size() > 1) {
+                chord = static_cast<float>(std::hypot(points.back().x - points.front().x,
+                                                      points.back().y - points.front().y));
+            }
+            const auto& snap = config.shapeSnapping;
+            const float closeGap = std::max(snap.loopClosureGapMm, length * 0.10f);
+            const bool closed = chord <= closeGap && length > snap.loopClosureGapMm * 2.0f;
+            const float excess = chord > 1e-4f ? (length - chord) / chord : 0.0f;
+
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.7f, 1.0f), "LIVE SHAPE");
+            ImGui::Text("Detected:   %-14s %3.0f%%", Folio::ShapeName(shape.type), shape.confidence * 100.0f);
+            ImGui::Text("Path/chord: %6.1f / %6.1f mm", length, chord);
+            ImGui::TextColored(excess <= snap.lineStraightnessRatio ? ImVec4(0.4f, 1.0f, 0.4f, 1.0f)
+                                                                    : ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                               "Extra path: %5.1f%% (line <= %.1f%%)", excess * 100.0f,
+                               snap.lineStraightnessRatio * 100.0f);
+            ImGui::Text("End gap:    %5.1f mm (%s)", chord, closed ? "CLOSED loop" : "open");
         }
 
         ImGui::Separator();

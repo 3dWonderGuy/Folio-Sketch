@@ -37,16 +37,6 @@ public:
     [[nodiscard]] static ShapeRecognitionResult ClassifyAndFit(
         const std::vector<StrokePoint>& points,
         const InkingConfig& config = InkingConfig{});
-
-private:
-    static void SampleClosedPolygon(const std::vector<StrokePoint>& vertices,
-                                    float radius,
-                                    std::vector<StrokePoint>& outPoints);
-
-    static void SampleEllipse(float cx, float cy, float rx, float ry,
-                              float angleRad,
-                              float radius,
-                              std::vector<StrokePoint>& outPoints);
 };
 
 } // namespace Folio

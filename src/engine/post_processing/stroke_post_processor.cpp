@@ -32,7 +32,9 @@ namespace Folio {
 //   - distance from chord / toleranceMm        (position)
 //   - radius error / allowed radius error      (stroke thickness)
 //   - segment direction vs chord direction     (prevents flat-faceted arcs)
-// The largest of the three is used as the point's error.
+// Any of the three can demand a split, but WHERE to split is chosen by position and thickness error.
+// Splitting at the worst angle instead picks a point near a chord end (that is where an arc deviates
+// most in direction), peels off one point at a time and keeps MORE points as the tolerance is raised.
 std::vector<StrokePoint> StrokePostProcessor::Simplify(
     const std::vector<StrokePoint>& points,
     float toleranceMm,
@@ -80,8 +82,10 @@ std::vector<StrokePoint> StrokePostProcessor::Simplify(
         const double abLenSq = abx * abx + aby * aby;
         const double abLen = std::sqrt(abLenSq);
 
-        double maxErr = 0.0;        // worst normalized error in this range (> 1.0 = violation)
+        double maxErr = 0.0;        // worst position/thickness error in this range (> 1.0 = violation)
         size_t maxIdx = startIdx;   // index of the point that produced it
+        double maxTurn = 0.0;       // worst direction violation (0 = none)
+        size_t turnIdx = startIdx;
 
         // Loop through all interior points and find the one that deviates the most from the chord.
         for (size_t i = startIdx + 1; i < endIdx; ++i) {
@@ -121,9 +125,9 @@ std::vector<StrokePoint> StrokePostProcessor::Simplify(
                 if (sLen > 1e-9) {
                     // cos(angle) = dot(segment, chord) / (|segment| * |chord|)
                     double cosA = (sx * abx + sy * aby) / (sLen * abLen);
-                    if (cosA < cosMaxTurn) {
-                        // Turned more than allowed: force error above 1.0 (bigger turn = bigger error)
-                        err = std::max(err, 1.0 + (cosMaxTurn - cosA));
+                    if (cosMaxTurn - cosA > maxTurn) {
+                        maxTurn = cosMaxTurn - cosA;
+                        turnIdx = i;
                     }
                 }
             }
@@ -138,7 +142,9 @@ std::vector<StrokePoint> StrokePostProcessor::Simplify(
         // If even the worst point violates a constraint, the chord isn't good enough:
         // keep that point and split the range there. Otherwise all interior points
         // stay un-kept (dropped).
-        if (maxErr > 1.0) {
+        if (maxErr > 1.0 || maxTurn > 0.0) {
+            // Everything exactly on the chord (e.g. a doubled-back line): only the turn tells where
+            if (maxErr <= 1e-9) maxIdx = turnIdx;
             keep[maxIdx] = true;
             stack.push_back({ startIdx, maxIdx });
             stack.push_back({ maxIdx, endIdx });

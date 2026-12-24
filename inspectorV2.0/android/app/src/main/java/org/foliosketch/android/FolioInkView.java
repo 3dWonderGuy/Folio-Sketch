@@ -124,9 +124,63 @@ public class FolioInkView extends SurfaceView {
         }
     }
 
+    // Stylus lift bridging: a very light pen is reported as lifted and down again a moment later.
+    // The lift is held back briefly; if the pen returns close by, the stroke simply continues.
+    private static final long  LIFT_BRIDGE_MS       = 60;
+    private static final float LIFT_BRIDGE_SLACK_MM = 2.0f;
+
+    private Runnable mPendingLift;
+    private float mLiftX, mLiftY;
+    private long  mLiftTimeMs;
+    private int   mLiftPointerId;
+    private float mPenX, mPenY, mPenSpeedPxPerMs;
+    private long  mPenTimeMs;
+
+    private void trackPen(float x, float y, long timeMs) {
+        final long dt = timeMs - mPenTimeMs;
+        if (dt > 0) {
+            mPenSpeedPxPerMs = (float) Math.hypot(x - mPenX, y - mPenY) / dt;
+        }
+        mPenX = x;
+        mPenY = y;
+        mPenTimeMs = timeMs;
+    }
+
+    private void flushPendingLift() {
+        final Runnable lift = mPendingLift;
+        if (lift != null) {
+            removeCallbacks(lift);
+            lift.run();
+        }
+    }
+
+    /** True if this pen-down continues the stroke whose lift is still being held back. */
+    private boolean resumesStroke(MotionEvent event, int index) {
+        if (mPendingLift == null || event.getPointerId(index) != mLiftPointerId) {
+            return false;
+        }
+        final long gapMs = event.getEventTime() - mLiftTimeMs;
+        final float distancePx = (float) Math.hypot(event.getX(index) - mLiftX, event.getY(index) - mLiftY);
+        final float pxPerMm = getResources().getDisplayMetrics().densityDpi / 25.4f;
+        // A moving pen travels during the gap, so faster strokes are allowed to land further away
+        final float allowedPx = LIFT_BRIDGE_SLACK_MM * pxPerMm + mPenSpeedPxPerMs * gapMs;
+        final boolean resumes = gapMs <= LIFT_BRIDGE_MS && distancePx <= allowedPx;
+        android.util.Log.i("FolioInkView", "lift gap=" + gapMs + "ms distance=" + (distancePx / pxPerMm)
+                + "mm allowed=" + (allowedPx / pxPerMm) + "mm bridged=" + resumes);
+        return resumes;
+    }
+
+    // AXIS_TILT is the angle from upright; AXIS_ORIENTATION is its direction, 0 = screen up, clockwise
+    private static float tiltX(float tilt, float orientation) {
+        return tilt * (float) Math.sin(orientation);
+    }
+
+    private static float tiltY(float tilt, float orientation) {
+        return -tilt * (float) Math.cos(orientation);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        android.util.Log.i("FolioInkView", "onTouchEvent: action=" + event.getActionMasked() + ", toolType=" + event.getToolType(0));
         final int actionIndex = event.getActionIndex();
         final int toolType = (actionIndex >= 0 && actionIndex < event.getPointerCount())
             ? event.getToolType(actionIndex)
@@ -144,12 +198,32 @@ public class FolioInkView extends SurfaceView {
 
         final int action = event.getActionMasked();
         final int pointerId = event.getPointerId(actionIndex);
-        final float tiltX = event.getAxisValue(MotionEvent.AXIS_TILT);
-        final float tiltY = event.getAxisValue(MotionEvent.AXIS_ORIENTATION);
+        final float tilt = event.getAxisValue(MotionEvent.AXIS_TILT, actionIndex);
+        final float orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, actionIndex);
+        final float tiltX = tiltX(tilt, orientation);
+        final float tiltY = tiltY(tilt, orientation);
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
+                if (isStylus) {
+                    final boolean resumes = resumesStroke(event, actionIndex);
+                    trackPen(event.getX(actionIndex), event.getY(actionIndex), event.getEventTime());
+                    if (resumes) {
+                        removeCallbacks(mPendingLift);
+                        mPendingLift = null;
+                        FolioNativeBridge.nativeIngestPacket(
+                            mEngineHandle,
+                            event.getX(actionIndex), event.getY(actionIndex), event.getPressure(actionIndex),
+                            tiltX, tiltY,
+                            event.getEventTime() * 1_000_000L,
+                            false, false, true, pointerId
+                        );
+                        mFrontBufferedRenderer.renderFrontBufferedLayer(this);
+                        return true;
+                    }
+                    flushPendingLift();
+                }
                 FolioNativeBridge.nativeIngestPacket(
                     mEngineHandle,
                     event.getX(actionIndex), event.getY(actionIndex), event.getPressure(actionIndex),
@@ -162,36 +236,38 @@ public class FolioInkView extends SurfaceView {
             }
 
             case MotionEvent.ACTION_MOVE: {
-                if (isStylus) {
-                    // Drain historical high-frequency samples from digitizer batch (240Hz / 480Hz report rate)
-                    final int historySize = event.getHistorySize();
-                    for (int h = 0; h < historySize; ++h) {
-                        float hp = event.getHistoricalPressure(0, h);
-                        float hTiltX = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h);
-                        float hTiltY = event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, 0, h);
-                        FolioNativeBridge.nativeIngestPacket(
-                            mEngineHandle,
-                            event.getHistoricalX(0, h),
-                            event.getHistoricalY(0, h),
-                            hp > 1.0f ? 1.0f : hp,
-                            hTiltX, hTiltY,
-                            event.getHistoricalEventTime(h) * 1_000_000L,
-                            false, false, isStylus, pointerId
-                        );
+                // A move carries every pointer, so each needs its own tool type (a palm may be pointer 0)
+                for (int p = 0; p < event.getPointerCount(); ++p) {
+                    final int type = event.getToolType(p);
+                    final boolean stylus = (type == MotionEvent.TOOL_TYPE_STYLUS ||
+                                            type == MotionEvent.TOOL_TYPE_ERASER);
+                    final int id = event.getPointerId(p);
+                    if (stylus) {
+                        trackPen(event.getX(p), event.getY(p), event.getEventTime());
+                        // Drain historical high-frequency samples from digitizer batch (240Hz / 480Hz report rate)
+                        for (int h = 0; h < event.getHistorySize(); ++h) {
+                            FolioNativeBridge.nativeIngestPacket(
+                                mEngineHandle,
+                                event.getHistoricalX(p, h), event.getHistoricalY(p, h),
+                                Math.min(event.getHistoricalPressure(p, h), 1.0f),
+                                tiltX(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, p, h),
+                                      event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, p, h)),
+                                tiltY(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, p, h),
+                                      event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, p, h)),
+                                event.getHistoricalEventTime(h) * 1_000_000L,
+                                false, false, true, id
+                            );
+                        }
                     }
-                }
-
-                final int pointerCount = event.getPointerCount();
-                for (int p = 0; p < pointerCount; ++p) {
-                    int pId = event.getPointerId(p);
-                    float pr = event.getPressure(p);
                     FolioNativeBridge.nativeIngestPacket(
                         mEngineHandle,
-                        event.getX(p), event.getY(p),
-                        pr > 1.0f ? 1.0f : pr,
-                        tiltX, tiltY,
+                        event.getX(p), event.getY(p), Math.min(event.getPressure(p), 1.0f),
+                        tiltX(event.getAxisValue(MotionEvent.AXIS_TILT, p),
+                              event.getAxisValue(MotionEvent.AXIS_ORIENTATION, p)),
+                        tiltY(event.getAxisValue(MotionEvent.AXIS_TILT, p),
+                              event.getAxisValue(MotionEvent.AXIS_ORIENTATION, p)),
                         event.getEventTime() * 1_000_000L,
-                        false, false, isStylus, pId
+                        false, false, stylus, id
                     );
                 }
 
@@ -202,16 +278,36 @@ public class FolioInkView extends SurfaceView {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_CANCEL: {
-                float p = event.getPressure(actionIndex);
-                FolioNativeBridge.nativeIngestPacket(
-                    mEngineHandle,
-                    event.getX(actionIndex), event.getY(actionIndex),
-                    p > 1.0f ? 1.0f : p,
-                    tiltX, tiltY,
-                    event.getEventTime() * 1_000_000L,
-                    false, true, isStylus, pointerId
-                );
-                mFrontBufferedRenderer.renderFrontBufferedLayer(this);
+                final float x = event.getX(actionIndex);
+                final float y = event.getY(actionIndex);
+                final float p = Math.min(event.getPressure(actionIndex), 1.0f);
+                final long timeMs = event.getEventTime();
+                final long handle = mEngineHandle;
+                final Runnable lift = () -> {
+                    mPendingLift = null;
+                    if (mFrontBufferedRenderer == null || mEngineHandle != handle) {
+                        return;
+                    }
+                    FolioNativeBridge.nativeIngestPacket(
+                        handle, x, y, p, tiltX, tiltY, timeMs * 1_000_000L,
+                        false, true, isStylus, pointerId
+                    );
+                    mFrontBufferedRenderer.renderFrontBufferedLayer(this);
+                };
+                if (isStylus && action != MotionEvent.ACTION_CANCEL) {
+                    flushPendingLift();
+                    mLiftX = x;
+                    mLiftY = y;
+                    mLiftTimeMs = timeMs;
+                    mLiftPointerId = pointerId;
+                    mPendingLift = lift;
+                    postDelayed(lift, LIFT_BRIDGE_MS);
+                    // The stroke is held open, but the predicted tip must not sit there meanwhile
+                    FolioNativeBridge.nativePenLifting(mEngineHandle);
+                    mFrontBufferedRenderer.renderFrontBufferedLayer(this);
+                } else {
+                    lift.run();
+                }
                 return true;
             }
 

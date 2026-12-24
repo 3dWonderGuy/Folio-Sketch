@@ -22,9 +22,12 @@
 #include <imgui.h>
 #include "core/canvas_material.hpp"
 #include "engine/ink_engine.hpp"
+#include "engine/effects/snow_simulation.hpp"
+#include "pipelines/fill/region_fill.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
+#include "folio_backends/common/gl_fill_renderer.hpp"
 #include "inspectorV2.0/input_manager.hpp"
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 
@@ -33,17 +36,35 @@ namespace Folio::V2 {
 struct CanvasState {
     float panX = 0.0f;
     float panY = 0.0f;
-    float zoom = 1.0f;
+    float zoom = 1.0f;                   ///< 1.0 = physical size
+    float pxPerMm = 96.0f / 25.4f;       ///< Framebuffer pixels per millimetre, set by the host
+
+    /// Framebuffer pixels per world unit (world units are millimetres)
+    [[nodiscard]] float Scale() const noexcept { return zoom * pxPerMm; }
     Folio::ColorRgba paperColor = Folio::ColorRgba(23, 26, 31, 255); // Dark Charcoal (#171A1F)
 };
 
 struct DocumentStroke {
     std::vector<Folio::StrokePoint> points;
     uint32_t color = 0;
+    float baseWidth = 1.0f;          ///< Brush size the recipe was built with
     Folio::Backends::CapsuleBrush brush{};
     Folio::BrushRecipe recipe{};
     std::vector<Folio::CapsuleInstance> customInstances{};
+    std::vector<uint32_t> coatEnds{}; ///< Coat boundaries in customInstances
     double finishTimestampSec = 0.0; ///< Pen-up time (input clock); 0 while unfinished
+
+    // Solid fill, drawn under the stroke
+    std::vector<Folio::Point2D> fillLoop;   ///< Empty when not filled
+    Folio::InfillStyle fill{};
+    Folio::StrokePattern pattern = Folio::StrokePattern::Solid;
+    bool hideOutline = false;               ///< Fill only: the edge is feathered instead
+    Folio::FillGeometry fillGeometry{};     ///< Cache built from fillLoop and fill
+    float fillScale = 0.0f;                 ///< Pixels per mm the cache was built for
+    std::vector<std::vector<Folio::Point2D>> fillHoles;
+    bool isFillObject = false;              ///< A bucket fill: its own object, with no ink of its own
+    uint32_t id = 0;                        ///< Given when a fill first needs to refer to the stroke
+    std::vector<uint32_t> borderIds;        ///< Fill objects: the strokes around it
 
     bool isRasterStroke = false;
     Folio::RasterBrushConfig rasterBrush{};
@@ -108,6 +129,10 @@ public:
     [[nodiscard]] const std::vector<Folio::StylusInputPoint>& GetLastRawSamples() const noexcept {
         return m_lastRawSamples;
     }
+    /// Raw samples of the last stroke long enough to graph (taps do not replace it)
+    [[nodiscard]] const std::vector<Folio::StylusInputPoint>& GetGraphRawSamples() const noexcept {
+        return m_graphRawSamples;
+    }
     [[nodiscard]] std::vector<Folio::StylusInputPoint>& GetMutableRawSamples() noexcept {
         return m_lastRawSamples;
     }
@@ -137,6 +162,8 @@ public:
     // Callbacks
     std::function<void()> onDocumentDirty; ///< Triggered when strokes commit or canvas pans
 
+    void RenderGrid(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
+
     // Render Passes
     void RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool renderStrokes = true);
     void RenderLiveInking(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr);
@@ -147,6 +174,11 @@ public:
 
     // Diagnostics & Modeler Replay
     void ReplayRawStroke();
+    /// The stroke being drawn, or the last one, was snapped to a shape: detection has nothing left to do
+    [[nodiscard]] bool IsStrokeSnapped() const noexcept {
+        return m_isStrokeActive ? m_liveEngine.IsStrokeSnapped() : m_lastWasSnapped;
+    }
+    void HideLivePrediction() noexcept { m_liveEngine.HidePrediction(); }
     void InjectTestScribble();
     void LoadRepro114();
 
@@ -155,10 +187,33 @@ public:
 
     // UI Overlay (Dear ImGui HUD)
     void RenderImGui(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool isSdlHost = false);
+    void UpdateHoldToSnap();   ///< Advances the hold timer; call before drawing a live stroke
+    [[nodiscard]] bool IsHoldPending() const noexcept { return m_isStrokeActive && m_liveEngine.IsHoldPending(); }
+    void DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
+    [[nodiscard]] bool HoldBarRect(int& x, int& y, int& w, int& h) const noexcept; ///< False while hidden
+    void RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix); ///< Mid-stroke UI update
     bool HandleTouchForImGui(float x, float y, InputPhase phase);
+
+    /// True while the UI still needs frames: ImGui takes queued input one step per frame,
+    /// so an event-driven host must keep drawing until it has caught up.
+    [[nodiscard]] bool NeedsUiFrame() noexcept;
     void ShutdownImGui();
 
     void ClearDocument();
+
+    /// While on, committed animated strokes keep moving and clouds keep snowing
+    void SetPlayLive(bool on);
+    [[nodiscard]] bool IsPlayingLive() const noexcept { return m_playLive; }
+    [[nodiscard]] Folio::SnowSettings& GetSnowSettings() noexcept { return m_snow.settings; }
+
+    // Shapes and fill
+    void FillAt(double worldX, double worldY);      ///< Paint bucket: fills the enclosed area there
+    void BeginMove(double worldX, double worldY);
+    void ContinueMove(double worldX, double worldY);
+    void EndMove() noexcept { m_moving.clear(); }
+    void AddShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined);
+    void UpdateAddedShape(const Folio::ShapeDefinition& shape, bool filled, bool outlined); ///< The last AddShape
+    [[nodiscard]] Folio::Point2D VisibleCanvasCenter() const noexcept;
 
     // Stylus Telemetry struct for HUD overlay
     struct StylusTelemetry {
@@ -180,6 +235,9 @@ public:
         float engineDrawMs = 0.0f;
         float swapWaitMs = 0.0f;
         float inputToSwapMs = 0.0f;
+        float deliveryMs = 0.0f;   ///< Android: pen event to app
+        float queueMs = 0.0f;      ///< Android: wait for the render thread
+        float ingestMs = 0.0f;     ///< Android: stroke modeling for one frame's events
     };
 
     [[nodiscard]] const StylusTelemetry& GetStylusTelemetry() const noexcept { return m_telemetry; }
@@ -190,6 +248,9 @@ private:
     Folio::InkEngine                    m_liveEngine;
     Folio::Backends::GlCapsuleRenderer  m_capsuleRenderer;
     Folio::Backends::GlRasterDabRenderer m_rasterDabRenderer;
+    Folio::Backends::GlFillRenderer     m_fillRenderer;
+    size_t                              m_addedShapeIndex = SIZE_MAX;
+    int                                 m_viewWidth = 1280, m_viewHeight = 800;
 
     CanvasState                         m_canvasState{};
     Folio::CanvasMaterial               m_canvasMaterial = Folio::CanvasMaterial::SketchbookFine();
@@ -205,6 +266,7 @@ private:
 
     std::vector<DocumentStroke>         m_documentStrokes;
     std::vector<Folio::StylusInputPoint>  m_lastRawSamples;
+    std::vector<Folio::StylusInputPoint>  m_graphRawSamples;
     std::vector<Folio::StrokePoint>     m_lastRawModeledPoints;
     std::vector<Folio::StrokePoint>     m_lastFinishedPoints;
 
@@ -219,7 +281,22 @@ private:
     bool   m_isTestbedMode = true;
     bool   m_glInitialized = false;
     bool   m_imguiInitialized = false;
+    int m_uiSettleFrames = 0; // one frame after the queue empties, to show the result
     bool   m_touchCapturedByImGui = false;
+    float  m_holdProgress = 0.0f;
+    bool   m_playLive = false;
+    double m_liveStartSec = 0.0;    ///< Steady clock
+    double m_lastSnowStepSec = 0.0;
+    Folio::SnowSimulation m_snow;
+    bool   m_lastWasSnapped = false;
+    bool   m_snowSceneDirty = true; ///< Strokes changed: clouds and solids must be read again
+    Folio::FillRegion m_spread;     ///< Paint still flowing into a new fill
+    uint32_t m_spreadId = 0;
+    double m_spreadStartSec = 0.0;
+    uint32_t m_nextStrokeId = 1;
+    std::vector<size_t> m_moving;
+    Folio::Point2D m_moveFrom;
+    bool   m_snapRepaint = false;   ///< The freehand ink on screen must be replaced by the shape
     InspectorGui m_inspectorGui{};
 
     // Offscreen Document & UI FBO (State A / State B Presentation Engine)
@@ -258,6 +335,7 @@ private:
     void BlitDocumentFboToFrontBuffer(const float* surfaceTransformMatrix, unsigned int srcTex = 0);
     void EnsureWetComposeFbo(int w, int h);
     void RefreshSettlingStroke();
+    void RebuildSnowScene();
     static void ApplyTransformedScissor(const ScreenRect& logicalRect, int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
 
     struct DelayedPacket {

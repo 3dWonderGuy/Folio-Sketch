@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 #include "core/ink_stroke_data.hpp"
+#include "core/shape_geometry.hpp"
 
 namespace Folio {
 
@@ -24,9 +25,20 @@ enum class RecognizedShapeType : uint8_t {
     Triangle,
     Rectangle,
     Square,
-    Diamond,
-    Quadrilateral // Trapezoid / Parallelogram / irregular 4-gon
+    Quadrilateral, // Trapezoid / irregular 4-gon
+    Parallelogram, // includes diamonds
+    RightTriangle,
+    Pentagon,
+    Star,
+    Heart
 };
+
+[[nodiscard]] inline const char* ShapeName(RecognizedShapeType type) noexcept {
+    static constexpr const char* kNames[] = { "Freehand", "Line", "Circle", "Ellipse", "Triangle", "Rectangle",
+                                              "Square", "Quadrilateral", "Parallelogram", "Right triangle",
+                                              "Pentagon", "Star", "Heart" };
+    return kNames[static_cast<size_t>(type)];
+}
 
 /**
  * @struct ShapeRecognitionResult
@@ -36,7 +48,8 @@ struct ShapeRecognitionResult {
     RecognizedShapeType type = RecognizedShapeType::None;
     bool isClosed = false;
     float confidence = 0.0f;
-    std::vector<StrokePoint> syntheticPoints;
+    ShapeDefinition shape;                    ///< What was recognized, for resizing, filling and saving
+    std::vector<StrokePoint> syntheticPoints; ///< BuildShapeStroke(shape)
 };
 
 } // namespace Folio

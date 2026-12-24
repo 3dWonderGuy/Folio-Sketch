@@ -78,7 +78,8 @@ void BrushComposer::BuildRecipeInstances(
     const BrushRecipe& recipe,
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
-    double strokeEndTimeSec
+    double strokeEndTimeSec,
+    std::vector<uint32_t>* coatEnds
 ) {
     CapsuleBuilder::BuildRecipeInstances(
         points,
@@ -87,7 +88,7 @@ void BrushComposer::BuildRecipeInstances(
         recipe,
         currentTimeSec,
         outInstances,
-        strokeEndTimeSec
+        strokeEndTimeSec, coatEnds
     );
 }
 

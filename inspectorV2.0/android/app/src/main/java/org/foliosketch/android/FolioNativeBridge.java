@@ -29,4 +29,5 @@ public final class FolioNativeBridge {
     public static native void nativeRenderDry(long handle, int width, int height, float[] surfaceTransform);
     public static native void nativeUpdateSurfaceTransform(long handle, float[] surfaceTransform);
     public static native void nativeClearCanvas(long handle);
+    public static native void nativePenLifting(long handle);
 }

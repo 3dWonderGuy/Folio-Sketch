@@ -10,14 +10,9 @@
 #include <span>
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/surface_presenter.hpp"
+#include "folio_backends/sdl_gpu/sdl_gpu_ink_renderer.hpp"
 
 struct SDL_Window;
-struct SDL_GPUDevice;
-struct SDL_GPUCommandBuffer;
-struct SDL_GPUGraphicsPipeline;
-struct SDL_GPUBuffer;
-struct SDL_GPUTransferBuffer;
-struct SDL_GPUTexture;
 
 namespace Folio::Backends {
 
@@ -66,6 +61,14 @@ public:
     [[nodiscard]] SDL_GPUDevice* GetDevice() const noexcept { return m_device; }
     [[nodiscard]] SDL_GPUTexture* GetDocTexture() const noexcept { return m_docTex; }
 
+    /**
+     * @brief Draws fills and strokes, coat layers and blend modes included, into a texture of the
+     *        swapchain's format, such as GetDocTexture(). Call outside any pass.
+     */
+    bool RenderBatches(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, uint32_t width, uint32_t height,
+                       const CanvasTransform& transform, std::span<const InkBatch> batches,
+                       const SDL_FColor* clear = nullptr);
+
     bool RenderFrame(std::span<const CapsuleInstance> committedInstances,
                      std::span<const CapsuleInstance> wetInstances,
                      const CanvasTransform& transform,
@@ -85,19 +88,13 @@ public:
     [[nodiscard]] const char* GetPresentModeName() const noexcept;
 
 private:
-    bool CreatePipeline();
-    bool EnsureInstanceBuffer(size_t instanceCount);
     bool EnsureDocTexture(int width, int height);
     void DestroyDocTexture();
 
     SDL_Window* m_window = nullptr;
     SDL_GPUDevice* m_device = nullptr;
     bool m_ownsDevice = true;
-    SDL_GPUGraphicsPipeline* m_pipeline = nullptr;
-    SDL_GPUBuffer* m_quadVbo = nullptr;
-    SDL_GPUBuffer* m_instanceBuffer = nullptr;
-    SDL_GPUTransferBuffer* m_transferBuffer = nullptr;
-    size_t m_instanceCapacity = 0;
+    SdlGpuInkRenderer m_renderer;
 
     SDL_GPUTexture* m_docTex = nullptr;
     int m_docW = 0;

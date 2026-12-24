@@ -20,7 +20,7 @@ namespace Folio {
 // =============================================================================
 
 enum class BrushPreset : uint8_t {
-    BallpointPen = 0,
+    BallpointPen = 0, ///< Same as Standard Solid; kept so stored values still load
     Marker,
     FountainPen,
     Highlighter,
@@ -42,7 +42,8 @@ enum class CoatEmissionMode : uint8_t {
     ContinuousRibbon = 0, ///< Connected continuous capsule chain along centerline
     ParticleStamp    = 1, ///< Discrete tapered capsules emitted at spatial intervals along stroke
     MusicalNotes     = 2, ///< Treble clef + note heads, stems & flags composed from capsules
-    YarnStrandBumps  = 3  ///< Two intertwined bumpy yarn strands (over/under weave)
+    YarnStrandBumps  = 3, ///< Two intertwined bumpy yarn strands (over/under weave)
+    PaintDrips       = 4  ///< Runs of wet paint below the stroke, more where the pen was slow
 };
 
 enum class ParticleOrientation : uint8_t {
@@ -438,6 +439,7 @@ struct BrushRecipe {
     bool                       usePressure         = true;
     bool                       useVelocity         = false;
     bool                       useTilt             = false;
+    bool                       emitsSnow           = false; ///< A cloud: hosts feed it to SnowSimulation
     std::vector<BrushCoatSpec> coats;
 
     [[nodiscard]] bool empty() const noexcept { return coats.empty(); }

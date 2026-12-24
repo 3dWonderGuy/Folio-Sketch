@@ -21,8 +21,10 @@ folio_backends/
 ├── desktop/
 │   └── desktop_presenter.hpp/.cpp       # Desktop (Linux & Windows) OpenGL 3.3 + Decoupled docFbo pipeline
 ├── sdl_gpu/
-│   ├── capsule_shaders_spv.hpp          # Pre-compiled SPIR-V Capsule SDF vertex & fragment shaders
-│   └── sdl_gpu_presenter.hpp/.cpp       # SDL3 GPU (Vulkan / D3D12 / Metal) < 1 ms presenter
+│   ├── shaders/                         # GLSL 450 sources + generate.py
+│   ├── sdl_gpu_shaders.hpp              # Generated SPIR-V, DXIL and MSL shaders
+│   ├── sdl_gpu_ink_renderer.hpp/.cpp    # Draws fills, coats and raster dabs in order
+│   └── sdl_gpu_presenter.hpp/.cpp       # SDL3 GPU window + presentation
 ├── android/
 │   ├── android_frontbuffer.hpp/.cpp     # AndroidFrontBuffer + AndroidHostCallbacks bridge
 │   └── folio_android_jni.cpp            # JNI bridge (Java GLFrontBufferedRenderer <-> C++ host)
@@ -101,9 +103,9 @@ Because a 125 Hz–240 Hz input stream produces one swap per packet instead of f
 For cross-API parity across **Vulkan (Linux)**, **Direct3D 12 (Windows)**, and **Metal (macOS)** without OpenGL driver limitations, `folio_backends/sdl_gpu/` implements `SdlGpuPresenter` using `<SDL3/SDL_gpu.h>`.
 
 ### Architecture & Shaders
-- **Pre-compiled SPIR-V Shaders (`capsule_shaders_spv.hpp`)**: Compiled from GLSL 450 (`set = 1, binding = 0` for vertex uniforms; `set = 3, binding = 0` for fragment uniforms per SDL3 GPU convention) via `glslc`.
-- **Pipeline (`SDL_GPUGraphicsPipeline`)**: Renders instanced `CapsuleInstance`s (unit quad on binding slot `0`, instance data on binding slot `1`) with premultiplied alpha blending (`ONE`, `ONE_MINUS_SRC_ALPHA`).
-- **Transfer Streaming**: Uploads committed + wet `CapsuleInstance` spans via a persistent `SDL_GPUTransferBuffer` in a copy pass before the render pass.
+- **Shaders**: sources in `sdl_gpu/shaders/`. After editing one, run `generate.py` (needs `glslc` and SDL_shadercross's `shadercross`). It writes SPIR-V, DXIL and MSL into `sdl_gpu_shaders.hpp`. Only the Vulkan (SPIR-V) path has been run; Direct3D 12 and Metal are untested.
+- **Renderer (`SdlGpuInkRenderer`)**: draws an ordered list of `InkBatch`es: triangle fills, capsule coats (with offscreen layers and blend modes) and raster dabs. It shares the coat-layer rule with OpenGL through `common/coat_plan.hpp`.
+- **Android**: not used. SDL GPU cannot drive Jetpack's `GLFrontBufferedRenderer`, so Android stays on the GLES front-buffer path (section 4).
 - **Swapchain Present Mode Negotiation (`SetPresentModeLowLatency`)**:
   1. Prefers **`SDL_GPU_PRESENTMODE_MAILBOX`** (tear-free, non-blocking triple-buffer replacement).
   2. Falls back to **`SDL_GPU_PRESENTMODE_IMMEDIATE`** (uncapped scanout).

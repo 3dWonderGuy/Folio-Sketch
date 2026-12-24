@@ -9,18 +9,14 @@
 #include "inspectorV2.0/layer_manager.hpp"
 #include "engine/ink_engine.hpp"
 #include <imgui.h>
+#include <algorithm>
 #include <vector>
 #include <string>
 
 namespace Folio::V2 {
 
 void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("6. Brush Studio (Cahier)")) {
-        if (gui.currentWorkspaceTab != 5) {
-            gui.currentWorkspaceTab = 5;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 5) {
         static std::vector<Folio::BrushRecipe> s_presets = Folio::InkEngine::GetBuiltInBrushPresets();
         auto& activeRecipe = layerManager.GetActiveRecipe();
         int activeIdx = layerManager.GetActivePresetIndex();
@@ -51,6 +47,13 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             layerManager.SetTestbedMode(!gui.funBrushMultiStroke);
             needsRedraw = true;
         }
+        const bool live = layerManager.IsPlayingLive();
+        if (live) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.55f, 0.32f, 1.0f));
+        if (ImGui::Button(live ? "Live strokes: playing (tap to pause)" : "Play live strokes", ImVec2(-1.0f, 30.0f))) {
+            layerManager.SetPlayLive(!live);
+            needsRedraw = true;
+        }
+        if (live) ImGui::PopStyleColor();
 
         ImGui::SeparatorText("Cahier Preset Gallery");
 
@@ -66,6 +69,11 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                 layerManager.SetActivePresetIndex(i);
                 layerManager.SetActiveRecipe(s_presets[i]);
                 recipeModified = true;
+                if (s_presets[i].emitsSnow) { // snow needs the other strokes kept, and the clock running
+                    gui.funBrushMultiStroke = true;
+                    layerManager.SetTestbedMode(false);
+                    layerManager.SetPlayLive(true);
+                }
             }
 
             if (isSelected) {
@@ -86,7 +94,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         ImGui::PopStyleColor();
 
         ImGui::SeparatorText("Quick Macro Controls");
-        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.baseWidth, 1.0f, 50.0f, "%.1f px");
+        recipeModified |= ImGui::SliderFloat("Stroke Base Width", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,
@@ -134,7 +142,12 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             s_freqMultiplier = 1.0f;
         }
 
-        ImGui::Checkbox("Live Wobble Animation", &activeRecipe.isAnimated);
+        if (activeRecipe.emitsSnow) {
+            auto& snow = layerManager.GetSnowSettings();
+            ImGui::SliderFloat("Snowfall", &snow.flakesPerSecPer100Mm, 5.0f, 120.0f, "%.0f flakes/s per 100 mm");
+            ImGui::SliderFloat("Fall Speed", &snow.fallSpeedMmPerSec, 4.0f, 40.0f, "%.0f mm/s");
+            ImGui::SliderFloat("Deepest Pile", &snow.maxPileMm, 1.0f, 15.0f, "%.1f mm");
+        }
 
         ImGui::SeparatorText("Pen Behavior (applies to every brush)");
         recipeModified |= ImGui::Checkbox("Pressure", &activeRecipe.usePressure);
@@ -180,11 +193,39 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                     }
 
                     // Emission Mode
-                    const char* modes[] = { "Continuous Ribbon", "Particle Stamp", "Musical Notes", "Yarn Strand Bumps" };
+                    const char* modes[] = { "Continuous Ribbon", "Particle Stamp", "Musical Notes", "Yarn Strand Bumps", "Paint Drips" };
                     int curMode = static_cast<int>(coat.emissionMode);
                     if (ImGui::Combo("Emission Mode", &curMode, modes, IM_ARRAYSIZE(modes))) {
                         coat.emissionMode = static_cast<Folio::CoatEmissionMode>(curMode);
                         recipeModified = true;
+                    }
+
+                    const char* blends[] = { "Normal", "Multiply", "Add (glow)", "Max union (no self-darkening)" };
+                    int blend = static_cast<int>(coat.blendMode);
+                    if (ImGui::Combo("Blend Mode", &blend, blends, IM_ARRAYSIZE(blends))) {
+                        coat.blendMode = static_cast<Folio::CoatBlendMode>(blend);
+                        recipeModified = true;
+                    }
+
+                    if (coat.emissionMode == Folio::CoatEmissionMode::ContinuousRibbon) {
+                        const char* nibs[] = { "Round", "Oval", "Square", "Chisel" };
+                        int nib = std::min(static_cast<int>(coat.nib.shape), 3);
+                        if (ImGui::Combo("Nib Shape", &nib, nibs, IM_ARRAYSIZE(nibs))) {
+                            coat.nib.shape = static_cast<Folio::NibShape>(nib);
+                            if (coat.nib.shape != Folio::NibShape::Round && coat.nib.aspectRatio < 1.01f) {
+                                coat.nib.aspectRatio = 3.0f; // a 1:1 nib hides the difference
+                                coat.nib.angleRad = -0.785398f;
+                            }
+                            recipeModified = true;
+                        }
+                        if (coat.nib.shape != Folio::NibShape::Round) {
+                            recipeModified |= ImGui::SliderFloat("Nib Width : Thickness", &coat.nib.aspectRatio, 1.0f, 10.0f, "%.1f : 1");
+                            recipeModified |= ImGui::SliderAngle("Nib Angle", &coat.nib.angleRad, -90.0f, 90.0f);
+                            recipeModified |= ImGui::Checkbox("Nib Turns With The Stroke", &coat.nib.followPath);
+                        }
+                        if (coat.nib.shape == Folio::NibShape::Square) {
+                            recipeModified |= ImGui::SliderFloat("Corner Roundness", &coat.nib.roundness, 0.0f, 1.0f, "%.2f");
+                        }
                     }
 
                     recipeModified |= ImGui::SliderFloat("Width Scale", &coat.widthScale, 0.05f, 4.0f, "%.2fx");
@@ -323,7 +364,6 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

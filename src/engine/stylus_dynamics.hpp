@@ -145,24 +145,46 @@ public:
     }
 
     /**
-     * @brief Computes velocity thinning multiplier (hydrodynamic fountain pen simulation).
-     * @param speedMmPerSec Pen speed in mm/s.
-     * @param zoomScale Viewport zoom scale.
+     * @brief Speed thinning target: 1.0 up to the deadzone, then a smoothstep down to the minimum ratio.
+     * @param speedMmPerSec Pen speed in world mm/s.
+     * @param zoomScale Viewport zoom; speed * zoom is the speed of the hand on screen.
      * @param config Active inking configuration.
-     * @return Thinning factor in [minWidthMultiplier, 1.0].
+     * @return Width factor in [velocityMinWidthRatio, 1.0].
      */
     [[nodiscard]] static float ComputeVelocityThinning(float speedMmPerSec,
                                                        float zoomScale,
                                                        const InkingConfig& config) noexcept {
-        if (!config.dynamics.useVelocity || speedMmPerSec <= 0.0f) {
+        if (!config.dynamics.useVelocity) {
             return 1.0f;
         }
 
-        float speed = speedMmPerSec * zoomScale;
-        float maxSpeed = std::max(1.0f, config.dynamics.velocityThinningMaxSpeed);
-        float normalizedSpeed = std::clamp(speed / maxSpeed, 0.0f, 1.0f);
-        float minThin = std::clamp(config.dynamics.minWidthMultiplier, 0.01f, 1.0f);
-        return 1.0f - normalizedSpeed * (1.0f - minThin);
+        const float start = config.dynamics.velocityDeadzoneSpeed;
+        const float range = std::max(1.0f, config.dynamics.velocityThinningMaxSpeed - start);
+        const float t = std::clamp((speedMmPerSec * zoomScale - start) / range, 0.0f, 1.0f);
+        const float minThin = std::clamp(config.dynamics.velocityMinWidthRatio, 0.05f, 1.0f);
+        return 1.0f - (1.0f - minThin) * t * t * (3.0f - 2.0f * t);
+    }
+
+    /**
+     * @brief Moves the current width factor toward its speed target over distance travelled.
+     *
+     * Thins over a short distance and recovers over a long one, so the brief slowdown
+     * at a corner does not leave a bulge. A pen that is not moving changes nothing.
+     *
+     * @param flow Width factor at the previous point.
+     * @param segmentLengthMm World-space distance from the previous point.
+     * @return Width factor for this point.
+     */
+    [[nodiscard]] static float StepVelocityThinning(float flow,
+                                                    float speedMmPerSec,
+                                                    float segmentLengthMm,
+                                                    float zoomScale,
+                                                    const InkingConfig& config) noexcept {
+        const float target = ComputeVelocityThinning(speedMmPerSec, zoomScale, config);
+        const float distance = std::max(0.01f, target < flow ? config.dynamics.thinningDistanceMm
+                                                             : config.dynamics.recoveryDistanceMm);
+        const float alpha = 1.0f - std::exp(-segmentLengthMm * zoomScale / distance);
+        return flow + alpha * (target - flow);
     }
 
     /**

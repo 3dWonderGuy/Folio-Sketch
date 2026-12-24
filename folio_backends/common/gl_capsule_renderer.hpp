@@ -17,6 +17,7 @@
 #include <cstddef>
 #include "core/ink_stroke_data.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
+#include "engine/brush/brush_recipe.hpp"
 
 #if __has_include(<imgui.h>)
 #include <imgui.h>
@@ -57,6 +58,7 @@ struct CapsuleBrush {
     float grain        = 0.0f; ///< Procedural paper tooth strength [0.0, 1.0]
     float grainScale   = 1.5f; ///< Grain frequency in cells per millimetre
     bool  unionOverlap = false; ///< true: set-union coverage via offscreen MAX layer
+    CoatBlendMode blend = CoatBlendMode::Normal; ///< How the stroke mixes with what is under it
 };
 
 /**
@@ -116,6 +118,17 @@ public:
                      const CanvasTransform& transform, int vpWidth, int vpHeight,
                      const CapsuleBrush& brush = {}, bool singlePassWet = false,
                      const float* surfaceTransform = nullptr);
+
+    /**
+     * @brief Uploads and renders a recipe's instances coat by coat. A see-through coat is drawn as one
+     *        layer, so its overlapping segments do not darken into circles.
+     * @param coatEnds One past the last instance of each coat, from BuildBrushCapsules.
+     */
+    void RenderCoats(std::span<const CapsuleInstance> instances, std::span<const uint32_t> coatEnds,
+                     const CanvasTransform& transform, int vpWidth, int vpHeight,
+                     const CapsuleBrush& brush = {}, bool singlePassWet = false,
+                     const float* surfaceTransform = nullptr,
+                     std::span<const BrushCoatSpec> coats = {});
 
     /**
      * @brief Convenience helper: uploads points and immediately renders them.

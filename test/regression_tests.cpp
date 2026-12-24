@@ -1,9 +1,15 @@
+#include "pipelines/fill/ink_fill.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
+#include "engine/ink_engine.hpp"
+#include "engine/brush/brush_composer.hpp"
+#include "engine/effects/snow_simulation.hpp"
+#include "pipelines/fill/region_fill.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
 #include <cassert>
+#include <cstring>
 #include <cmath>
 
 int main() {
@@ -73,6 +79,404 @@ int main() {
         auto miss = Folio::StrokeCollisionEngine::HitTestStroke(segments, 50.0, 50.0, 1.0);
         assert(!miss.hit);
         std::cout << "  ✓ Test 4 Passed: Stroke collision engine hit-testing verified." << std::endl;
+    }
+
+    // Hold to snap: a resting pen turns a drawn square into its corners
+    {
+        Folio::InkEngine engine;
+        Folio::StrokeStyle style;
+        engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
+        const double corners[5][2] = { { 0, 0 }, { 40, 0 }, { 40, 40 }, { 0, 40 }, { 0, 0 } };
+        double time = 1.0;
+        for (int side = 0; side < 4; ++side) {
+            for (int i = 1; i <= 60; ++i) {
+                const double t = i / 60.0;
+                time += 1.0 / 240.0;
+                engine.AppendPoint(corners[side][0] + t * (corners[side + 1][0] - corners[side][0]),
+                                   corners[side][1] + t * (corners[side + 1][1] - corners[side][1]), 0.5f, time);
+            }
+        }
+        assert(engine.UpdateHoldToSnap(time + 0.1) < 1.0f);
+        assert(!engine.IsStrokeSnapped());
+        (void)engine.UpdateHoldToSnap(time + 1.0);
+        assert(engine.IsStrokeSnapped());
+        // After the snap, dragging resizes and rotates about the centre
+        const Folio::ShapeDefinition before = engine.GetSnappedShape();
+        const auto pen = before.center;
+        engine.AppendPoint(2.0 * 0.0 - pen.x, 2.0 * 0.0 - pen.y, 0.5f, time + 1.1); // twice as far from the centre
+        const Folio::ShapeDefinition after = engine.GetSnappedShape();
+        assert(after.width > 1.5 * before.width);
+        const auto finished = engine.FinishStroke();
+        assert(finished.modeledPoints.size() == 5);
+        assert(finished.shape.kind == Folio::ShapeKind::Rectangle);
+        std::cout << "  ✓ Hold-to-snap: square reduced to 5 points." << std::endl;
+    }
+
+    // Shapes keep their size through rotate and scale
+    {
+        Folio::ShapeDefinition s;
+        s.kind = Folio::ShapeKind::Rectangle;
+        s.center = {10.0, 10.0};
+        s.width = 40.0;
+        s.height = 20.0;
+        Folio::Point2D lo, hi;
+        Folio::RotateShape(s, 3.14159265358979 / 2.0);
+        Folio::ScaleShape(s, 2.0, 2.0);
+        Folio::ShapeBounds(s, lo, hi);
+        assert(std::abs((hi.x - lo.x) - 40.0) < 1e-6 && std::abs((hi.y - lo.y) - 80.0) < 1e-6);
+
+        s.kind = Folio::ShapeKind::Star;
+        const auto star = Folio::BuildOutline(s);
+        assert(star.size() == 10);
+        const auto again = Folio::BuildOutline(Folio::ShapeFromPolygon(Folio::ShapeKind::Star, star, s.rotationRad));
+        for (size_t i = 0; i < star.size(); ++i) assert(std::hypot(star[i].x - again[i].x, star[i].y - again[i].y) < 1e-6);
+        std::cout << "  ✓ Shapes: rotate, scale and rebuild from a polygon agree." << std::endl;
+    }
+
+    // Fill triangles cover exactly the enclosed area, also when concave or self-crossing
+    {
+        using Folio::Point2D;
+        const std::vector<Point2D> ell{{0, 0}, {20, 0}, {20, 10}, {10, 10}, {10, 20}, {0, 20}};
+        assert(std::abs(Folio::FillArea(ell) - 300.0) < 1e-3);
+        const std::vector<Point2D> bowtie{{0, 0}, {10, 10}, {10, 0}, {0, 10}};
+        assert(std::abs(Folio::FillArea(bowtie) - 50.0) < 1e-3);
+        std::vector<Point2D> pentagram;
+        for (int i = 0; i < 5; ++i) {
+            const double a = 4.0 * 3.14159265358979 * i / 5.0;
+            pentagram.push_back({10.0 * std::cos(a), 10.0 * std::sin(a)});
+        }
+        assert(Folio::PointInFill(pentagram, {0, 0}, Folio::FillRule::NonZero));
+        assert(!Folio::PointInFill(pentagram, {0, 0}, Folio::FillRule::EvenOdd));
+        assert(Folio::FillArea(pentagram) > Folio::FillArea(pentagram, Folio::FillRule::EvenOdd) + 1.0);
+
+        Folio::FillMesh mesh;
+        assert(Folio::TessellateFill(ell, Folio::FillRule::NonZero, 0xFF0000FFu, mesh, 0.25));
+        for (const auto& v : mesh.vertices) {
+            // The feather only ever grows outwards
+            if (v.colorRgba == 0u) assert(!Folio::PointInFill(ell, {v.x, v.y}));
+        }
+
+        const auto stroke = [](std::initializer_list<Point2D> pts) {
+            std::vector<Folio::StrokePoint> out;
+            for (const auto& p : pts) out.emplace_back(p.x, p.y, 0.5f);
+            return out;
+        };
+        std::vector<Point2D> loop;
+        assert(Folio::FindFillLoop(stroke({{0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 0.5}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 10.0);
+        // Crossing with tails on both sides: only the loop remains
+        assert(Folio::FindFillLoop(stroke({{-5, 0}, {20, 0}, {20, 20}, {0, 20}, {0, -5}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 1e-3);
+        // An end stopping just short of the stroke
+        assert(Folio::FindFillLoop(stroke({{0, -15}, {0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 0.6}}), 1.0, loop));
+        assert(std::abs(Folio::FillArea(loop) - 400.0) < 10.0);
+        // Open, straight back and forth, and tiny strokes give nothing
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {20, 0}, {20, 20}}), 1.0, loop));
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {30, 0}, {0, 0}}), 1.0, loop));
+        assert(!Folio::FindFillLoop(stroke({{0, 0}, {1, 0}, {1, 1}, {0, 0}}), 1.0, loop));
+        std::cout << "  ✓ Fill: triangulation and closed-loop detection." << std::endl;
+    }
+
+    // Fill styles stay inside the outline; line patterns leave gaps
+    {
+        using Folio::Point2D;
+        const std::vector<Point2D> ell{{0, 0}, {30, 0}, {30, 14}, {14, 14}, {14, 30}, {0, 30}};
+        Folio::InfillStyle style;
+        Folio::FillGeometry geometry;
+        for (int type = 1; type <= static_cast<int>(Folio::InfillType::RadialGradient); ++type) {
+            style.type = static_cast<Folio::InfillType>(type);
+            assert(Folio::BuildFill(ell, style, geometry));
+            assert(!geometry.mesh.indices.empty() || !geometry.lines.empty());
+            for (const auto& line : geometry.lines) {
+                const Point2D mid{0.5 * (line.pointA.x + line.pointB.x), 0.5 * (line.pointA.y + line.pointB.y)};
+                assert(Folio::PointInFill(ell, mid));
+            }
+            for (const auto& v : geometry.mesh.vertices) {
+                assert(v.x >= -1e-3f && v.x <= 30.001f && v.y >= -1e-3f && v.y <= 30.001f);
+            }
+        }
+
+        std::vector<Folio::StrokePoint> line;
+        for (int i = 0; i <= 100; ++i) line.emplace_back(i, 0.0, 0.5f);
+        const auto inked = [&](Folio::StrokePattern pattern) {
+            std::vector<Folio::CapsuleInstance> capsules;
+            Folio::InkEngine::BuildStrokeCapsules(line, 0xFF000000u, capsules, pattern, 0.5);
+            double length = 0.0;
+            for (const auto& c : capsules) length += std::hypot(c.pointB.x - c.pointA.x, c.pointB.y - c.pointA.y);
+            return std::pair<size_t, double>{capsules.size(), length};
+        };
+        assert(std::abs(inked(Folio::StrokePattern::Solid).second - 100.0) < 1e-3);
+        const auto dashed = inked(Folio::StrokePattern::Dashed); // 4 mm on, 2.25 mm off
+        assert(dashed.second > 55.0 && dashed.second < 75.0);
+        const auto dotted = inked(Folio::StrokePattern::Dotted); // a dot every 2.2 mm
+        assert(dotted.second < 1e-6 && dotted.first == 46);
+        const auto dashDot = inked(Folio::StrokePattern::DashDot);
+        assert(dashDot.second > 40.0 && dashDot.second < dashed.second);
+        std::cout << "  ✓ Fill styles and line patterns." << std::endl;
+    }
+
+    // Speed thinning: writing speed keeps full width, a fast stroke thins
+    {
+        const auto tipRadius = [](double speedMmPerSec) {
+            Folio::InkingConfig config;
+            config.dynamics.useVelocity = true;
+            config.prediction.enable = false;
+            Folio::InkEngine engine;
+            engine.SetConfig(config);
+
+            Folio::StrokeStyle style;
+            style.baseWidth = 1.0f;
+            style.usePressure = false;
+            style.useVelocity = true;
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, style);
+            for (int i = 1; i <= 120; ++i) {
+                const double t = i / 240.0;
+                engine.AppendPoint(speedMmPerSec * t, 0.0, 0.5f, 1.0 + t);
+            }
+            return engine.FinishStroke().modeledPoints.back().r;
+        };
+
+        assert(std::abs(tipRadius(30.0) - 0.5f) < 1e-3f);
+        assert(tipRadius(500.0) < 0.3f);
+        std::cout << "  ✓ Speed thinning: slow strokes unchanged, fast strokes thinned." << std::endl;
+    }
+
+    // A pause mid-stroke: its length must not change the ink, so the tip never settles and hooks
+    {
+        const auto turn = [](double pauseSec, bool samplesWhileResting) {
+            Folio::InkingConfig config;
+            config.prediction.enable = false;
+            Folio::InkEngine engine;
+            engine.SetConfig(config);
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, Folio::StrokeStyle{});
+            double t = 1.0, x = 0.0;
+            for (int i = 0; i < 20; ++i) engine.AppendPoint(x += 1.0, 0.0, 0.5f, t += 0.004);
+            const double resumeAt = t + pauseSec;
+            while (samplesWhileResting && t + 0.004 < resumeAt - 1e-9) engine.AppendPoint(x, 0.0, 0.5f, t += 0.004);
+            t = resumeAt;
+            for (int i = 1; i <= 20; ++i) engine.AppendPoint(x, i * 1.0, 0.5f, t += 0.004);
+            return engine.FinishStroke().modeledPoints;
+        };
+        for (const bool resting : {false, true}) {
+            const auto shortPause = turn(0.1, resting);
+            const auto longPause = turn(0.5, resting);
+            assert(shortPause.size() == longPause.size());
+            for (size_t i = 0; i < shortPause.size(); ++i) {
+                assert(std::hypot(shortPause[i].x - longPause[i].x, shortPause[i].y - longPause[i].y) < 0.01);
+            }
+            assert(longPause.back().timestampSec > 1.6); // points keep the pen's clock
+        }
+        std::cout << "  ✓ Pen pauses: the tip does not spring back during a rest." << std::endl;
+    }
+
+    // Brushes: waves keep their shape on sparse strokes, and a flat nib does not turn with the path
+    {
+        const auto presets = Folio::BrushComposer::CreateFolioPresets();
+        const auto build = [&](const char* name, double toX, double toY) {
+            const auto it = std::find_if(presets.begin(), presets.end(), [&](const auto& r) { return r.name == name; });
+            assert(it != presets.end());
+            const std::vector<Folio::StrokePoint> sparse{ { 0.0, 0.0, 1.5f, 0.8f }, { toX, toY, 1.5f, 0.8f } };
+            std::vector<Folio::CapsuleInstance> out;
+            Folio::InkEngine::BuildBrushCapsules(sparse, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *it, 0.0, out);
+            return out;
+        };
+
+        float highest = 0.0f;
+        for (const auto& c : build("Lace Ribbon", 60.0, 0.0)) highest = std::max(highest, std::abs(c.pointA.y));
+        assert(highest > 0.9f); // the strands swing 1.05 mm; two points alone would give a straight line
+
+        for (const auto& [x, y] : { std::pair{ 20.0, 0.0 }, std::pair{ 0.0, 20.0 }, std::pair{ 14.0, -14.0 } }) {
+            const auto nib = build("Calligraphy Chisel", x, y);
+            for (size_t i = 0; i < nib.size(); ++i) {
+                assert(std::abs((nib[i].pointB.x - nib[i].pointA.x) + (nib[i].pointB.y - nib[i].pointA.y)) < 1e-3f);
+                if (i > 0) assert(std::hypot(nib[i].pointA.x - nib[i - 1].pointA.x, nib[i].pointA.y - nib[i - 1].pointA.y)
+                                  <= nib[i].radii.x); // neighbouring stamps overlap: no gaps
+            }
+        }
+        for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
+
+        // Every preset survives being saved and loaded, and its box and outline cover what it draws
+        {
+            std::vector<Folio::StrokePoint> line;
+            for (int i = 0; i <= 60; ++i) line.emplace_back(2.0 * i, 8.0 * std::sin(i * 0.15), 1.25f, 0.8f, 0.0f, 0.0f, 0.01 * i);
+            for (const auto& recipe : presets) {
+                const std::string text = Folio::InkEngine::SaveBrush(recipe);
+                const auto loaded = Folio::InkEngine::LoadBrush(text);
+                assert(loaded && Folio::InkEngine::SaveBrush(*loaded) == text);
+                std::vector<Folio::CapsuleInstance> before, after;
+                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, recipe, 100.0, before, 1.0);
+                Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(20, 30, 40, 255), 2.5f, *loaded, 100.0, after, 1.0);
+                assert(before.size() == after.size());
+                assert(std::memcmp(before.data(), after.data(), before.size() * sizeof(Folio::CapsuleInstance)) == 0);
+
+                const auto box = Folio::InkEngine::ComputeBrushBounds(line, 2.5f, recipe);
+                const auto outline = Folio::InkEngine::BuildBrushOutline(line, 2.5f, recipe);
+                assert(!box.empty() && !outline.empty());
+                const auto drawn = outline.bounds();
+                assert(drawn.x0 >= box.x0 - 0.05 && drawn.x1 <= box.x1 + 0.05 && drawn.y0 >= box.y0 - 0.05 && drawn.y1 <= box.y1 + 0.05);
+                assert(box.width() - drawn.width() < 0.5 && box.height() - drawn.height() < 0.5);
+            }
+            // Text with line breaks, unknown keys, and things that are not brushes
+            Folio::BrushRecipe odd;
+            odd.name = "two\nlines \\ and = signs";
+            assert(Folio::InkEngine::LoadBrush(Folio::InkEngine::SaveBrush(odd))->name == odd.name);
+            assert(Folio::InkEngine::LoadBrush("folio-brush 1\nfuture=9\nopacity=0.5\n")->opacity == 0.5f);
+            assert(!Folio::InkEngine::LoadBrush("") && !Folio::InkEngine::LoadBrush("folio-brush 2\n"));
+        }
+
+        // Every nib shape keeps to its size: 4 mm wide, 1 mm thick, held flat
+        for (const auto shape : { Folio::NibShape::Oval, Folio::NibShape::Square, Folio::NibShape::Chisel }) {
+            Folio::BrushRecipe nib;
+            nib.usePressure = false;
+            nib.AddCoat("Nib").SetNib(shape, 4.0f, 0.0f);
+            const std::vector<Folio::StrokePoint> dot{ { 0.0, 0.0, 2.0f, 0.8f }, { 0.01, 0.0, 2.0f, 0.8f } };
+            std::vector<Folio::CapsuleInstance> stamp;
+            Folio::InkEngine::BuildBrushCapsules(dot, Folio::ColorRgba(0, 0, 0, 255), 4.0f, nib, 0.0, stamp);
+            float wide = 0.0f, tall = 0.0f;
+            for (const auto& cap : stamp) {
+                wide = std::max({ wide, std::abs(cap.pointA.x) + cap.radii.x, std::abs(cap.pointB.x) + cap.radii.y });
+                tall = std::max({ tall, std::abs(cap.pointA.y) + cap.radii.x, std::abs(cap.pointB.y) + cap.radii.y });
+            }
+            assert(std::abs(wide - 2.0f) < 0.05f && std::abs(tall - 0.5f) < 0.05f);
+        }
+
+        // Each coat reports where it ends, so a see-through one can be layered by itself
+        const auto shadow = std::find_if(presets.begin(), presets.end(), [](const auto& r) { return r.name == "3D Drop Shadow"; });
+        const std::vector<Folio::StrokePoint> line{ { 0.0, 0.0, 1.5f, 0.8f }, { 10.0, 0.0, 1.5f, 0.8f } };
+        std::vector<Folio::CapsuleInstance> out;
+        std::vector<uint32_t> ends;
+        Folio::InkEngine::BuildBrushCapsules(line, Folio::ColorRgba(0, 0, 0, 255), 3.0f, *shadow, 0.0, out, 0.0, &ends);
+        assert(ends.size() == shadow->coats.size() && ends.back() == out.size());
+        assert((out.front().colorRgba >> 24) < 255u && (out.back().colorRgba >> 24) == 255u);
+        std::cout << "  ✓ Brushes: waves on sparse strokes, flat nib, preset list." << std::endl;
+    }
+
+    // Snow: lands on ink, vanishes over nothing, falls again when the ink goes
+    {
+        const std::vector<Folio::StrokePoint> cloud{ { 0.0, 0.0, 1.0f, 0.8f }, { 100.0, 0.0, 1.0f, 0.8f } };
+        Folio::SnowSimulation snow;
+        snow.settings.maxFallMm = 80.0f;
+        const auto scene = [&](bool ground) {
+            snow.BeginScene();
+            snow.AddCloud(cloud, 3.0f);
+            if (ground) snow.AddSolid({ -10.0, 40.0 }, { 110.0, 40.0 }, 1.0f);
+            snow.EndScene();
+        };
+        const auto run = [&](double seconds) { for (double t = 0.0; t < seconds; t += 0.05) snow.Step(0.05); };
+        std::vector<Folio::CapsuleInstance> flakes;
+
+        scene(false);
+        run(20.0);
+        snow.BuildInstances(flakes);
+        assert(snow.SettledCount() == 0 && snow.FallingCount() > 50);
+        for (const auto& f : flakes) assert(f.pointA.y < 3.0f + 80.0f + 1.0f);
+
+        scene(true);
+        run(60.0);
+        snow.BuildInstances(flakes, false);
+        assert(snow.SettledCount() > 100);
+        float highest = 40.0f;
+        for (const auto& f : flakes) {
+            assert(f.pointA.y < 40.0f);
+            highest = std::min(highest, f.pointA.y);
+        }
+        assert(highest > 40.0f - 2.0f - snow.settings.maxPileMm); // heaps stop at the depth limit
+
+        // Heavy snow, so flakes often arrive where another one is just settling
+        snow.settings.flakesPerSecPer100Mm = 400.0f;
+        for (int frame = 0; frame < 200; ++frame) {
+            run(0.1);
+            snow.BuildInstances(flakes); // flakes in the air as well
+            for (const auto& f : flakes) assert(f.pointA.y < 40.0f); // nothing leaks through the ink
+        }
+
+        const size_t settled = snow.SettledCount();
+        scene(false);
+        assert(snow.SettledCount() == 0 && snow.FallingCount() >= settled);
+        std::cout << "  ✓ Snow: collects on ink, vanishes over nothing, falls when the ink is removed." << std::endl;
+    }
+
+    // Paint bucket: areas made of several strokes, small gaps, islands, unbounded space
+    {
+        std::vector<Folio::FillBarrier> ink;
+        const auto line = [&](double x0, double y0, double x1, double y1, uint32_t id) {
+            ink.push_back({ { x0, y0 }, { x1, y1 }, 0.5, id });
+        };
+        const auto ring = [&](double cx, double cy, double r, uint32_t id) {
+            for (int i = 0; i < 48; ++i) {
+                const double a = i * 0.1309, b = (i + 1) * 0.1309;
+                line(cx + r * std::cos(a), cy + r * std::sin(a), cx + r * std::cos(b), cy + r * std::sin(b), id);
+            }
+        };
+        // A 40 x 30 box of four strokes that miss each other by 1 mm at one corner
+        line(0, 0, 40, 0, 1);
+        line(40, 0, 40, 30, 2);
+        line(40, 30, 0, 30, 3);
+        line(0, 30, 0, 2, 4);
+        auto area = Folio::FindFillRegion(ink, { 10, 10 });
+        assert(area.status == Folio::RegionStatus::Ok && area.holes.empty());
+        assert(area.areaMm2 > 1100.0 && area.areaMm2 < 1220.0);
+        assert((area.sources == std::vector<uint32_t>{ 1, 2, 3, 4 }));
+        assert(Folio::FindFillRegion(ink, { 60, 10 }).status == Folio::RegionStatus::Unbounded);
+        assert(Folio::FindFillRegion(ink, { 10, 0 }).status == Folio::RegionStatus::OnInk);
+        assert(Folio::FindFillRegion(ink, { 10, 10 }, { .maxAreaMm2 = 500.0 }).status == Folio::RegionStatus::TooBig);
+
+        ring(30, 15, 1.5, 5); // too small to matter: painted over
+        assert(Folio::FindFillRegion(ink, { 10, 10 }).holes.empty());
+        ring(15, 15, 6.0, 6); // left empty
+        area = Folio::FindFillRegion(ink, { 5, 5 });
+        assert(area.holes.size() == 1);
+        const auto shape = Folio::ShapeFromRegion(area);
+        Folio::FillGeometry fill;
+        assert(Folio::BuildFill(Folio::BuildOutline(shape), { .type = Folio::InfillType::Solid }, fill, 0.0,
+                                Folio::BuildHoles(shape)));
+        double covered = 0.0;
+        for (size_t i = 0; i < fill.mesh.indices.size(); i += 3) {
+            const auto &a = fill.mesh.vertices[fill.mesh.indices[i]], &b = fill.mesh.vertices[fill.mesh.indices[i + 1]],
+                       &c = fill.mesh.vertices[fill.mesh.indices[i + 2]];
+            covered += 0.5 * std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+        }
+        assert(std::abs(covered - area.areaMm2) < 0.05 * area.areaMm2);
+
+        ink.erase(ink.begin() + 1); // no right side any more
+        assert(Folio::FindFillRegion(ink, { 5, 5 }).status == Folio::RegionStatus::Unbounded);
+        // A 20 degree corner is filled to its tip, and a tap in a space narrower than the gap fills it
+        ink.clear();
+        line(0, 0, 40, 0, 1);
+        line(40, 0, 40, 14.56, 2);
+        line(40, 14.56, 0, 0, 3);
+        area = Folio::FindFillRegion(ink, { 30, 5 });
+        assert(area.status == Folio::RegionStatus::Ok);
+        assert(Folio::PointInFill(area.outline, { 4.5, 0.8 }));
+        ink.clear();
+        line(0, 0, 30, 0, 1);
+        line(30, 0, 30, 2.2, 2);
+        line(30, 2.2, 0, 2.2, 3);
+        line(0, 2.2, 0, 0, 4);
+        area = Folio::FindFillRegion(ink, { 15, 1.1 });
+        assert(area.status == Folio::RegionStatus::Ok && area.areaMm2 > 30.0);
+        // No slivers where lines cross: every visible spot up to the ink is painted, at several angles
+        for (const double degrees : { 15.0, 35.0, 60.0, 80.0 }) {
+            for (const double radius : { 0.3, 1.2 }) {
+                const double t = std::tan(degrees * 3.14159265 / 180.0);
+                const std::vector<Folio::FillBarrier> cross{ { { -5, 0 }, { 45, 0 }, radius, 1 },
+                                                             { { -5, -5 * t }, { 30, 30 * t }, radius, 2 },
+                                                             { { 25, -5 }, { 25, 30 * t + 5 }, radius, 3 } };
+                const auto wedge = Folio::FindFillRegion(cross, { 22, 11 * t });
+                assert(wedge.status == Folio::RegionStatus::Ok);
+                int bare = 0;
+                for (double x = 0.0; x < 25.0; x += 0.1) {
+                    for (double y = 0.0; y < 25.0 * t; y += 0.1) {
+                        const double fromFloor = y, fromSlope = (x * t - y) / std::sqrt(1.0 + t * t), fromWall = 25.0 - x;
+                        if (std::min({ fromFloor, fromSlope, fromWall }) < radius + 0.1) continue; // under ink, or too thin to see
+                        bare += !Folio::PointInFill(wedge.outline, { x, y });
+                    }
+                }
+                if (bare) std::cout << "    bare spots at " << degrees << " deg, r=" << radius << ": " << bare << std::endl;
+                assert(bare == 0);
+            }
+        }
+        std::cout << "  ✓ Paint bucket: several strokes, gaps, holes, unbounded and oversize areas." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

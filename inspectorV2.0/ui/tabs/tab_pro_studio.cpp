@@ -16,12 +16,7 @@
 namespace Folio::V2 {
 
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("7. Pro Studio (Materials)")) {
-        if (gui.currentWorkspaceTab != 6) {
-            gui.currentWorkspaceTab = 6;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 6) {
         auto& material = layerManager.GetCanvasMaterial();
         auto& brush = layerManager.GetActiveRasterBrush();
         auto& style = layerManager.GetActiveStyle();
@@ -129,7 +124,7 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
         ImGui::Columns(1);
 
         ImGui::SeparatorText("Size, Pigment & Tip Silhouette");
-        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.baseWidth, 1.0f, 60.0f, "%.1f mm");
+        brushModified |= ImGui::SliderFloat("Brush Size (mm)", &style.baseWidth, 0.2f, 16.0f, "%.2f mm");
 
         float col[3] = {
             static_cast<float>(style.color.r) / 255.0f,
@@ -188,7 +183,6 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

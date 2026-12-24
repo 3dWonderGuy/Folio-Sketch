@@ -1,7 +1,7 @@
 /**
  * =========================================================================================
  * @file inspectorV2.0/ui/diagnostics_overlay.cpp
- * @brief Canvas Background DrawList Diagnostics (Splines, Predictions, Nodes, Shapes)
+ * @brief Canvas Background DrawList Diagnostics (Splines, Predictions, Nodes, Shapes; the grid is part of the canvas)
  * =========================================================================================
  */
 
@@ -15,7 +15,7 @@
 
 namespace Folio::V2 {
 
-void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight, bool drawBackgroundGrid) {
+void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight) {
     ImDrawList* bgDrawList = ImGui::GetBackgroundDrawList();
     ImGuiIO& io = ImGui::GetIO();
     const auto& canvas = layerManager.GetCanvasState();
@@ -26,35 +26,10 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
     float scaleY = (static_cast<float>(fbHeight) / winH);
 
     auto toScreen = [&](float wx, float wy) -> ImVec2 {
-        float sx = wx * canvas.zoom + canvas.panX;
-        float sy = wy * canvas.zoom + canvas.panY;
+        float sx = wx * canvas.Scale() + canvas.panX;
+        float sy = wy * canvas.Scale() + canvas.panY;
         return ImVec2(sx / scaleX, sy / scaleY);
     };
-
-    // 0. Blueprint Background Grid
-    if (drawBackgroundGrid) {
-        float panScreenX = canvas.panX / scaleX;
-        float panScreenY = canvas.panY / scaleY;
-
-        const float stepPx = std::clamp(50.0f * canvas.zoom, 16.0f, 200.0f);
-        const ImU32 gridCol = IM_COL32(36, 42, 52, 220);
-        float startX = std::fmod(panScreenX, stepPx);
-        float startY = std::fmod(panScreenY, stepPx);
-        if (startX < 0.0f) startX += stepPx;
-        if (startY < 0.0f) startY += stepPx;
-
-        for (float x = startX; x < winW; x += stepPx) {
-            bgDrawList->AddLine(ImVec2(x, 0.0f), ImVec2(x, winH), gridCol, 1.0f);
-        }
-        for (float y = startY; y < winH; y += stepPx) {
-            bgDrawList->AddLine(ImVec2(0.0f, y), ImVec2(winW, y), gridCol, 1.0f);
-        }
-    }
-
-    // Workspace 5 (Canvas & Document) is pure artwork mode: skip all testbed diagnostic overlays
-    if (gui.currentWorkspaceTab == 4) {
-        return;
-    }
 
     auto& liveEngine = layerManager.GetLiveEngine();
     const auto& livePoints = liveEngine.GetLiveModeledPoints();
@@ -125,7 +100,7 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
         const ImU32 discCol = IM_COL32(255, 165, 60, 175);
         for (const auto& pt : activeCenterline) {
             ImVec2 center = toScreen(static_cast<float>(pt.x), static_cast<float>(pt.y));
-            float rScreen = std::max(1.0f, pt.r * canvas.zoom);
+            float rScreen = std::max(1.0f, pt.r * canvas.Scale());
             bgDrawList->AddCircle(center, rScreen, discCol, 24, 1.0f);
         }
     }
@@ -168,7 +143,34 @@ void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManage
     // 8. Shape Snapping & Recognition Overlays (Workspace 4)
     if (gui.currentWorkspaceTab == 3 && (gui.showRecognizedShapeOverlay || gui.showShapeBoundingBox) && !activeCenterline.empty()) {
         const auto activeConfig = liveEngine.GetConfig();
-        Folio::ShapeRecognitionResult shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
+
+        // Chord from start to pen, plus a red dot where the stroke last stopped counting as a line
+        const auto& first = activeCenterline.front();
+        float travelled = 0.0f;
+        bool isLine = true;
+        size_t brokeAt = 0;
+        for (size_t i = 1; i < activeCenterline.size(); ++i) {
+            const auto& p = activeCenterline[i];
+            travelled += static_cast<float>(std::hypot(p.x - activeCenterline[i - 1].x, p.y - activeCenterline[i - 1].y));
+            const float chord = static_cast<float>(std::hypot(p.x - first.x, p.y - first.y));
+            if (chord < 3.0f) continue; // too short to judge
+            const bool passes = (travelled - chord) / chord <= activeConfig.shapeSnapping.lineStraightnessRatio;
+            if (isLine && !passes) brokeAt = i;
+            if (passes) brokeAt = 0;
+            isLine = passes;
+        }
+        const ImVec2 chordStart = toScreen(static_cast<float>(first.x), static_cast<float>(first.y));
+        const ImVec2 chordEnd = toScreen(static_cast<float>(activeCenterline.back().x),
+                                         static_cast<float>(activeCenterline.back().y));
+        bgDrawList->AddLine(chordStart, chordEnd, IM_COL32(255, 255, 255, 150), 1.0f);
+        if (brokeAt > 0) {
+            bgDrawList->AddCircleFilled(toScreen(static_cast<float>(activeCenterline[brokeAt].x),
+                                                 static_cast<float>(activeCenterline[brokeAt].y)),
+                                        9.0f, IM_COL32(255, 60, 60, 255), 16);
+        }
+
+        Folio::ShapeRecognitionResult shapeResult; // stays empty once the ink already is the shape
+        if (!layerManager.IsStrokeSnapped()) shapeResult = Folio::InkEngine::RecognizeShape(activeCenterline, activeConfig);
         if (shapeResult.type != Folio::RecognizedShapeType::None) {
             if (gui.showRecognizedShapeOverlay && shapeResult.syntheticPoints.size() >= 2) {
                 const ImU32 cyanGreenCol = IM_COL32(0, 255, 190, 235);

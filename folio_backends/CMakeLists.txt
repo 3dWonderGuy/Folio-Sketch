@@ -8,12 +8,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(FOLIO_BACKENDS_COMMON_SOURCES
     common/gl_capsule_renderer.cpp
     common/gl_raster_dab_renderer.cpp
+    common/gl_fill_renderer.cpp
     common/display_surface_transform.cpp
 )
 
 set(FOLIO_BACKENDS_COMMON_HEADERS
     common/gl_capsule_renderer.hpp
     common/gl_raster_dab_renderer.hpp
+    common/gl_fill_renderer.hpp
     common/display_surface_transform.hpp
     common/surface_presenter.hpp
 )
@@ -38,11 +40,13 @@ else()
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         desktop/desktop_presenter.cpp
         sdl_gpu/sdl_gpu_presenter.cpp
+        sdl_gpu/sdl_gpu_ink_renderer.cpp
     )
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         desktop/desktop_presenter.hpp
         sdl_gpu/sdl_gpu_presenter.hpp
-        sdl_gpu/capsule_shaders_spv.hpp
+        sdl_gpu/sdl_gpu_ink_renderer.hpp
+        sdl_gpu/sdl_gpu_shaders.hpp
     )
 endif()
 

@@ -7,20 +7,65 @@
 
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
+#include "engine/stylus_dynamics.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 namespace Folio::V2 {
+namespace {
+
+/// Raw pen pressure (x) against calibrated pressure (y), with the last stroke's samples marked on the curve
+void RenderPressureCurve(const LayerManager& layerManager, const InkingConfig& config, float baseWidth) {
+    const float side = std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 14.0f);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(p0.x + side, p0.y + side);
+    const auto toScreen = [&](float x, float y) { return ImVec2(p0.x + x * side, p1.y - y * side); };
+
+    ImGui::InvisibleButton("pressureCurve", ImVec2(side, side));
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(p0, p1, IM_COL32(20, 24, 32, 255));
+    for (int i = 1; i < 4; ++i) {
+        const float f = 0.25f * static_cast<float>(i);
+        draw->AddLine(toScreen(f, 0.0f), toScreen(f, 1.0f), IM_COL32(255, 255, 255, 25));
+        draw->AddLine(toScreen(0.0f, f), toScreen(1.0f, f), IM_COL32(255, 255, 255, 25));
+    }
+    draw->AddLine(toScreen(0.0f, 0.0f), toScreen(1.0f, 1.0f), IM_COL32(255, 255, 255, 60)); // linear reference
+
+    constexpr int kSteps = 128;
+    ImVec2 curve[kSteps + 1];
+    for (int i = 0; i <= kSteps; ++i) {
+        const float x = static_cast<float>(i) / kSteps;
+        curve[i] = toScreen(x, StylusDynamics::EvaluatePressure(x, config));
+    }
+    draw->AddPolyline(curve, kSteps + 1, IM_COL32(255, 215, 40, 255), 0, 2.5f);
+
+    for (const auto& s : layerManager.GetGraphRawSamples()) {
+        const float x = std::clamp(s.pressure, 0.0f, 1.0f);
+        draw->AddCircleFilled(toScreen(x, StylusDynamics::EvaluatePressure(x, config)), 3.0f, IM_COL32(255, 90, 90, 200));
+    }
+    draw->AddRect(p0, p1, IM_COL32(120, 160, 200, 140));
+
+    // Same mapping as the engine: calibrated pressure picks a width between the min and max ratios
+    const float minFrac = std::min(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier);
+    const float maxFrac = std::max(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier);
+    const auto widthMm = [&](float raw) {
+        return baseWidth * (minFrac + StylusDynamics::EvaluatePressure(raw, config) * (maxFrac - minFrac));
+    };
+    if (ImGui::IsItemHovered()) {
+        const float x = std::clamp((ImGui::GetMousePos().x - p0.x) / side, 0.0f, 1.0f);
+        ImGui::SetTooltip("raw %.2f -> %.2f (%.2f mm)", x, StylusDynamics::EvaluatePressure(x, config), widthMm(x));
+    }
+    ImGui::TextDisabled("Across: raw pen pressure. Up: after the curve.");
+    ImGui::TextDisabled("Red dots: pressures used in your last stroke.");
+    ImGui::Text("Width: %.2f mm light, %.2f mm half, %.2f mm full", widthMm(0.0f), widthMm(0.5f), widthMm(1.0f));
+}
+
+} // namespace
 
 void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw) {
-    if (ImGui::BeginTabItem("2. Width & Dynamics")) {
-        if (gui.currentWorkspaceTab != 1) {
-            gui.currentWorkspaceTab = 1;
-            needsRedraw = true;
-        }
-
+    if (gui.currentWorkspaceTab == 1) {
         auto& liveEngine = layerManager.GetLiveEngine();
         auto config = liveEngine.GetConfig();
         auto& style = layerManager.GetActiveStyle();
@@ -30,90 +75,122 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
         ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "Dynamic Radius (r_i) Evaluation & Width Curve");
 
         ImGui::SeparatorText("Dynamic Inputs");
-        if (ImGui::Checkbox("usePressure", &config.dynamics.usePressure)) {
+        if (ImGui::Checkbox("Pressure Thinning", &config.dynamics.usePressure)) {
             style.usePressure = config.dynamics.usePressure;
             configDirty = true;
         }
+        HelpTooltip("Varies stroke thickness based on how hard you press the stylus against the screen.");
         ImGui::SameLine();
-        if (ImGui::Checkbox("useVelocity", &config.dynamics.useVelocity)) {
+        if (ImGui::Checkbox("Velocity Thinning", &config.dynamics.useVelocity)) {
             style.useVelocity = config.dynamics.useVelocity;
             configDirty = true;
         }
+        HelpTooltip("Thins the stroke as the pen moves faster, simulating reduced ink flow during quick flicks (never thicker than 100%).");
         ImGui::SameLine();
-        if (ImGui::Checkbox("useTilt", &config.dynamics.useTilt)) {
+        if (ImGui::Checkbox("Tilt", &config.dynamics.useTilt)) {
             style.useTilt = config.dynamics.useTilt;
             configDirty = true;
         }
+        HelpTooltip("Widens the stroke when you tilt the stylus sideways, like shading with the edge of a pencil.");
 
         if (config.dynamics.useTilt) {
             configDirty |= ImGui::SliderFloat("maxTiltWidthMultiplier", &config.dynamics.maxTiltWidthMultiplier, 1.0f, 5.0f, "%.2f");
+            HelpTooltip("Maximum width multiplier reached when the stylus is tilted flat to tiltMaxAngle.");
             float tiltDeadDeg = config.dynamics.tiltDeadzoneRad * 57.2957795f;
             if (ImGui::SliderFloat("tiltDeadzone (deg)", &tiltDeadDeg, 0.0f, 45.0f, "%.1f°")) {
                 config.dynamics.tiltDeadzoneRad = tiltDeadDeg / 57.2957795f;
                 configDirty = true;
             }
+            HelpTooltip("Tilt angle from vertical below which tilt widening is ignored, so normal upright writing stays crisp.");
             float tiltMaxDeg = config.dynamics.tiltMaxAngleRad * 57.2957795f;
             if (ImGui::SliderFloat("tiltMaxAngle (deg)", &tiltMaxDeg, 30.0f, 85.0f, "%.1f°")) {
                 config.dynamics.tiltMaxAngleRad = tiltMaxDeg / 57.2957795f;
                 configDirty = true;
             }
+            HelpTooltip("Tilt angle at which stroke width reaches full maxTiltWidthMultiplier.");
         }
 
-        ImGui::SeparatorText("Thickness & Ratio Bounds");
-        styleDirty  |= ImGui::SliderFloat("baseWidth (px)", &style.baseWidth, 0.5f, 50.0f, "%.2f px");
+        ImGui::SeparatorText("Pressure Width Bounds");
+        styleDirty  |= ImGui::SliderFloat("baseWidth (mm)", &style.baseWidth, 0.1f, 13.0f, "%.2f mm");
+        HelpTooltip("Nominal pen diameter before pressure, velocity, or tilt scaling is applied.");
         configDirty |= ImGui::SliderFloat("minWidthRatio", &config.dynamics.minWidthMultiplier, 0.05f, 1.0f, "%.2f");
+        HelpTooltip("Minimum fraction of baseWidth at zero stylus pressure.");
         configDirty |= ImGui::SliderFloat("maxWidthRatio", &config.dynamics.maxWidthMultiplier, 0.5f, 4.0f, "%.2f");
-        configDirty |= ImGui::SliderFloat("velocityMaxClamp", &config.dynamics.velocityThinningMaxSpeed, 50.0f, 3500.0f, "%.0f px/s");
-        configDirty |= ImGui::SliderFloat("Width EMA Smoothing Factor", &config.dynamics.widthSmoothingEma, 0.01f, 1.0f, "%.2f");
-        configDirty |= ImGui::SliderFloat("Velocity EMA Smoothing Factor", &config.dynamics.velocitySmoothingEma, 0.01f, 1.0f, "%.2f");
+        HelpTooltip("Maximum fraction of baseWidth at full (100%) stylus pressure.");
+
+        ImGui::SeparatorText("Velocity Thinning (on-screen mm)");
+        auto& dyn = config.dynamics;
+        const char* current = "Custom";
+        for (const auto& p : kSpeedThinningPresets) {
+            if (dyn.velocityDeadzoneSpeed == p.startSpeed && dyn.velocityThinningMaxSpeed == p.fullSpeed &&
+                dyn.velocityMinWidthRatio == p.minWidthRatio && dyn.speedSmoothingMs == p.speedSmoothingMs &&
+                dyn.thinningDistanceMm == p.thinningDistanceMm && dyn.recoveryDistanceMm == p.recoveryDistanceMm) {
+                current = p.name;
+            }
+        }
+        if (ImGui::BeginCombo("Preset", current)) {
+            for (const auto& p : kSpeedThinningPresets) {
+                if (ImGui::Selectable(p.name, current == p.name)) {
+                    dyn.velocityDeadzoneSpeed = p.startSpeed;
+                    dyn.velocityThinningMaxSpeed = p.fullSpeed;
+                    dyn.velocityMinWidthRatio = p.minWidthRatio;
+                    dyn.speedSmoothingMs = p.speedSmoothingMs;
+                    dyn.thinningDistanceMm = p.thinningDistanceMm;
+                    dyn.recoveryDistanceMm = p.recoveryDistanceMm;
+                    dyn.useVelocity = style.useVelocity = true;
+                    configDirty = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        configDirty |= ImGui::SliderFloat("Start Speed", &config.dynamics.velocityDeadzoneSpeed, 0.0f, 300.0f, "%.0f mm/s");
+        HelpTooltip("Writing at or below this speed keeps full width.");
+        configDirty |= ImGui::SliderFloat("Full Thinning Speed", &config.dynamics.velocityThinningMaxSpeed, 50.0f, 800.0f, "%.0f mm/s");
+        HelpTooltip("Speed at which the line reaches its thinnest.");
+        configDirty |= ImGui::SliderFloat("Min Width Ratio", &config.dynamics.velocityMinWidthRatio, 0.05f, 1.0f, "%.2f");
+        HelpTooltip("Width of the fastest strokes, as a fraction of normal.");
+        configDirty |= ImGui::SliderFloat("Speed Filter", &config.dynamics.speedSmoothingMs, 0.0f, 100.0f, "%.0f ms");
+        HelpTooltip("Averages pen speed over this time. Raise it if the width flickers thick/thin; too high and width reacts late.");
+        configDirty |= ImGui::SliderFloat("Thinning Distance", &config.dynamics.thinningDistanceMm, 0.2f, 20.0f, "%.1f mm");
+        HelpTooltip("Pen travel over which the line thins. Shorter reacts faster.");
+        configDirty |= ImGui::SliderFloat("Recovery Distance", &config.dynamics.recoveryDistanceMm, 2.0f, 100.0f, "%.0f mm");
+        HelpTooltip("Pen travel over which it fattens again. Longer hides corner bulges.");
+
+        RenderStrokeGraphs(layerManager, needsRedraw);
 
         ImGui::SeparatorText("Digitizer Pressure Curve");
         configDirty |= ImGui::Checkbox("enablePressureCurve", &config.calibration.enablePressureCurve);
+        HelpTooltip("Remaps raw hardware stylus pressure through a deadzone, saturation ceiling, and gamma response curve.");
         if (config.calibration.enablePressureCurve) {
             configDirty |= ImGui::SliderFloat("Pressure Gamma", &config.calibration.pressureGamma, 0.25f, 3.0f, "%.2f");
+            HelpTooltip("Bends the pressure response: < 1.0 makes light touches thicker; > 1.0 requires firmer pressure to widen.");
             configDirty |= ImGui::SliderFloat("Pressure Deadzone Min", &config.calibration.pressureDeadzoneMin, 0.0f, 0.25f, "%.3f");
+            HelpTooltip("Raw pressure values below this are clamped to 0, suppressing accidental heavy starts or digitizer noise.");
             configDirty |= ImGui::SliderFloat("Pressure Saturation Max", &config.calibration.pressureSaturationMax, 0.50f, 1.0f, "%.3f");
+            HelpTooltip("Raw pressure values above this map to 100%, so you don't have to press dangerously hard to reach full width.");
         }
 
-        ImGui::SeparatorText("Acceleration & Corner Compensation");
-        if (ImGui::Button("Reset Dynamics to Recommended Defaults")) {
-            config.dynamics.useAccelerationFiltering = true;
-            config.dynamics.maxAccelerationMmPerSec2 = 3500.0f;
-            config.dynamics.maxDecelerationMmPerSec2 = 2500.0f;
-            config.dynamics.useCornerCompensation = true;
-            config.dynamics.cornerCompensationThresholdRad = 0.52359877f;
-            config.dynamics.enableSpatialSlopeClamping = true;
-            config.dynamics.maxRadiusSlopePerMm = 0.35f;
-            configDirty = true;
-        }
-        configDirty |= ImGui::Checkbox("useAccelerationFiltering", &config.dynamics.useAccelerationFiltering);
-        ImGui::SameLine();
-        configDirty |= ImGui::Checkbox("useCornerCompensation", &config.dynamics.useCornerCompensation);
-        configDirty |= ImGui::SliderFloat("maxAcceleration", &config.dynamics.maxAccelerationMmPerSec2, 500.0f, 10000.0f, "%.0f");
-        configDirty |= ImGui::SliderFloat("maxDeceleration", &config.dynamics.maxDecelerationMmPerSec2, 500.0f, 10000.0f, "%.0f");
-        float cornerDeg = config.dynamics.cornerCompensationThresholdRad * 57.2957795f;
-        if (ImGui::SliderFloat("cornerThreshold (deg)", &cornerDeg, 5.0f, 90.0f, "%.1f°")) {
-            config.dynamics.cornerCompensationThresholdRad = cornerDeg / 57.2957795f;
-            configDirty = true;
-        }
-        configDirty |= ImGui::Checkbox("enableSpatialSlopeClamping", &config.dynamics.enableSpatialSlopeClamping);
-        if (config.dynamics.enableSpatialSlopeClamping) {
-            configDirty |= ImGui::SliderFloat("maxRadiusSlope (dr/ds)", &config.dynamics.maxRadiusSlopePerMm, 0.05f, 1.0f, "%.2f");
-        }
+        RenderPressureCurve(layerManager, config, style.baseWidth);
 
         ImGui::SeparatorText("Gaussian Peak Smoothing & Tail Taper");
         configDirty |= ImGui::Checkbox("enableGaussianRadiusSmoothing", &config.dynamics.enableGaussianRadiusSmoothing);
+        HelpTooltip("After pen-up, smoothly averages stroke radii along arc length to turn sharp width spikes into gentle hills.");
         if (config.dynamics.enableGaussianRadiusSmoothing) {
             configDirty |= ImGui::SliderFloat("Gaussian Sigma", &config.dynamics.radiusSmoothingKernelSigmaMm, 0.5f, 15.0f, "%.1f");
+            HelpTooltip("Spatial spread of the Gaussian smoothing kernel along the stroke. Larger = broader, softer width transitions.");
             configDirty |= ImGui::SliderInt("Smoothing Passes", &config.dynamics.radiusSmoothingPasses, 1, 5);
+            HelpTooltip("How many times the Gaussian radius smoothing pass is repeated on the finished stroke.");
         }
         configDirty |= ImGui::SliderFloat("tailTaperLength (mm)", &config.dynamics.tailTaperLengthMm, 0.0f, 20.0f, "%.1f mm");
+        HelpTooltip("Distance at the end of a finished stroke over which the width tapers down to a fine tip (0 = disabled).");
         if (config.dynamics.tailTaperLengthMm > 0.0f) {
             configDirty |= ImGui::SliderFloat("tailTaperPower", &config.dynamics.tailTaperPower, 0.5f, 3.0f, "%.2f");
+            HelpTooltip("Shape of the tail taper: 1.0 = linear wedge, > 1.0 = faster drop-off near the very end.");
         }
 
         ImGui::SeparatorText("Radius Overlays & Width Curve Plot");
         ImGui::Checkbox("Show Hollow Radius Discs (r_i)", &gui.showRadiusDiscs);
+        HelpTooltip("Draws hollow circles at each modeled point showing the exact evaluated radius (r_i).");
 
         // Compute arc-length parameterized radius profile for PlotLines
         const auto& ptsForPlot = layerManager.IsLiveInkingActive() ? liveEngine.GetLiveModeledPoints() : layerManager.GetLastFinishedPoints();
@@ -179,7 +256,6 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
             needsRedraw = true;
         }
 
-        ImGui::EndTabItem();
     }
 }
 

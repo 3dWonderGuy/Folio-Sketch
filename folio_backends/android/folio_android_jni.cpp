@@ -133,6 +133,17 @@ Java_org_foliosketch_android_FolioNativeBridge_nativeIngestPacket(
 }
 
 JNIEXPORT void JNICALL
+Java_org_foliosketch_android_FolioNativeBridge_nativePenLifting(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle)
+{
+    if (!handle) return;
+    const auto& cb = Folio::Backends::GetAndroidHostCallbacks();
+    if (cb.onPenLifting) {
+        cb.onPenLifting();
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_org_foliosketch_android_FolioNativeBridge_nativeRenderWet(
     JNIEnv* env, jclass /*clazz*/,
     jlong handle, jint width, jint height, jfloatArray surfaceTransform)

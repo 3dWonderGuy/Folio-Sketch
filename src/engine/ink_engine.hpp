@@ -27,6 +27,8 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
+#include <optional>
 
 #include "pipelines/vector/ink_path.hpp"
 #include "pipelines/vector/ink_generator.hpp"
@@ -52,6 +54,7 @@ class InkPhysicsBridge;
  */
 struct FinishedStrokeData {
     std::vector<Segment1D>       liveSegments;
+    ShapeDefinition              shape;            ///< Set when the stroke was snapped to a shape
     std::vector<StrokePoint>     rawModeledPoints; ///< Modeler points before simplification / Gaussian smoothing
     std::vector<StrokePoint>     modeledPoints;    ///< Post-processed centerline points
 
@@ -134,6 +137,41 @@ public:
      */
     void CancelStroke();
 
+    /// Removes the predicted tail until the next point arrives (the pen is lifting)
+    void HidePrediction() noexcept;
+
+    // -------------------------------------------------------------------------
+    // SHAPE SNAPPING (while the pen is still down)
+    // Manual: call SnapStroke() on your own trigger, or run your own recognizer on
+    // GetLiveModeledPoints() and hand the result to ReplaceStroke().
+    // Automatic: call UpdateHoldToSnap() every frame; timing comes from config.shapeSnapping.
+    // Once replaced, the stroke ignores further pen movement and finishes as replaced.
+    // -------------------------------------------------------------------------
+
+    /// Replaces the live stroke with the given points. False without an active stroke or with < 2 points.
+    bool ReplaceStroke(std::vector<StrokePoint> points);
+
+    /// Recognizes the live stroke and replaces it if it is a shape. type is None if nothing was done.
+    ShapeRecognitionResult SnapStroke();
+
+    /// Snaps to a shape you chose yourself. Until FinishStroke, further pen movement resizes and
+    /// rotates it about its centre (a line's end follows the pen instead).
+    bool SnapToShape(const ShapeDefinition& shape);
+    /// Moves the snapped shape, for example with a second finger
+    void MoveSnappedShape(double dxMm, double dyMm);
+    /// kind is None unless the stroke was snapped to a shape
+    [[nodiscard]] const ShapeDefinition& GetSnappedShape() const noexcept { return m_snapShape; }
+
+    /// Snaps once the pen has rested for holdDwellDurationSec. nowSec uses the clock of the pen events.
+    /// @return how far the hold has progressed, 0 to 1
+    float UpdateHoldToSnap(double nowSec);
+
+    /// True while a resting pen could still trigger a snap, so the host must keep calling UpdateHoldToSnap
+    [[nodiscard]] bool IsHoldPending() const noexcept {
+        return m_isStrokeActive && m_config.shapeSnapping.enableHoldToSnap && !m_isSnapped && !m_holdSpent;
+    }
+    [[nodiscard]] bool IsStrokeSnapped() const noexcept { return m_isSnapped; }
+
     // -------------------------------------------------------------------------
     // 2. STATE & GEOMETRY ACCESSORS
     // -------------------------------------------------------------------------
@@ -186,8 +224,10 @@ public:
      */
     static void BuildStrokeCapsules(std::span<const StrokePoint> points,
                                     uint32_t premulColorRgba,
-                                    std::vector<CapsuleInstance>& outCapsules) {
-        CapsuleBuilder::BuildCapsuleInstances(points, premulColorRgba, outCapsules);
+                                    std::vector<CapsuleInstance>& outCapsules,
+                                    StrokePattern pattern = StrokePattern::Solid,
+                                    double nominalRadiusMm = 0.0) {
+        CapsuleBuilder::BuildPatternedCapsules(points, premulColorRgba, pattern, outCapsules, nominalRadiusMm);
     }
 
     /**
@@ -195,8 +235,10 @@ public:
      */
     static void BuildStrokeCapsules(std::span<const StrokePoint> points,
                                     ColorRgba color,
-                                    std::vector<CapsuleInstance>& outCapsules) {
-        CapsuleBuilder::BuildCapsuleInstances(points, PackPremultipliedGpuColor(color), outCapsules);
+                                    std::vector<CapsuleInstance>& outCapsules,
+                                    StrokePattern pattern = StrokePattern::Solid,
+                                    double nominalRadiusMm = 0.0) {
+        CapsuleBuilder::BuildPatternedCapsules(points, PackPremultipliedGpuColor(color), pattern, outCapsules, nominalRadiusMm);
     }
 
     /**
@@ -216,13 +258,32 @@ public:
     [[nodiscard]] static std::vector<BrushRecipe> GetBuiltInBrushPresets();
     [[nodiscard]] static BrushRecipe GetBrushPreset(BrushPreset preset);
     [[nodiscard]] static BrushRecipe CreateRecipeFromStyle(const StrokeStyle& style);
+    /// A brush definition as text to store with the document, and back again
+    [[nodiscard]] static std::string SaveBrush(const BrushRecipe& recipe);
+    [[nodiscard]] static std::optional<BrushRecipe> LoadBrush(std::string_view text);
+
+    /**
+     * @brief The box around everything a finished brush stroke draws: notes, drips and lights
+     *        reach past the centerline. Use it for selection, tapping and redraw areas.
+     */
+    [[nodiscard]] static BoundingBox2D ComputeBrushBounds(std::span<const StrokePoint> points,
+                                                          float baseWidth, const BrushRecipe& recipe);
+
+    /**
+     * @brief Outline of a finished brush stroke, nib included, for hit testing and export.
+     *        One closed contour per piece; fill or test it with the non-zero rule.
+     */
+    [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
+                                                   float baseWidth, const BrushRecipe& recipe);
+
     static void BuildBrushCapsules(std::span<const StrokePoint> points,
                                    ColorRgba baseColor,
                                    float baseWidth,
                                    const BrushRecipe& recipe,
                                    double currentTimeSec,
                                    std::vector<CapsuleInstance>& outInstances,
-                                   double strokeEndTimeSec = 0.0);
+                                   double strokeEndTimeSec = 0.0,
+        std::vector<uint32_t>* coatEnds = nullptr);
     static BrushCoatSpec& AddBrushLayer(BrushRecipe& recipe,
                                         std::string name,
                                         CoatRole role = CoatRole::BasePigment,
@@ -254,6 +315,10 @@ private:
     /// Maps raw Google Modeler physics result to calibrated, dynamic StrokePoint
     StrokePoint ToStrokePoint(const ink::stroke_model::Result& res) const;
 
+    /// The modeler's copy of a pen sample, on a clock that stops while the pen rests.
+    /// False if the sample should not reach the modeler at all.
+    bool ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out);
+
     /// Ingests new physics samples into live centerline points
     void ProcessPhysicsResults(const std::vector<ink::stroke_model::Result>& results);
 
@@ -280,12 +345,37 @@ private:
     float m_zoomScale = 1.0f;
 
     // Dynamics Temporal State (Acceleration filtering & Corner compensation)
-    float m_filteredSpeedMmPerSec = 0.0f;
+    float m_modeledSpeedMmPerSec = 0.0f;
+    float m_smoothedFlow = 1.0f;
+    double m_lastModeledTimeSec = 0.0;
     double m_lastPointTimeSec = 0.0;
+
+    // Rest handling: see ToModelSample
+    double m_modelTimeSec = 0.0;  ///< Clock the modeler runs on
+    double m_fedTimeSec = 0.0;    ///< Real time of the last sample the modeler got
+    double m_restUsedSec = 0.0;   ///< Rest time the modeler has seen in the current pause
+    double m_restX = 0.0, m_restY = 0.0;
     float m_lastHeadingRad = 0.0f;
     bool m_hasHeading = false;
     float m_currentTurnAngleRad = 0.0f;
-    double m_lastModeledTimeSec = 0.0;
+
+    /// Applies the pen's movement since the snap to the shape
+    void AdjustSnappedShape(double worldX, double worldY);
+    void RedrawSnappedShape();
+
+    ShapeDefinition m_snapShape;        ///< Current shape, kind None when not snapped to one
+    ShapeDefinition m_snapBase;         ///< The shape as it was snapped, before pen adjustment
+    Point2D m_snapAnchor;               ///< Pen position at the snap
+    Point2D m_snapOffset;               ///< Total MoveSnappedShape translation
+    bool m_snapAdjusting = false;       ///< The pen has moved far enough to start adjusting
+    float m_snapRadius = 0.0f;
+
+    // Hold-to-snap state
+    bool m_isSnapped = false;
+    bool m_holdSpent = false;           ///< Already tried at this resting place
+    double m_holdX = 0.0, m_holdY = 0.0;
+    double m_holdSinceSec = 0.0;
+    std::vector<StrokePoint> m_freehandPoints; ///< The stroke as drawn, kept when it is replaced
 
     // Geometry & Result Buffers
     std::vector<StylusInputPoint> m_activeStrokePoints;

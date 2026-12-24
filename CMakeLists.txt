@@ -89,6 +89,26 @@ else()
 endif()
 
 # ==============================================================================
+# libtess2 (triangulates fills, including self-crossing outlines). It ships no CMake
+# file, so SOURCE_SUBDIR points at nothing and the target is defined here.
+# ==============================================================================
+if(NOT TARGET folio_tess2)
+    include(FetchContent)
+    FetchContent_Declare(
+        libtess2
+        GIT_REPOSITORY https://github.com/memononen/libtess2.git
+        GIT_TAG        v1.0.2
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  no-cmake
+    )
+    FetchContent_MakeAvailable(libtess2)
+    file(GLOB FOLIO_TESS2_SOURCES "${libtess2_SOURCE_DIR}/Source/*.c")
+    add_library(folio_tess2 STATIC ${FOLIO_TESS2_SOURCES})
+    target_include_directories(folio_tess2 PUBLIC "${libtess2_SOURCE_DIR}/Include")
+    set_target_properties(folio_tess2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# ==============================================================================
 # FolioSketch Library Target
 # ==============================================================================
 set(FOLIO_SKETCH_SOURCES
@@ -98,9 +118,14 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shapes/shape_geometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/effects/snow_simulation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/region_fill.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_presets.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.cpp"
 
     # Pipeline 1: GPU SDF Capsule Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule_builder.cpp"
@@ -128,6 +153,7 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_presets.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_config.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_collision.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/shape_geometry.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/canvas_material.hpp"
 
     # Engine
@@ -138,9 +164,11 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_recipe.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.hpp"
 
     # Output Pipelines (Capsule, Vector, Raster)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_path.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster.hpp"
@@ -185,6 +213,8 @@ target_include_directories(FolioSketch
 target_link_libraries(FolioSketch
     PUBLIC
         InkStrokeModeler::stroke_modeler
+    PRIVATE
+        folio_tess2
 )
 
 # Compiler warnings and optimization flags
@@ -274,9 +304,10 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_dynamics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_postprocessing.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_shape_snapping.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_canvas.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_shapes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_fun_brushes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_pro_studio.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_stroke_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/testbed/testbed_samples.cpp"
     )
 
