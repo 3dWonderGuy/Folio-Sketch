@@ -1,7 +1,7 @@
 #pragma once
 /**
  * =========================================================================================
- * @file include/folio_sketch/core/stroke_presets.hpp
+ * @file src/core/stroke_presets.hpp
  * @brief Core Inking Stroke Presets & Turnkey Tool Styles
  * =========================================================================================
  *
@@ -10,7 +10,7 @@
  * thinning, tilt shading, and patterns for Folio-Sketch.
  */
 
-#include "folio_sketch/core/ink_stroke_data.hpp"
+#include "core/ink_stroke_data.hpp"
 
 namespace Folio {
 

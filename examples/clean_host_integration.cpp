@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include "engine/ink_engine.hpp"
+#include "folio_sketch.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 
 namespace HostApp {

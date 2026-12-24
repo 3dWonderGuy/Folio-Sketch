@@ -1,0 +1,40 @@
+Folio-Sketch
+Copyright (C) 2026 3dWonderGuy (https://github.com/3dWonderGuy)
+
+This program is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License, version 3, as published by the Free
+Software Foundation. It is distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text is in the LICENSE file.
+
+
+ADDITIONAL TERM (GNU AGPL version 3, section 7(b): author attribution)
+
+Any work that contains Folio-Sketch or a modified version of it must preserve this
+copyright notice. If the work has an interactive user interface, the Appropriate Legal
+Notices it displays (for example an "About" or "Credits" screen) must include:
+
+    "Uses Folio-Sketch by 3dWonderGuy - https://github.com/3dWonderGuy/Folio-Sketch"
+
+
+COMMERCIAL LICENSES
+
+To use Folio-Sketch in a closed-source product, or on terms other than the above, a
+separate commercial license is available from the copyright holder. Open an issue at
+https://github.com/3dWonderGuy/Folio-Sketch/issues to ask.
+
+
+CREDITS
+
+Many brush designs in src/engine/brush/brush_presets.cpp were inspired by and rebuilt
+from the brushes in Cahier, Google's sample note-taking app
+(https://github.com/android/cahier), licensed under the Apache License 2.0
+(LICENSES/Apache-2.0.txt). They were reimplemented and modified for Folio-Sketch's own
+brush engine. Google does not endorse Folio-Sketch.
+
+
+THIRD-PARTY COMPONENTS
+
+These are not covered by the terms above and keep their own licenses:
+  Ink Stroke Modeler (Google)   Apache License 2.0
+  libtess2                      SGI Free Software License B 2.0
+  SDL (Sam Lantinga)            zlib License
+  Dear ImGui (Omar Cornut)      MIT License

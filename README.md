@@ -80,4 +80,12 @@ Tested on standard modern desktop hardware ($1920 \times 1080$ surface, 120 FPS 
 ---
 
 ## License
-Folio-Sketch is licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE).
+Copyright (C) 2026 [3dWonderGuy](https://github.com/3dWonderGuy).
+
+Folio-Sketch is licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE), with one additional attribution term: apps that include it must credit it on their About or Credits screen. The exact wording is in [NOTICE](NOTICE).
+
+For closed-source use, a commercial license is available: [open an issue](https://github.com/3dWonderGuy/Folio-Sketch/issues) to ask.
+
+Brush designs: many presets were inspired by and rebuilt from Google's [Cahier](https://github.com/android/cahier) sample app (Apache 2.0).
+
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

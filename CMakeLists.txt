@@ -201,7 +201,6 @@ target_include_directories(FolioSketch
         "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/dynamics"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines"
@@ -282,6 +281,11 @@ if(FOLIO_SKETCH_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
     target_include_directories(folio_sketch_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     enable_testing()
     add_test(NAME FolioSketchRegressionTests COMMAND folio_sketch_tests)
+
+    # Compiles the integration example, so the umbrella header it includes cannot silently break.
+    add_library(folio_sketch_example OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/examples/clean_host_integration.cpp")
+    target_link_libraries(folio_sketch_example PRIVATE folio_sketch folio_backends)
+    target_include_directories(folio_sketch_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 # ==============================================================================

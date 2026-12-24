@@ -310,9 +310,6 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
         // The tuner (lineStraightnessRatio) is how much longer the path may be, as a fraction
         // of the endpoint distance (0.02 = path may be up to 2% longer than the straight chord).
         // Being a ratio, it behaves the same for short and long strokes.
-        float lineDx = pEnd.x - pStart.x;
-        float lineDy = pEnd.y - pStart.y;
-
         if (endToEndDist > 1e-4f) {
             float excessRatio = (totalArcLength - endToEndDist) / endToEndDist;
 
@@ -332,21 +329,16 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
     // 2. CLOSED STROKES: Circle, Ellipse, Triangle, Rectangle, Square
     result.isClosed = true;
 
-    // Compute 2D axis-aligned bounding box and centroid
+    // Compute 2D axis-aligned bounding box
     double minX = points[0].x, maxX = points[0].x;
     double minY = points[0].y, maxY = points[0].y;
-    double cx = 0.0, cy = 0.0;
 
     for (const auto& pt : points) {
         minX = std::min(minX, pt.x);
         maxX = std::max(maxX, pt.x);
         minY = std::min(minY, pt.y);
         maxY = std::max(maxY, pt.y);
-        cx += pt.x;
-        cy += pt.y;
     }
-    cx /= static_cast<double>(points.size());
-    cy /= static_cast<double>(points.size());
 
     float bboxW = static_cast<float>(std::max(0.01, maxX - minX));
     float bboxH = static_cast<float>(std::max(0.01, maxY - minY));

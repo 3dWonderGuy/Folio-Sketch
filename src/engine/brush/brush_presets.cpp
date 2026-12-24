@@ -2,6 +2,10 @@
  * =========================================================================================
  * @file src/engine/brush/brush_presets.cpp
  * @brief Folio Stylus & Expressive Multi-Coat Brush Recipe Library
+ *
+ * Presets marked "cahier:" were inspired by and rebuilt from the brushes in Google's
+ * Cahier app (https://github.com/android/cahier), Apache License 2.0, and modified for
+ * this engine. See NOTICE.
  * =========================================================================================
  */
 
