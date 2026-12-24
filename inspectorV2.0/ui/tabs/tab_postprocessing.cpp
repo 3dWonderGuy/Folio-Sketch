@@ -73,12 +73,6 @@ void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool
 
         // 3. Post-Processing Algorithm Tuning
         ImGui::SeparatorText("Algorithm Parameters");
-        configDirty |= ImGui::Checkbox("Stationary Envelopment (Prune Redundant Interior)",
-                                       &config.postProcessing.stationaryEnvelopment);
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Prunes redundant interior micro-clusters when pen dwells in place without lift.");
-        }
-
         configDirty |= ImGui::Checkbox("Enable RDP Simplification",
                                        &config.postProcessing.enableSimplification);
         HelpTooltip("Removes redundant collinear points after pen-up to shrink memory/file size while keeping the stroke's shape.");
@@ -96,10 +90,6 @@ void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool
                                               &config.postProcessing.simplificationRadiusTolerance,
                                               0.01f, 0.50f, "%.2f");
             HelpTooltip("Forces a point to be kept if stroke thickness changes by more than this fraction.");
-            configDirty |= ImGui::SliderFloat("Min Joint Cap Angle (deg)",
-                                              &config.postProcessing.minTurnAngleForJointCapDeg,
-                                              0.5f, 20.0f, "%.1f°");
-            HelpTooltip("Minimum corner angle required to draw a rounded joint cap between two segments.");
         }
 
         // 4. Visual Diagnostics Overlays

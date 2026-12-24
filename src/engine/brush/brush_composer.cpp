@@ -56,7 +56,8 @@ void BrushComposer::BuildBrushInstances(
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
     double strokeEndTimeSec,
-    std::vector<uint32_t>* coatEnds
+    std::vector<uint32_t>* coatEnds,
+    const InkingConfig* tiltConfig
 ) {
     CapsuleBuilder::BuildBrushInstances(
         points,
@@ -65,7 +66,7 @@ void BrushComposer::BuildBrushInstances(
         brush,
         currentTimeSec,
         outInstances,
-        strokeEndTimeSec, coatEnds
+        strokeEndTimeSec, coatEnds, tiltConfig
     );
 }
 

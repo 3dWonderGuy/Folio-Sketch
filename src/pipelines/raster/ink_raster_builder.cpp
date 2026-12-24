@@ -29,15 +29,6 @@ namespace {
     return unit * 2.0f - 1.0f;
 }
 
-[[nodiscard]] const InkingConfig& GetDefaultTiltConfig() noexcept {
-    static const InkingConfig kCfg = []() {
-        InkingConfig c{};
-        c.dynamics.useTilt = true;
-        return c;
-    }();
-    return kCfg;
-}
-
 /**
  * @brief Constructs a single RasterDabInstance with scatter, tilt spread, depletion, and material grain.
  */
@@ -46,12 +37,12 @@ namespace {
     float tangentX, float tangentY, float tiltX, float tiltY,
     float speedMmPerSec, float remainingCharge,
     ColorRgba baseColor, const RasterBrushConfig& cfg,
-    const SurfaceMaterial& material, uint32_t dabIdx) noexcept
+    const SurfaceMaterial& material, const InkingConfig& tiltSettings, uint32_t dabIdx) noexcept
 {
     const float safeR = std::max(radius, 0.01f);
 
     // 1. Evaluate stylus tilt magnitude & azimuth
-    const StylusTiltSignal tiltSig = StylusDynamics::EvaluateTilt(tiltX, tiltY, GetDefaultTiltConfig());
+    const StylusTiltSignal tiltSig = StylusDynamics::MeasureTilt(tiltX, tiltY, tiltSettings);
     const float tiltScale = 1.0f + tiltSig.magnitude * std::max(0.0f, cfg.tiltSpreadMultiplier - 1.0f);
     float spreadR = safeR * tiltScale;
     if (cfg.sizeJitter > 0.0f) {
@@ -145,11 +136,12 @@ void RasterDabBuilder::BuildDabInstances(
     ColorRgba baseColor,
     const RasterBrushConfig& config,
     std::vector<RasterDabInstance>& outDabs,
-    const SurfaceMaterial& material)
+    const SurfaceMaterial& material,
+    const InkingConfig* tiltConfig)
 {
     outDabs.clear();
     RasterWalkCursor cursor{};
-    AppendDabInstances(points, baseColor, config, cursor, outDabs, material);
+    AppendDabInstances(points, baseColor, config, cursor, outDabs, material, tiltConfig);
 }
 
 void RasterDabBuilder::AppendDabInstances(
@@ -158,8 +150,13 @@ void RasterDabBuilder::AppendDabInstances(
     const RasterBrushConfig& config,
     RasterWalkCursor& inoutCursor,
     std::vector<RasterDabInstance>& outDabs,
-    const SurfaceMaterial& material)
+    const SurfaceMaterial& material,
+    const InkingConfig* tiltConfig)
 {
+    // Tilt is measured against the caller's settings: without them there is none. The raster brush
+    // says for itself how much it reacts.
+    InkingConfig tilt = tiltConfig ? *tiltConfig : InkingConfig{};
+    tilt.dynamics.useTilt = tiltConfig != nullptr;
     const size_t n = points.size();
     if (n == 0) return;
 
@@ -184,7 +181,7 @@ void RasterDabBuilder::AppendDabInstances(
         outDabs.push_back(MakeDab(
             static_cast<float>(p0.x), static_cast<float>(p0.y), p0.r, p0.pressure,
             tx, ty, p0.tiltX, p0.tiltY, 0.0f, inoutCursor.remainingCharge,
-            baseColor, config, material, inoutCursor.dabCounter++));
+            baseColor, config, material, tilt, inoutCursor.dabCounter++));
 
         const float diameter = std::max(p0.r * 2.0f, minStepMm);
         inoutCursor.distanceCarryMm = std::max(minStepMm, diameter * spacingRatio);
@@ -228,7 +225,7 @@ void RasterDabBuilder::AppendDabInstances(
             outDabs.push_back(MakeDab(
                 x, y, r, pressure, tx, ty, tiltX, tiltY,
                 segSpeedMmPerSec, dabCharge,
-                baseColor, config, material, inoutCursor.dabCounter++));
+                baseColor, config, material, tilt, inoutCursor.dabCounter++));
 
             const float stepMm = std::max(minStepMm, (r * 2.0f) * spacingRatio);
             distAlongSeg += stepMm;

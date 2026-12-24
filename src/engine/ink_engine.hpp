@@ -248,8 +248,10 @@ public:
     static void BuildStrokeRasterDabs(std::span<const StrokePoint> points,
                                       ColorRgba baseColor,
                                       const RasterBrushConfig& config,
-                                      std::vector<RasterDabInstance>& outDabs) {
-        RasterDabBuilder::BuildDabInstances(points, baseColor, config, outDabs);
+                                      std::vector<RasterDabInstance>& outDabs,
+                                      const InkingConfig* tiltConfig = nullptr) {
+        RasterDabBuilder::BuildDabInstances(points, baseColor, config, outDabs,
+                                            SurfaceMaterial::SmoothPaper(), tiltConfig);
     }
 
     // -------------------------------------------------------------------------
@@ -267,21 +269,24 @@ public:
      *        reach past the centerline. Use it for selection, tapping and redraw areas.
      */
     [[nodiscard]] static BoundingBox2D ComputeBrushBounds(std::span<const StrokePoint> points,
-                                                          const Brush& brush);
+                                                          const Brush& brush,
+        const InkingConfig* tiltConfig = nullptr);
 
     /**
      * @brief Outline of a finished brush stroke, nib included, for hit testing and export.
      *        One closed contour per piece; fill or test it with the non-zero rule.
      */
     [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
-                                                   const Brush& brush);
+                                                   const Brush& brush,
+        const InkingConfig* tiltConfig = nullptr);
 
     static void BuildBrushCapsules(std::span<const StrokePoint> points,
                                    const Brush& brush,
                                    double currentTimeSec,
                                    std::vector<CapsuleInstance>& outInstances,
                                    double strokeEndTimeSec = 0.0,
-        std::vector<uint32_t>* coatEnds = nullptr);
+        std::vector<uint32_t>* coatEnds = nullptr,
+        const InkingConfig* tiltConfig = nullptr);  ///< For brush effects driven by tilt
     static BrushCoatSpec& AddBrushLayer(Brush& brush,
                                         std::string name,
                                         CoatRole role = CoatRole::BasePigment,
@@ -344,7 +349,7 @@ private:
 
     // Dynamics Temporal State (Acceleration filtering & Corner compensation)
     float m_modeledSpeedMmPerSec = 0.0f;
-    float m_smoothedFlow = 1.0f;
+    float m_speedWidthFactor = 1.0f;
     double m_lastModeledTimeSec = 0.0;
     double m_lastPointTimeSec = 0.0;
 

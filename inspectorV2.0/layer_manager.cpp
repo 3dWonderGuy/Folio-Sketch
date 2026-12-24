@@ -109,7 +109,7 @@ void LayerManager::InitInputRouting() {
             if (last.recipe.settlingDurationSec > 0.0f && last.finishTimestampSec > 0.0 && last.points.size() > 1) {
                 Folio::InkEngine::BuildBrushCapsules(last.points, last.recipe,
                     last.finishTimestampSec + last.recipe.settlingDurationSec + 1.0, last.customInstances,
-                    last.finishTimestampSec, &last.coatEnds);
+                    last.finishTimestampSec, &last.coatEnds, &m_liveEngine.GetConfig());
             }
         }
         m_isStrokeActive = true;
@@ -215,13 +215,13 @@ void LayerManager::InitInputRouting() {
                     stroke.rasterBrush = m_activeRasterBrush;
                     Folio::RasterDabBuilder::BuildDabInstances(
                         stroke.points, m_pen.color, stroke.rasterBrush,
-                        stroke.rasterDabs, m_canvasMaterial
+                        stroke.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
                     );
                 } else if (!m_pen.empty()) {
                     Folio::InkEngine::BuildBrushCapsules(
                         stroke.points, m_pen, NowStrokeClockSec(), stroke.customInstances,
                         stroke.finishTimestampSec
-                    , &stroke.coatEnds);
+                    , &stroke.coatEnds, &m_liveEngine.GetConfig());
                 }
                 m_documentStrokes.push_back(std::move(stroke));
             } else if (m_lastX > 0.0f) {
@@ -238,12 +238,12 @@ void LayerManager::InitInputRouting() {
                     stroke.rasterBrush = m_activeRasterBrush;
                     Folio::RasterDabBuilder::BuildDabInstances(
                         stroke.points, m_pen.color, stroke.rasterBrush,
-                        stroke.rasterDabs, m_canvasMaterial
+                        stroke.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
                     );
                 } else if (!m_pen.empty()) {
                     Folio::InkEngine::BuildBrushCapsules(
                         stroke.points, m_pen, NowStrokeClockSec(), stroke.customInstances
-                    , 0.0, &stroke.coatEnds);
+                    , 0.0, &stroke.coatEnds, &m_liveEngine.GetConfig());
                 }
                 m_documentStrokes.push_back(std::move(stroke));
             }
@@ -363,7 +363,7 @@ void LayerManager::RefreshSettlingStroke() {
     if ((now - st.finishTimestampSec) > static_cast<double>(st.recipe.settlingDurationSec) + 0.1) return;
     Folio::InkEngine::BuildBrushCapsules(
         st.points, st.recipe, now, st.customInstances, st.finishTimestampSec
-    , &st.coatEnds);
+    , &st.coatEnds, &m_liveEngine.GetConfig());
 }
 
 void LayerManager::ApplyRecipeBrushSettings() {
@@ -616,7 +616,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
     if (m_useProRasterPipeline) {
         std::vector<Folio::RasterDabInstance> wetDabs;
         Folio::RasterDabBuilder::BuildDabInstances(
-            combined, m_pen.color, m_activeRasterBrush, wetDabs, m_canvasMaterial
+            combined, m_pen.color, m_activeRasterBrush, wetDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
         );
         m_rasterDabRenderer.UploadDabs(wetDabs);
         m_rasterDabRenderer.Render(
@@ -628,7 +628,7 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         if (!m_pen.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 combined, m_pen, NowStrokeClockSec(), wetInstances
-            , 0.0, &wetEnds);
+            , 0.0, &wetEnds, &m_liveEngine.GetConfig());
         } else {
             Folio::InkEngine::BuildStrokeCapsules(combined, m_pen.color, wetInstances, m_pen.pattern,
                                                   0.5 * m_pen.widthMm);
@@ -782,7 +782,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 // With no end time the recipe treats the stroke as still being drawn, so it keeps moving
                 std::vector<Folio::CapsuleInstance> frame;
                 std::vector<uint32_t> frameEnds;
-                Folio::InkEngine::BuildBrushCapsules(stroke.points, stroke.recipe, stroke.points.back().timestampSec + liveSec, frame, 0.0, &frameEnds);
+                Folio::InkEngine::BuildBrushCapsules(stroke.points, stroke.recipe, stroke.points.back().timestampSec + liveSec, frame, 0.0, &frameEnds, &m_liveEngine.GetConfig());
                 m_capsuleRenderer.RenderCoats(frame, frameEnds,
                     transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
                                          surfaceTransformMatrix, stroke.recipe.coats);
@@ -1124,12 +1124,12 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
     std::vector<Folio::RasterDabInstance> wetDabs;
     if (m_useProRasterPipeline) {
         Folio::RasterDabBuilder::BuildDabInstances(
-            combined, m_pen.color, m_activeRasterBrush, wetDabs, m_canvasMaterial
+            combined, m_pen.color, m_activeRasterBrush, wetDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
         );
     } else if (!m_pen.empty()) {
         Folio::InkEngine::BuildBrushCapsules(
             combined, m_pen, NowStrokeClockSec(), wetInstances
-        , 0.0, &wetEnds);
+        , 0.0, &wetEnds, &m_liveEngine.GetConfig());
     } else if (m_pen.pattern != Folio::StrokePattern::Solid) {
         Folio::InkEngine::BuildStrokeCapsules(combined, m_pen.color, wetInstances, m_pen.pattern,
                                               0.5 * m_pen.widthMm);
@@ -1354,14 +1354,14 @@ void LayerManager::ReplayRawStroke() {
             st.rasterBrush = m_activeRasterBrush;
             st.customInstances.clear();
             Folio::RasterDabBuilder::BuildDabInstances(
-                st.points, m_pen.color, st.rasterBrush, st.rasterDabs, m_canvasMaterial
+                st.points, m_pen.color, st.rasterBrush, st.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
             );
         } else if (!m_pen.empty()) {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
             Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_pen, NowStrokeClockSec(), st.customInstances
-            , 0.0, &st.coatEnds);
+            , 0.0, &st.coatEnds, &m_liveEngine.GetConfig());
         } else {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
@@ -1378,12 +1378,12 @@ void LayerManager::ReplayRawStroke() {
             stroke.isRasterStroke = true;
             stroke.rasterBrush = m_activeRasterBrush;
             Folio::RasterDabBuilder::BuildDabInstances(
-                stroke.points, m_pen.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial
+                stroke.points, m_pen.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
             );
         } else if (!m_pen.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_pen, NowStrokeClockSec(), stroke.customInstances
-            , 0.0, &stroke.coatEnds);
+            , 0.0, &stroke.coatEnds, &m_liveEngine.GetConfig());
         }
         m_documentStrokes.push_back(std::move(stroke));
     }
@@ -1596,14 +1596,14 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
             st.rasterBrush = m_activeRasterBrush;
             st.customInstances.clear();
             Folio::RasterDabBuilder::BuildDabInstances(
-                st.points, m_pen.color, st.rasterBrush, st.rasterDabs, m_canvasMaterial
+                st.points, m_pen.color, st.rasterBrush, st.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
             );
         } else if (!m_pen.empty()) {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
             Folio::InkEngine::BuildBrushCapsules(
                 st.points, m_pen, NowStrokeClockSec(), st.customInstances
-            , 0.0, &st.coatEnds);
+            , 0.0, &st.coatEnds, &m_liveEngine.GetConfig());
         } else {
             st.isRasterStroke = false;
             st.rasterDabs.clear();
@@ -1620,12 +1620,12 @@ void LayerManager::SetLastFinishedPoints(std::vector<Folio::StrokePoint> points)
             stroke.isRasterStroke = true;
             stroke.rasterBrush = m_activeRasterBrush;
             Folio::RasterDabBuilder::BuildDabInstances(
-                stroke.points, m_pen.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial
+                stroke.points, m_pen.color, stroke.rasterBrush, stroke.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
             );
         } else if (!m_pen.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_pen, NowStrokeClockSec(), stroke.customInstances
-            , 0.0, &stroke.coatEnds);
+            , 0.0, &stroke.coatEnds, &m_liveEngine.GetConfig());
         }
         m_documentStrokes.push_back(std::move(stroke));
     }
@@ -1692,7 +1692,7 @@ void LayerManager::RebuildDocumentCustomInstances() {
                         static_cast<uint8_t>((st.color >> 8) & 0xFF),
                         static_cast<uint8_t>((st.color >> 16) & 0xFF),
                         255),
-                    st.rasterBrush, st.rasterDabs, m_canvasMaterial
+                    st.rasterBrush, st.rasterDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
                 );
             }
         }
@@ -1707,7 +1707,7 @@ void LayerManager::RebuildDocumentCustomInstances() {
         if (!m_pen.empty() && !stroke.points.empty()) {
             Folio::InkEngine::BuildBrushCapsules(
                 stroke.points, m_pen, NowStrokeClockSec(), stroke.customInstances
-            , 0.0, &stroke.coatEnds);
+            , 0.0, &stroke.coatEnds, &m_liveEngine.GetConfig());
         } else {
             stroke.customInstances.clear();
         }

@@ -32,9 +32,8 @@
                                       v
        +-------------------------------------------------------------+
        | Stage 3: Dynamic Width Evaluation & Prediction              |
-       |  - Asymmetric Acceleration Limiting (3500 vs 2500 mm/s^2)   |
-       |  - Corner Turn-Rate Bloat Compensation (dTheta > 30 deg)    |
-       |  - Spatial Cone-Slope Clamp (dr/ds <= 0.35 mm/mm)           |
+       |  - Width from pressure and tilt                             |
+       |  - Speed thinning                                           |
        |  - Forward Kalman Predictor (Curvature-gated, Tapered Tip)  |
        +-------------------------------------------------------------+
                                       |
@@ -138,21 +137,8 @@ This draws the stroke cleanly to its true physical resting point without blunt t
 
 ### Stage 3: Dynamic Width Evaluation & Prediction
 
-#### Asymmetric Acceleration Filtering
-Natural pen movement exhibits different mechanical dynamics during acceleration versus braking. To prevent unnatural sudden thinnings:
-- **Max Acceleration:** $3500\text{ mm/s}^2$
-- **Max Deceleration:** $2500\text{ mm/s}^2$
-This asymmetry stabilizes the velocity signal, keeping stroke widths predictable during expressive calligraphy flicks.
-
-#### Corner Turn-Rate Bloat Compensation
-When writing cursive or signing, handwriting naturally slows down in corners. Unfiltered velocity thinning causes sharp turns to bloat into huge puddles of ink. Folio-Sketch detects the turn angle:
-$$\Delta\theta = \arccos\left(\frac{\vec{v}_1 \cdot \vec{v}_2}{\|\vec{v}_1\|\|\vec{v}_2\|}\right)$$
-When $\Delta\theta > 30^\circ$, the evaluator dynamically blends the instantaneous corner speed toward the stroke's cruising speed, preventing corner puddling while maintaining fluid transitions.
-
-#### Spatial Cone-Slope Clamp
-Physical nibs cannot instantly change their geometric contact area. Between consecutive centerline vertices separated by arc length $\Delta s$, the radius rate-of-change is strictly bounded:
-$$\left|\frac{\Delta r}{\Delta s}\right| \le 0.35\text{ mm/mm}$$
-This prevents stepping artifacts, sharp notches, or geometric self-intersections.
+#### Speed Thinning
+A faster pen draws a thinner line, like a fountain pen. The speed is judged on screen (world speed times zoom). The width changes gradually with the distance travelled: quickly when thinning, slowly when widening again, so slowing down at a corner leaves no blob.
 
 #### Forward Kalman Predictor
 To compensate for input scanning and display pipeline latency, a forward Kalman state predictor projects the stroke tip ahead in time:

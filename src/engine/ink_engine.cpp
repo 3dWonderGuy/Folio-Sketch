@@ -69,7 +69,7 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
 
     // 2. Initialize temporal dynamics tracking for acceleration and corner compensation
     m_modeledSpeedMmPerSec = 0.0f;
-    m_smoothedFlow = 1.0f;
+    m_speedWidthFactor = 1.0f;
     m_lastPointTimeSec = timeSec;
     m_lastModeledTimeSec = timeSec;
     m_modelTimeSec = m_fedTimeSec = timeSec;
@@ -274,7 +274,7 @@ void InkEngine::CancelStroke() {
     m_capsulesDirty = false;
     m_predictionDirty = false;
     m_modeledSpeedMmPerSec = 0.0f;
-    m_smoothedFlow = 1.0f;
+    m_speedWidthFactor = 1.0f;
     m_lastPointTimeSec = 0.0;
     m_lastHeadingRad = 0.0f;
     m_hasHeading = false;
@@ -661,7 +661,7 @@ float InkEngine::EvaluateTapWidth(float pressure) const noexcept {
     }
 
     // Evaluate pressure dynamics to compute a normalized pressure fraction [0.0, 1.0] and scale the base width accordingly
-    float p = StylusDynamics::EvaluatePressure(pressure, m_evalConfig);
+    float p = StylusDynamics::CalibratePressure(pressure, m_evalConfig);
     float minFrac = std::min(m_evalConfig.dynamics.minWidthMultiplier, m_evalConfig.dynamics.maxWidthMultiplier);
     float maxFrac = std::max(m_evalConfig.dynamics.minWidthMultiplier, m_evalConfig.dynamics.maxWidthMultiplier);
     
@@ -679,11 +679,20 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
         tiltX = tiltRad * std::cos(res.orientation);
         tiltY = tiltRad * std::sin(res.orientation);
     }
+    // Steady the tilt, starting from the last point's
+    if (!m_liveModeledPoints.empty()) {
+        const StrokePoint& last = m_liveModeledPoints.back();
+        const float travelledMm = static_cast<float>(
+            std::hypot(res.position.x - last.x, res.position.y - last.y));
+        tiltX = StylusDynamics::SmoothTilt(last.tiltX, tiltX, travelledMm, m_zoomScale, m_evalConfig);
+        tiltY = StylusDynamics::SmoothTilt(last.tiltY, tiltY, travelledMm, m_zoomScale, m_evalConfig);
+    }
+
     float effectivePressure = (res.pressure >= 0.0f) ? res.pressure : kDefaultPressure;
     float dynamicWidth = EvaluateTapWidth(effectivePressure);
 
     // Tilting the pen widens the line, like shading with the side of a pencil
-    const float tiltAmount = StylusDynamics::EvaluateTilt(tiltX, tiltY, m_evalConfig).magnitude;
+    const float tiltAmount = StylusDynamics::MeasureTilt(tiltX, tiltY, m_evalConfig).magnitude;
     dynamicWidth *= 1.0f + tiltAmount * (std::max(1.0f, m_evalConfig.dynamics.maxTiltWidthMultiplier) - 1.0f);
 
     return StrokePoint(res.position.x, res.position.y, dynamicWidth * 0.5f, effectivePressure, tiltX, tiltY,
@@ -750,9 +759,9 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
                 ? 0.0f
                 : static_cast<float>(std::hypot(pt.x - m_liveModeledPoints.back().x,
                                                 pt.y - m_liveModeledPoints.back().y));
-            m_smoothedFlow = StylusDynamics::StepVelocityThinning(
-                m_smoothedFlow, m_modeledSpeedMmPerSec, stepDs, m_zoomScale, m_evalConfig);
-            pt.r *= m_smoothedFlow;
+            m_speedWidthFactor = StylusDynamics::SmoothSpeedWidth(
+                m_speedWidthFactor, m_modeledSpeedMmPerSec, stepDs, m_zoomScale, m_evalConfig);
+            pt.r *= m_speedWidthFactor;
         }
 
         // Filter out stationary duplicates (< 1e-4 mm)
@@ -839,9 +848,9 @@ void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points,
                                      double currentTimeSec,
                                      std::vector<CapsuleInstance>& outInstances,
                                      double strokeEndTimeSec,
-    std::vector<uint32_t>* coatEnds) {
+    std::vector<uint32_t>* coatEnds, const InkingConfig* tiltConfig) {
     BrushComposer::BuildBrushInstances(
-        points, brush.color, brush.widthMm, brush, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds);
+        points, brush.color, brush.widthMm, brush, currentTimeSec, outInstances, strokeEndTimeSec, coatEnds, tiltConfig);
 }
 
 std::string InkEngine::SaveBrush(const Brush& brush) { return SerializeBrush(brush); }
@@ -852,12 +861,13 @@ namespace {
 
 // The stroke as it looks long after the pen lifted: nothing left to drip, blink or wobble
 std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points,
-                                                  const Brush& brush) {
+                                                  const Brush& brush,
+                                                  const InkingConfig* tiltConfig) {
     std::vector<CapsuleInstance> instances;
     if (points.empty()) return instances;
     const double ended = std::max(points.back().timestampSec, 1e-3);
     InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0,
-                                  instances, ended);
+                                  instances, ended, nullptr, tiltConfig);
     std::erase_if(instances, [](const CapsuleInstance& c) {
         return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;
     });
@@ -867,10 +877,11 @@ std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> p
 } // namespace
 
 BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
-                                            const Brush& brush) {
+                                            const Brush& brush,
+                                            const InkingConfig* tiltConfig) {
     BoundingBox2D box;
     bool first = true;
-    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush)) {
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
         for (const auto& [p, r] : { std::pair{ c.pointA, c.radii.x }, std::pair{ c.pointB, c.radii.y } }) {
             const BoundingBox2D end(p.x - r, p.y - r, p.x + r, p.y + r);
             box = first ? end : BoundingBox2D(std::min(box.x0, end.x0), std::min(box.y0, end.y0),
@@ -882,10 +893,11 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
 }
 
 InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points,
-                                     const Brush& brush) {
+                                     const Brush& brush,
+                                     const InkingConfig* tiltConfig) {
     constexpr double kPi = 3.14159265358979323846;
     InkPath path;
-    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush)) {
+    for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
         const double ax = c.pointA.x, ay = c.pointA.y, bx = c.pointB.x, by = c.pointB.y;
         const double ra = c.radii.x, rb = c.radii.y;
         const double length = std::hypot(bx - ax, by - ay);

@@ -1,186 +1,227 @@
-#pragma once
-/**
- * =========================================================================================
- * @file include/folio_sketch/core/ink_config.hpp
- * @brief Self-Sustained Inking Physics, Smoothing, and Calibration Configuration
- * =========================================================================================
- *
- * Defines runtime tuning parameters structured into modular domains:
- * 1. Calibration    - Hardware digitizer pressure curve & deadzone thresholds
- * 2. Physics        - Google Ink Stroke Modeler spring-mass-damper ODE parameters
- * 3. Filters        - Tremor/wobble filter and loop contraction mitigation
- * 4. Prediction     - Forward Kalman latency prediction lookahead
- * 5. Dynamics       - Pressure, velocity, and tilt-dependent line width evaluation
- * 6. PostProcessing - Submerged disk conditioning and stroke simplification
- */
+// Every setting of the inking engine, in one struct: InkingConfig. Hand it to InkEngine::SetConfig.
+// The defaults are tuned for handwriting with a stylus, so most apps change very little.
+//
+// These settings belong to the pen hardware and the hand. How a particular line looks (width,
+// colour, coats) belongs to the Brush instead: engine/brush/brush.hpp.
+//
+// The parts follow a stroke from pen down to pen up:
+//   calibration    cleans up the raw pressure
+//   physics        smooths the pen path
+//   filters        optional extra smoothing
+//   prediction     draws a little ahead of the pen to hide screen delay
+//   dynamics       turns pressure, speed and tilt into line width
+//   postProcessing tidies the finished stroke
+//   shapeSnapping  turns a held stroke into a shape
+//
+// Distances in "mm" are world millimeters, the units of your document. "On-screen mm" is world mm
+// times the zoom factor: the distance the hand actually moved, whatever the zoom.
 
-#include <cmath>
-#include <algorithm>
+#ifndef FOLIO_CORE_INK_CONFIG_HPP_
+#define FOLIO_CORE_INK_CONFIG_HPP_
 
 namespace Folio {
 
-/// A named speed-thinning setup, tuned by hand with a stylus. Fields match InkingConfig::Dynamics.
-struct SpeedThinningPreset {
-    const char* name;
-    float startSpeed;           // mm/s
-    float fullSpeed;            // mm/s
-    float minWidthRatio;
-    float speedSmoothingMs;
-    float thinningDistanceMm;
-    float recoveryDistanceMm;
-};
-
-inline constexpr SpeedThinningPreset kSpeedThinningPresets[] = {
-    { "Preset 1 (full at 250 mm/s, thins over 10 mm)", 140.0f, 250.0f, 0.3f, 0.0f, 10.0f, 20.0f },
-    { "Preset 2 (full at 300 mm/s, thins over 5 mm)",  140.0f, 300.0f, 0.3f, 0.0f,  5.0f, 20.0f },
-};
-
 struct InkingConfig {
-    // -------------------------------------------------------------------------
-    // 1. HARDWARE DIGITIZER CALIBRATION
-    // -------------------------------------------------------------------------
-    struct Calibration {
-        bool  enablePressureCurve          = true;             // Enables deadzone, saturation, and gamma mapping on raw stylus pressure
-        float pressureGamma                = 1.0f;             // Power-law exponent: <1.0 soft touch (thicker earlier), >1.0 firm touch
-        float pressureDeadzoneMin          = 0.02f;            // Hardware pressure threshold [0,1] below which touch is treated as zero (ignores hovering noise)
-        float pressureSaturationMax        = 0.95f;            // Hardware pressure threshold [0,1] at which 100% maximum stroke pressure is reached
-    } calibration;
+  // -------------------------------------------------------------------------------------------
+  // Raw pen pressure, 0 to 1
+  // -------------------------------------------------------------------------------------------
+  struct Calibration {
+    // false: pressure is used as the pen reports it, and the three values below are ignored.
+    bool enablePressureCurve = true;
 
-    // -------------------------------------------------------------------------
-    // 2. STROKE MODELER SPRING PHYSICS
-    // -------------------------------------------------------------------------
-    struct Physics {
-        float springMassConstant           = 0.00007f;         // Spring stiffness k/m ratio (~0.000339): lower = tighter tracking, higher = smoother trailing
-        float dragConstant                 = 160.0f;           // Damping coefficient gamma: prevents oscillation/overshoot around corners (like it is in honey)
-        float minOutputRateHz              = 180.0f;           // Minimum physics update frequency; upsamples slow stylus movements to eliminate stepped corners
-        float endOfStrokeStoppingDistanceMm = 0.01f;           // Euclidean distance threshold to consider the trailing pen tip fully settled at stroke lift (for internal model system)
-        int   endOfStrokeMaxIterations     = 40;               // Maximum relaxation iterations executed on pen-up (Hard limit on interations to avoid infinite loops in case of numerical instability)
-        // Pen pauses. A pen that stops mid-stroke (at a corner) lets the spring pull the tip back onto it,
-        // which draws a hook when the pen leaves again. So the model's clock stops while the pen rests.
-        float restTimeLimitMs              = 8.0f;             // How much of one pause the model sees. Higher = tip settles back more (hook); 0 = fix off
-        float restRadiusMm                 = 0.05f;            // Movement smaller than this is resting. Raise if a jittery pen still hooks; too high affects slow writing
-        bool  enableAngleUpsampling        = true;             // Inserts intermediate vertices on sharp turn, prevents corner cutting
-        float maxEstimatedAngleRad         = 0.06f;            // Angular turn threshold (~3.4 deg) triggering intermediate curve subdivision
-        bool  useStrokeNormalProjection    = false;            // Projects spring-mass offset perpendicular to stroke tangent to mitigate corner cutting (recommended for high-damping, low-mass configurations)
-    } physics;
+    // Shape of the response. Below 1 the line thickens early (soft feel), above 1 late (firm).
+    float pressureGamma = 1.0f;
 
-    // -------------------------------------------------------------------------
-    // 3. MOTION FILTERS (Tremor & Loop Mitigation) (settings pretunred for most natural sub 5ms latency stylus writing experience)
-    // -------------------------------------------------------------------------
-    struct Filters {
-        // Hand Tremor / Noise Smoother
-        bool  enableWobble                 = false;             // Enables Google Ink wobble filter to cancel micro-tremor jitter at slow speeds
-        float wobbleTimeoutSec             = 0.04f;            // Time window (seconds) to hold and smooth slow stationary pen jitters
-        float wobbleSpeedFloor             = 1.31f;            // Speed threshold (mm/s) below which 100% maximum tremor smoothing is applied
-        float wobbleSpeedCeiling           = 1.44f;            // Speed threshold (mm/s) above which wobble smoothing fades completely to 0%
+    // Pressure at or below this counts as none. Hides the noise of a barely touching pen.
+    float pressureDeadzoneMin = 0.02f;
 
-        // Speed-Based Loop Contraction Mitigation (Disabled by default)
-        bool  enableLoopMitigation         = false;            // Preserves intended tight cursive loops from being shrunk by spring damping
-        float loopSpeedLowerBound          = 25.0f;            // Speed threshold (mm/s) where loop contraction mitigation begins taking effect
-        float loopSpeedUpperBound          = 400.0f;           // Speed threshold (mm/s) where full loop contraction mitigation strength is reached
-        float loopStrengthAtLowerSpeed     = 1.0f;             // Interpolation weight at lower speed bound (1.0 = standard spring-mass behavior)
-        float loopStrengthAtUpperSpeed     = 0.0f;             // Interpolation weight at upper speed bound (0.0 = pull position directly to raw input)
-        float loopMinSpeedWindowSec        = 0.04f;            // Temporal window (seconds) used to sample minimum pen speed for loop classification
-    } filters;
+    // Pressure at or above this counts as full.
+    float pressureSaturationMax = 0.95f;
+  } calibration;
 
-    // -------------------------------------------------------------------------
-    // 4. FORWARD LATENCY PREDICTION
-    // -------------------------------------------------------------------------
-    struct Prediction {
-        bool  enable                       = true;             // Predicts stroke trajectory ahead of physical digitizer events to reduce perceived latency
-        float durationMs                   = 5.0f;             // Lookahead time (milliseconds) (2ms for low-latency stylus, 5ms for low latency setup,10ms for everything else)
-        float accelerationWeight           = 0.0f;             // Weight on acceleration (0.0 = constant velocity, suppresses wild overshoot on direction changes)
-        float jerkWeight                   = 0.0f;             // Weight on jerk (higher values induce high-frequency oscillations / jitter)
-        float processNoise                 = 0.067f;           // Process noise variance for Kalman filter
-        float measurementNoise             = 0.25f;            // Measurement noise variance (higher = filters out noisy digitizer jitters)
-        int   minStableIteration           = 4;                // Minimum iterations before predictor outputs extrapolation
-        float minCatchupVelocity           = 0.01f;            // Minimum catchup velocity (mm/s)
-        
-        // Dynamic suppression & stabilization
-        bool  suppressOnTurns              = true;             // Suppress/cut prediction lookahead during sharp angular direction changes
-        float turnSuppressionThresholdRad  = 0.52359877f;      // Angular turning delta (~30 deg) above which prediction is suppressed
-        float maxCurvatureCosTheta         = 0.866f;           // Dot product cos(theta) threshold (~30 deg): sharp turns below this cut prediction lookahead to eliminate whiskers
-        float minSpeedMmPerSec             = 5.0f;             // Speed threshold (mm/s) below which prediction lookahead is faded out to prevent stationary jitter
-        bool  taperTip                     = true;             // Gradually tapers radius towards the predicted tip to eliminate visual popping/snapping
-        float tipTaperRatio                = 0.3f;             // Minimum radius multiplier at the tip of the prediction (relative to base radius)
+  // -------------------------------------------------------------------------------------------
+  // Path smoothing: the ink behaves like a small weight pulled along by the pen on a spring
+  // -------------------------------------------------------------------------------------------
+  struct Physics {
+    // Mass divided by spring stiffness. Lower follows the pen tighter, higher trails smoother.
+    float springMassConstant = 0.00007f;
 
-        // Distance-attenuated alpha fade of the predicted tail (the further ahead, the less confident)
-        bool  fadeEnable                   = true;             // Fades the predicted tail's alpha with distance from the confirmed tip
-        float fadeStartMm                  = 0.4f;             // Predicted travel (mm) before the fade begins (avoids a jarring fade on short predictions)
-        float fadeEndAlpha                 = 0.0f;             // Alpha multiplier reached at the far end of the prediction
-    } prediction;
+    // Damping. Higher stops the weight from swinging past corners.
+    float dragConstant = 160.0f;
 
-    // -------------------------------------------------------------------------
-    // 5. DYNAMIC LINE WIDTH & TILT DYNAMICS
-    // -------------------------------------------------------------------------
-    struct Dynamics {
-        bool  usePressure                  = true;             // Modulates line width dynamically according to calibrated stylus pressure
-        bool  useVelocity                  = true;            // Modulates line width dynamically according to pen travel velocity (fountain pen thinning)
-        bool  useTilt                      = false;            // Modulates line width and shading spread according to stylus inclination angle
-        float minWidthMultiplier           = 0.2f;             // Minimum line width fraction relative to baseWidth at zero pressure or max velocity
-        float maxWidthMultiplier           = 1.5f;             // Maximum line width fraction relative to baseWidth at 100% saturation pressure
-        float maxTiltWidthMultiplier       = 2.8f;             // Maximum width expansion factor when stylus is tilted flat (e.g., pencil side shading)
-        float tiltDeadzoneRad              = 0.22f;            // Angular tilt threshold (~12.6 deg from upright) below which tilt modulation is ignored
-        float tiltMaxAngleRad              = 1.05f;            // Angular tilt threshold (~60 deg from upright) at which maximum shading width is reached
-        // Speed thinning. Speeds are on-screen mm/s, distances are on-screen mm (world mm * zoom).
-        float velocityDeadzoneSpeed        = 140.0f;            // At or below this speed the line stays at 100% width (normal writing)
-        float velocityThinningMaxSpeed     = 250.0f;           // At or above this speed thinning is at its maximum
-        float velocityMinWidthRatio        = 0.3f;             // Width fraction [0.05, 1.0] at maximum thinning
-        float speedSmoothingMs             = 0.0f;            // Time filter on pen speed; absorbs event timestamp jitter (0 = off)
-        float thinningDistanceMm           = 10.0f;             // Travel over which the line thins (short = reacts fast)
-        float recoveryDistanceMm           = 20.0f;            // Travel over which it fattens again (long = no bulge after corners)
-        bool  useAccelerationFiltering     = true;             // Enables inertial speed filtering bounded by physical acceleration and deceleration limits
-        float maxAccelerationMmPerSec2     = 3500.0f;          // Maximum physical acceleration ceiling (mm/s^2) for velocity thinning transitions
-        float maxDecelerationMmPerSec2     = 2500.0f;          // Asymmetric deceleration limit (mm/s^2) preventing sudden line blooming upon pen deceleration
-        bool  useCornerCompensation        = true;             // Enables turn-rate speed compensation to suppress corner bloat at sharp vertices
-        float cornerCompensationThresholdRad = 0.52359877f;    // Angular delta threshold (~30 deg) above which corner velocity attenuation begins
-        float timeDwellMultiplier          = 0.0f;             // Dwell-time flow accumulation rate (0 = Mode A: stationary-locked, >0 = Mode B: time-accumulating spray/bleed)
-        bool  enableSpatialSlopeClamping   = true;             // Enables cone-slope clamp (dr/ds) to prevent radius blooming during low-displacement movements
-        float maxRadiusSlopePerMm          = 0.35f;            // Spatial cone-slope clamp (dr/ds) ceiling in mm (e.g. 0.05 tight.. 10.0 unconstrained)
-        bool  enableGaussianRadiusSmoothing = true;            // Post-evaluates stroke radius profile with Gaussian filter to round off sharp peaks
-        float radiusSmoothingKernelSigmaMm = 1.0f;             // Spatial Gaussian kernel standard deviation (mm) along stroke arc-length
-        int   radiusSmoothingPasses        = 2;                // Number of radius smoothing iterations (rounds sharp peaks into smooth hills)
-        float tailTaperLengthMm            = 0.0f;             // Arc length (mm) at stroke tail over which radius tapers down to minWidth (0 = disabled)
-        float tailTaperPower               = 1.0f;             // Taper falloff exponent (1.0 = linear taper, >1.0 = rapid tip falloff)
-    } dynamics;
+    // The fewest points per second the path is made of. Fills in slow or sparse input.
+    float minOutputRateHz = 180.0f;
 
-    // -------------------------------------------------------------------------
-    // 6. POINT CONDITIONING & SIMPLIFICATION
-    // -------------------------------------------------------------------------
-    struct PostProcessing {
-        bool  stationaryEnvelopment        = true;             // Prunes redundant interior points where center distance ds <= radius delta |dr|
-        bool  enableSimplification         = false;            // Decimates redundant collinear vertices upon stroke completion (RDP algorithm)
-        float simplificationToleranceMm    = 0.015f;           // Maximum perpendicular distance error (mm) permitted during RDP curve decimation
-        float simplificationMaxTurnDeg     = 4.0f;             // Maximum angular chord deviation (degrees) permitted during curve simplification
-        float simplificationRadiusTolerance = 0.08f;           // Maximum relative radius change permitted before retaining a simplified vertex
-        float minTurnAngleForJointCapDeg   = 3.0f;             // Minimum corner turning angle required before generating round pivot joint caps
-    } postProcessing;
+    // At pen up the ink keeps moving until it is this close to the pen, mm...
+    float endOfStrokeStoppingDistanceMm = 0.01f;
+    // ...or until it has taken this many steps.
+    int endOfStrokeMaxIterations = 40;
 
-    // -------------------------------------------------------------------------
-    // 7. SHAPE SNAPPING & RECOGNITION
-    // -------------------------------------------------------------------------
-    struct ShapeSnapping {
-        bool  enableHoldToSnap             = true;             // Enables gesture hold-dwell detection to trigger geometric shape snapping
-        float holdDwellDurationSec         = 0.5f;             // Stationary hold dwell duration (seconds) required to trigger shape snapping
-        float movementThresholdMm          = 1.5f;             // Maximum movement radius (mm) allowed during the dwell window to be considered stationary
-        float loopClosureGapMm             = 5.0f;             // Maximum gap distance (mm) between stroke endpoints to qualify as a closed loop
-        float lineStraightnessRatio        = 0.02f;            // Max extra path length as a fraction of the endpoint distance to count as a straight line
-        float circleFitToleranceRatio      = 0.12f;            // Max normalized RMS radial deviation for Circle
-        float circleAspectTolerance        = 0.18f;            // Max eccentricity (|a - b| / max(a, b)) for Circle vs Ellipse, or side equality for Square vs Rectangle
-        float ellipseFitToleranceRatio     = 0.14f;            // Max normalized RMS radial deviation for Ellipse
-        float triangleFitToleranceRatio    = 0.09f;            // Max normalized RMS edge deviation for Triangle
-        float rectangleFitToleranceRatio   = 0.09f;            // Max normalized RMS edge deviation for Rectangle
-        float squareFitToleranceRatio      = 0.09f;            // Max normalized RMS edge deviation for Square
-        float rightTriangleToleranceDeg    = 12.0f;            // A triangle corner this close to 90 deg snaps to exactly 90
-        float pentagonFitTolerance         = 0.12f;            // Max outline mismatch for Pentagon (0 disables)
-        float starFitTolerance             = 0.14f;            // Max outline mismatch for Star, outline or five-stroke pentagram (0 disables)
-        float heartFitTolerance            = 0.14f;            // Max outline mismatch for Heart (0 disables)
-        float quadFitToleranceRatio        = 0.10f;            // Max normalized RMS edge deviation for irregular Quad (Trapezoid / Parallelogram)
-        float polygonCornerAngleThresholdDeg = 45.0f;          // Minimum angular change (degrees) at RDP vertices to qualify as a polygon corner
-        float rectAngleToleranceDeg        = 18.0f;          // Max corner deviation from 90 deg to promote Parallelogram -> Rectangle
-        float axisSnapAngleDeg             = 6.0f;           // Snap orientation to 0/45/90 deg if within this angle (0 = disabled)
-        float winnerMarginRatio            = 0.10f;          // Minimum confidence lead (0.10 = 10%) required to beat a competing shape cleanly
-    } shapeSnapping;
+    // A pen that stops mid-stroke, at a corner, lets the ink settle back onto it, which draws a
+    // hook when the pen moves on. So the simulation's clock stops after this much of a pause.
+    // Higher lets the ink settle more (more hook). 0 turns this off.
+    float restTimeLimitMs = 8.0f;
+    // Movement smaller than this counts as resting, mm. Raise it if a shaky pen still hooks;
+    // too high affects slow writing.
+    float restRadiusMm = 0.05f;
+
+    // Adds points on sharp turns, so corners are not cut off.
+    bool enableAngleUpsampling = true;
+    // A turn sharper than this between two inputs gets extra points, radians (about 3.4 degrees).
+    float maxEstimatedAngleRad = 0.06f;
+
+    // Keeps only the sideways part of the trailing, to cut corners less. It is always on when
+    // filters.enableLoopMitigation is.
+    bool useStrokeNormalProjection = false;
+  } physics;
+
+  // -------------------------------------------------------------------------------------------
+  // Optional extra smoothing, both off by default
+  // -------------------------------------------------------------------------------------------
+  struct Filters {
+    // Wobble filter: steadies the small shake of a slowly moving hand.
+    bool enableWobble = false;
+    float wobbleTimeoutSec = 0.04f;    // How long input is averaged over, seconds
+    float wobbleSpeedFloor = 1.31f;    // Below this speed it works fully, mm/s
+    float wobbleSpeedCeiling = 1.44f;  // Above this speed it does nothing, mm/s
+
+    // Loop mitigation: keeps small handwritten loops from shrinking. Between the two speeds the
+    // strength goes from the first value to the second. 1 means normal smoothing, 0 means the
+    // ink goes straight to the pen.
+    bool enableLoopMitigation = false;
+    float loopSpeedLowerBound = 25.0f;   // mm/s
+    float loopSpeedUpperBound = 400.0f;  // mm/s
+    float loopStrengthAtLowerSpeed = 1.0f;
+    float loopStrengthAtUpperSpeed = 0.0f;
+    float loopMinSpeedWindowSec = 0.04f;  // The pen speed is judged over this long, seconds
+  } filters;
+
+  // -------------------------------------------------------------------------------------------
+  // Prediction: a short tail drawn ahead of the pen, replaced as real input arrives
+  // -------------------------------------------------------------------------------------------
+  struct Prediction {
+    bool enable = true;
+
+    // How far ahead to guess, ms. About 2 for a fast pen and screen, 5 typical, 10 for slow ones.
+    // 0 guesses nothing and only draws the ink that is still catching up with the pen.
+    float durationMs = 5.0f;
+
+    // How the guess is made (a Kalman filter). Weights of 0 assume a steady speed, which does
+    // not overshoot when the pen changes direction.
+    float accelerationWeight = 0.0f;
+    float jerkWeight = 0.0f;
+    float processNoise = 0.067f;       // How much the real pen is expected to change course
+    float measurementNoise = 0.25f;    // How shaky the input is: higher follows it less closely
+    int minStableIteration = 4;        // Inputs needed before guessing starts
+    float minCatchupVelocity = 0.01f;  // mm/s
+
+    // No tail while the pen turns, or it sticks out past the corner. Two checks do this:
+    bool suppressOnTurns = true;
+    float turnSuppressionThresholdRad = 0.52359877f;  // The latest turn exceeds this (30 degrees)
+    float maxCurvatureCosTheta = 0.866f;  // Or the last three points bend: cosine below this
+
+    // No tail below this pen speed, mm/s, so a resting pen does not flicker.
+    float minSpeedMmPerSec = 5.0f;
+
+    // Narrows the tail toward its tip.
+    bool taperTip = true;
+    float tipTaperRatio = 0.3f;  // Narrowest the tip gets, as a fraction of the line width
+
+    // Fades the tail out, because the further ahead, the less certain it is.
+    bool fadeEnable = true;
+    float fadeStartMm = 0.4f;   // The fade begins this far along the tail, mm
+    float fadeEndAlpha = 0.0f;  // Opacity at the far end, 0 to 1
+  } prediction;
+
+  // -------------------------------------------------------------------------------------------
+  // Line width
+  // -------------------------------------------------------------------------------------------
+  struct Dynamics {
+    // Which pen inputs change the width. The Brush has the same three switches. Pressure and
+    // speed work only if both say yes; tilt works if either does.
+    bool usePressure = true;
+    bool useVelocity = true;
+    bool useTilt = false;
+
+    // Line width at no pressure and at full pressure, as a fraction of the brush width.
+    float minWidthMultiplier = 0.2f;
+    float maxWidthMultiplier = 1.5f;
+
+    // Tilt: upright up to the first angle, then widening until the second, where the width is
+    // multiplied by this much.
+    float maxTiltWidthMultiplier = 2.8f;
+    float tiltDeadzoneRad = 0.22f;  // About 13 degrees from upright
+    float tiltMaxAngleRad = 1.05f;  // About 60 degrees from upright
+    // Steadies jittery tilt readings: the tilt changes gradually as the pen travels, in on-screen
+    // mm. 0 = off
+    float tiltSmoothingDistanceMm = 3.0f;
+
+    // Speed thinning, like a fountain pen. Speeds are on-screen mm/s.
+    float velocityDeadzoneSpeed = 140.0f;     // Up to this speed the line keeps its full width
+    float velocityThinningMaxSpeed = 250.0f;  // From this speed it is at its thinnest
+    float velocityMinWidthRatio = 0.3f;       // The thinnest, as a fraction of the width
+    float speedSmoothingMs = 0.0f;            // Averages the speed over time. 0 = off
+    // The width changes gradually as the pen travels, in on-screen mm.
+    float thinningDistanceMm = 10.0f;  // To get thinner: short reacts fast
+    float recoveryDistanceMm = 20.0f;  // To get wide again: long avoids blobs after corners
+
+    // Applied at pen up: smooths bumps in the width along the stroke.
+    bool enableGaussianRadiusSmoothing = true;
+    float radiusSmoothingKernelSigmaMm = 1.0f;  // How far along the stroke it averages, mm
+    int radiusSmoothingPasses = 2;
+
+    // Applied at pen up: narrows the end of the stroke over this length, mm. 0 = off.
+    float tailTaperLengthMm = 0.0f;
+    float tailTaperPower = 1.0f;  // 1 narrows evenly, higher narrows mostly near the tip
+  } dynamics;
+
+  // -------------------------------------------------------------------------------------------
+  // The finished stroke
+  // -------------------------------------------------------------------------------------------
+  struct PostProcessing {
+    // Removes points that add nothing, to make the saved stroke smaller.
+    bool enableSimplification = false;
+    float simplificationToleranceMm = 0.015f;     // How far the line may move, mm
+    float simplificationMaxTurnDeg = 4.0f;        // A point where it bends more than this is kept
+    float simplificationRadiusTolerance = 0.08f;  // So is one where the width changes more (8%)
+  } postProcessing;
+
+  // -------------------------------------------------------------------------------------------
+  // Shapes: draw one, hold the pen still, and it snaps into a clean shape
+  // -------------------------------------------------------------------------------------------
+  struct ShapeSnapping {
+    bool enableHoldToSnap = true;
+    float holdDwellDurationSec = 0.5f;  // How long the pen must hold still, seconds
+    float movementThresholdMm = 1.5f;   // Movement up to this is still "still", on-screen mm
+    float axisSnapAngleDeg = 6.0f;      // Straightens to 0, 45 or 90 degrees if this close. 0 = off
+
+    // A stroke whose ends are this close is treated as closed, mm.
+    float loopClosureGapMm = 5.0f;
+
+    // How well the stroke must match each shape. The fit values are the average miss as a
+    // fraction of the shape's size: higher accepts sloppier drawings. 0 disables the shapes so
+    // marked.
+    float lineStraightnessRatio = 0.02f;  // Extra length over a straight line allowed
+    float circleFitToleranceRatio = 0.12f;
+    float circleAspectTolerance = 0.18f;  // How unequal the sides may be for a circle or square
+    float ellipseFitToleranceRatio = 0.14f;
+    float triangleFitToleranceRatio = 0.09f;
+    float rectangleFitToleranceRatio = 0.09f;
+    float squareFitToleranceRatio = 0.09f;
+    float quadFitToleranceRatio = 0.10f;  // Trapezoid and parallelogram
+    float pentagonFitTolerance = 0.12f;   // 0 disables
+    float starFitTolerance = 0.14f;       // 0 disables
+    float heartFitTolerance = 0.14f;      // 0 disables
+
+    float rightTriangleToleranceDeg = 12.0f;       // A corner this close to 90 becomes exactly 90
+    float rectAngleToleranceDeg = 18.0f;           // Corners this close to 90 make it a rectangle
+    float polygonCornerAngleThresholdDeg = 45.0f;  // A bend sharper than this is a corner
+
+    // The best match must beat the next by this much (0.10 = 10%) to win outright.
+    float winnerMarginRatio = 0.10f;
+  } shapeSnapping;
 };
 
-} // namespace Folio
+}  // namespace Folio
+
+#endif  // FOLIO_CORE_INK_CONFIG_HPP_

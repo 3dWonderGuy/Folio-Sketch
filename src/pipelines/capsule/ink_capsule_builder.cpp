@@ -5,6 +5,7 @@
  * =========================================================================================
  */
 
+#include "engine/stylus_dynamics.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 #include "engine/brush/brush_modulator.hpp"
 #include <algorithm>
@@ -215,7 +216,8 @@ void CapsuleBuilder::BuildBrushInstances(
     double currentTimeSec,
     std::vector<CapsuleInstance>& outInstances,
     double strokeEndTimeSec,
-    std::vector<uint32_t>* coatEnds
+    std::vector<uint32_t>* coatEnds,
+    const InkingConfig* tiltConfig
 ) {
     outInstances.clear();
     if (coatEnds) coatEnds->clear();
@@ -230,6 +232,14 @@ void CapsuleBuilder::BuildBrushInstances(
     }
 
     const size_t N = points.size();
+
+    // Tilt is measured against the caller's settings: without them there is none. As in the
+    // engine, the settings or the brush can switch it on.
+    InkingConfig tilt = tiltConfig ? *tiltConfig : InkingConfig{};
+    tilt.dynamics.useTilt = tiltConfig && (tilt.dynamics.useTilt || brush.useTilt);
+    const auto tiltOf = [&tilt](const StrokePoint& p) {
+        return StylusDynamics::MeasureTilt(p.tiltX, p.tiltY, tilt).magnitude;
+    };
 
     // 1. Arc length, normal, and telemetry pre-pass
     std::vector<float> arcLengths(N, 0.0f);
@@ -357,7 +367,7 @@ void CapsuleBuilder::BuildBrushInstances(
                 const float travel = std::atan2(tangents[i].y, tangents[i].x);
                 const PointContext ctx{
                     arcLengths[i], totalLen - arcLengths[i], pt.pressure, pIntegrals[i], speeds[i],
-                    std::sqrt(pt.tiltX * pt.tiltX + pt.tiltY * pt.tiltY), travel,
+                    tiltOf(pt), travel,
                     arcLengths[i] * invTotalLen,
                     0.0f, timeSeconds, ageOf(pt.timestampSec), tEnd, baseWidth,
                     flows[i], turnAngles[i]
@@ -412,7 +422,7 @@ void CapsuleBuilder::BuildBrushInstances(
 
                 PointContext ctxA{
                     arcLengths[i], totalLen - arcLengths[i], ptA.pressure, pIntegrals[i], speeds[i],
-                    std::sqrt(ptA.tiltX * ptA.tiltX + ptA.tiltY * ptA.tiltY),
+                    tiltOf(ptA),
                     std::atan2(tangents[i].y, tangents[i].x),
                     arcLengths[i] * invTotalLen,
                     0.0f, timeSeconds, ageOf(ptA.timestampSec), tEnd, baseWidth,
@@ -420,7 +430,7 @@ void CapsuleBuilder::BuildBrushInstances(
                 };
                 PointContext ctxB{
                     arcLengths[i + 1], totalLen - arcLengths[i + 1], ptB.pressure, pIntegrals[i + 1], speeds[i + 1],
-                    std::sqrt(ptB.tiltX * ptB.tiltX + ptB.tiltY * ptB.tiltY),
+                    tiltOf(ptB),
                     std::atan2(tangents[i + 1].y, tangents[i + 1].x),
                     arcLengths[i + 1] * invTotalLen,
                     0.0f, timeSeconds, ageOf(ptB.timestampSec), tEnd, baseWidth,

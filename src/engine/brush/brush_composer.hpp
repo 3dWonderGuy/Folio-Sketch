@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "core/ink_config.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "engine/brush/brush.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
@@ -90,7 +91,8 @@ public:
         double currentTimeSec,
         std::vector<CapsuleInstance>& outInstances,
         double strokeEndTimeSec = 0.0,
-        std::vector<uint32_t>* coatEnds = nullptr
+        std::vector<uint32_t>* coatEnds = nullptr,
+        const InkingConfig* tiltConfig = nullptr
     );
 
     // Delegates to ModulatorEvaluator for color/noise utilities

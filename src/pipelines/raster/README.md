@@ -12,5 +12,5 @@ This pipeline implements a Procreate-style stamp/dab emitter (`RasterDabBuilder`
   - `RasterBrushConfig`: Controls tip silhouette (`RasterTipShape`), spacing ratio, anisotropy (`aspectRatio`), tilt spread (`tiltSpreadMultiplier`), paint reservoir charge (`chargeDistanceMm`, `minDepletedOpacity`), per-dab jitters (`sizeJitter`, `opacityJitter`, `hueJitterDeg`, `lightnessJitter`), watercolor `wetEdge`, and `smudgePull`.
   - `RasterWalkCursor`: Carries sub-segment arc-length remainder and `remainingCharge` across frames for seamless $O(1)$ live drawing.
 * **`ink_raster_builder.cpp`**:
-  - Implements full-stroke (`BuildDabInstances`) and incremental live-stroke (`AppendDabInstances`) dab generation coupled with `SurfaceMaterial` tooth/drag and `StylusDynamics::EvaluateTilt`.
+  - Implements full-stroke (`BuildDabInstances`) and incremental live-stroke (`AppendDabInstances`) dab generation coupled with `SurfaceMaterial` tooth/drag and `StylusDynamics::MeasureTilt`.
   - Implements `GetProBrushPreset` and `GetProBrushPresetName`.

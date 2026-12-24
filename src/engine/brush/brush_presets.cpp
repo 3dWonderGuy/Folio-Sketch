@@ -262,8 +262,7 @@ std::vector<Brush> BrushComposer::CreateFolioPresets() {
 
         auto& body = r.AddCoat("Graphite Body", CoatRole::BasePigment, 0.55f);
         body.blendMode = CoatBlendMode::MaxUnion;
-        body.BindPressureToOpacity(0.12f, 1.0f)
-            .Bind(ModulatorSource::Tilt, ModulatorTarget::RadiusScale, ModulatorWaveform::Linear, 1.0f, 2.0f, 0.83f);
+        body.BindPressureToOpacity(0.12f, 1.0f);  // useTilt widens it, so no tilt binding here
 
         auto& specks = r.AddParticleCoat("Graphite Specks", 0.10f, 0.22f, 0.0f);
         specks.particleLengthMm = 0.1f;

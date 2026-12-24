@@ -27,6 +27,7 @@
 #include <span>
 #include <type_traits>
 #include <vector>
+#include "core/ink_config.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "engine/brush/brush.hpp"
 
@@ -132,7 +133,8 @@ public:
                                      double currentTimeSec,
                                      std::vector<CapsuleInstance>& outInstances,
                                      double strokeEndTimeSec = 0.0,
-        std::vector<uint32_t>* coatEnds = nullptr);
+        std::vector<uint32_t>* coatEnds = nullptr,
+        const InkingConfig* tiltConfig = nullptr);  ///< For brush effects driven by tilt
 };
 
 } // namespace Folio

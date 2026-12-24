@@ -35,10 +35,9 @@ src/engine/
 
 ### 2. Stylus Dynamics (`stylus_dynamics.hpp`)
 * **`StylusDynamics`**: Target-agnostic hardware telemetry calibrator:
-  - `EvaluatePressure`: Deadzone, saturation, and power-law gamma curve $\to [0.0, 1.0]$.
-  - `FilterVelocity`: Inertial acceleration/deceleration slew-rate clamper eliminating $\Delta t$ jitter spikes.
-  - `EvaluateTilt`: Extracts normalized tilt magnitude and barrel azimuth (`StylusTiltSignal`).
-  - `ClampSpatialSlope`: Geometric $|dr/ds| \le \text{maxSlope}$ cone-slope limiter.
+  - `CalibratePressure`: Deadzone, saturation, and power-law gamma curve $\to [0.0, 1.0]$.
+  - `MeasureTilt`: Extracts normalized tilt magnitude and barrel azimuth (`StylusTiltSignal`).
+  - `SmoothSpeedWidth`: Thins the line as the pen speeds up.
 
 ---
 

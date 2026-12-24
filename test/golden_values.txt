@@ -256,9 +256,9 @@
 66168 brush.Shading Pencil.outline.count
 1692461.46231 brush.Shading Pencil.outline.order
 3381867 brush.Shading Pencil.outline.sum
-2235 brush.Shading Pencil.saved.count
-97512.9324385 brush.Shading Pencil.saved.order
-196377 brush.Shading Pencil.saved.sum
+2097 brush.Shading Pencil.saved.count
+91580.089175 brush.Shading Pencil.saved.order
+184478 brush.Shading Pencil.saved.sum
 2 brush.Shading Pencil0.coats.count
 433 brush.Shading Pencil0.coats.order
 519 brush.Shading Pencil0.coats.sum

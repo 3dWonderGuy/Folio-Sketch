@@ -105,7 +105,7 @@ enum class ModulatorSource : uint8_t {
     Pressure           = 1,  ///< Hardware or modeled stylus pressure [0.0, 1.0]
     PressureIntegral   = 2,  ///< Accumulated integral of pressure over distance
     Velocity           = 3,  ///< Instantaneous pen travel speed (mm/s)
-    Tilt               = 4,  ///< Stylus inclination angle from upright (radians)
+    Tilt               = 4,  ///< How far the pen leans, 0 (upright) to 1
     TravelAngle        = 5,  ///< Tangent direction angle of stroke travel (radians)
     StrokeProgress     = 6,  ///< Normalized progress along completed stroke [0.0, 1.0]
     ParticleIndex      = 7,  ///< Integer index of emitted particle
@@ -330,7 +330,7 @@ struct BrushCoatSpec {
             ModulatorWaveform::Linear,
             minScale,
             maxScale - minScale,
-            0.63661977f // 1.0 / (pi / 2)
+            1.0f
         );
     }
 
@@ -352,7 +352,7 @@ struct BrushCoatSpec {
             ModulatorWaveform::Linear,
             minOpacity,
             maxOpacity - minOpacity,
-            0.63661977f // 1.0 / (pi / 2)
+            1.0f
         );
     }
 
