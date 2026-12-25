@@ -14,7 +14,8 @@ namespace Folio {
 namespace {
 
 constexpr std::string_view kHeader = "folio-brush 1";
-constexpr size_t kMaxItems = 64; // coats per brush, modulators per coat
+constexpr size_t kMaxItems = 64; // coats per brush; modulators and stamps per coat; paths per stamp
+constexpr size_t kMaxPathPoints = 1024;
 
 template <typename E>
 struct Ranged { E& value; std::remove_const_t<E> last; }; // an enum that must not load out of range
@@ -43,14 +44,14 @@ void CoatFields(F&& field, C& c) {
     field("name", c.name);
     field("widthScale", c.widthScale);
     field("radiusEndRatio", c.radiusEndRatio);
-    field("particleGapMm", c.particleGapMm);
-    field("particleGapRatio", c.particleGapRatio);
-    field("particleLengthMm", c.particleLengthMm);
-    field("particleLengthRatio", c.particleLengthRatio);
-    field("particleAngleRad", c.particleAngleRad);
+    field("stampGapMm", c.stampGapMm);
+    field("stampGapRatio", c.stampGapRatio);
+    field("stampLengthMm", c.stampLengthMm);
+    field("stampLengthRatio", c.stampLengthRatio);
+    field("stampAngleRad", c.stampAngleRad);
     field("lateralOffsetMm", c.lateralOffsetMm);
     field("lateralOffsetRatio", c.lateralOffsetRatio);
-    field("alternateLateralByParticle", c.alternateLateralByParticle);
+    field("alternateLateralByStamp", c.alternateLateralByStamp);
     field("startSkipBrushSizes", c.startSkipBrushSizes);
     field("endSkipBrushSizes", c.endSkipBrushSizes);
     field("worldOffsetX", c.worldOffsetX);
@@ -61,27 +62,24 @@ void CoatFields(F&& field, C& c) {
     field("hueOffsetDeg", c.hueOffsetDeg);
     field("lightnessOffset", c.lightnessOffset);
     field("opacityScale", c.opacityScale);
-    field("triangleFan", c.triangleFan);
-    field("yarnPeriodBrushSizes", c.yarnPeriodBrushSizes);
-    field("yarnAmplitudeRatio", c.yarnAmplitudeRatio);
-    field("role", Ranged{ c.role, CoatRole::Structure });
+    field("stampRepeatFrom", c.stampRepeatFrom);
+    field("weaveWithNext", c.weaveWithNext);
     field("blendMode", Ranged{ c.blendMode, CoatBlendMode::MaxUnion });
-    field("emissionMode", Ranged{ c.emissionMode, CoatEmissionMode::PaintDrips });
-    field("particleOrientation", Ranged{ c.particleOrientation, ParticleOrientation::NormalHangDown });
+    field("paintMethod", Ranged{ c.paintMethod, PaintMethod::Stamps });
+    field("stampDirection", Ranged{ c.stampDirection, StampDirection::NormalHangDown });
     field("colorMode", Ranged{ c.colorMode, CoatColorMode::InvertBase });
-    field("nib.shape", Ranged{ c.nib.shape, NibShape::Custom });
+    field("nib.shape", Ranged{ c.nib.shape, NibShape::Chisel });
     field("nib.aspectRatio", c.nib.aspectRatio);
     field("nib.angleRad", c.nib.angleRad);
     field("nib.followPath", c.nib.followPath);
     field("nib.roundness", c.nib.roundness);
-    field("nib.customId", c.nib.customId);
 }
 
 template <typename F, typename M>
 void ModulatorFields(F&& field, M& m) {
     field("source", Ranged{ m.source, ModulatorSource::InkFlow });
     field("waveform", Ranged{ m.waveform, ModulatorWaveform::TravelingWaveJelly });
-    field("target", Ranged{ m.target, ModulatorTarget::OpacityScale });
+    field("target", Ranged{ m.target, ModulatorTarget::Depth });
     field("frequency", m.frequency);
     field("periodInBrushSizes", m.periodInBrushSizes);
     field("phase", m.phase);
@@ -89,6 +87,12 @@ void ModulatorFields(F&& field, M& m) {
     field("amplitudeRatio", m.amplitudeRatio);
     field("bias", m.bias);
     field("seed", m.seed);
+}
+
+template <typename F, typename P>
+void PathFields(F&& field, P& p) {
+    field("curved", p.curved);
+    field("points", p.points);
 }
 
 struct Writer {
@@ -106,6 +110,11 @@ struct Writer {
     }
     void operator()(const char* key, const ColorRgba& v) const {
         out << key << '=' << int(v.r) << ' ' << int(v.g) << ' ' << int(v.b) << ' ' << int(v.a) << '\n';
+    }
+    void operator()(const char* key, const std::vector<StampPoint>& v) const { // x y radius, for each
+        out << key << '=';
+        for (const StampPoint& p : v) out << p.x << ' ' << p.y << ' ' << p.radius << ' ';
+        out << '\n';
     }
     template <typename E>
     void operator()(const char* key, Ranged<E> v) const {
@@ -154,6 +163,14 @@ struct Reader {
                           static_cast<uint8_t>(b), static_cast<uint8_t>(a));
         }
     }
+    void operator()(const char* name, std::vector<StampPoint>& v) const {
+        if (key != name) return;
+        std::istringstream in(value);
+        in.imbue(std::locale::classic());
+        v.clear();
+        StampPoint p;
+        while (v.size() < kMaxPathPoints && in >> p.x >> p.y >> p.radius) v.push_back(p);
+    }
     template <typename E>
     void operator()(const char* name, Ranged<E> v) const {
         int n = 0;
@@ -182,13 +199,20 @@ std::string SerializeBrush(const Brush& brush) {
             out << "[modulator]\n";
             ModulatorFields(write, mod);
         }
+        for (const StampShape& stamp : coat.stamps) {
+            out << "[stamp]\n";
+            for (const StampPath& path : stamp.paths) {
+                out << "[path]\n";
+                PathFields(write, path);
+            }
+        }
     }
     return out.str();
 }
 
 std::optional<Brush> ParseBrush(std::string_view text) {
     Brush brush;
-    enum class Section { Brush, Coat, Modulator } section = Section::Brush;
+    enum class Section { Brush, Coat, Modulator, Stamp, Path } section = Section::Brush;
     bool headerSeen = false;
 
     while (!text.empty()) {
@@ -208,12 +232,24 @@ std::optional<Brush> ParseBrush(std::string_view text) {
             if (brush.coats.empty() || brush.coats.back().modulators.size() >= kMaxItems) return std::nullopt;
             brush.coats.back().modulators.emplace_back();
             section = Section::Modulator;
+        } else if (line == "[stamp]") {
+            if (brush.coats.empty() || brush.coats.back().stamps.size() >= kMaxItems) return std::nullopt;
+            brush.coats.back().stamps.emplace_back();
+            section = Section::Stamp;
+        } else if (line == "[path]") {
+            // A path belongs to the stamp above it
+            if (brush.coats.empty() || brush.coats.back().stamps.empty()) return std::nullopt;
+            auto& paths = brush.coats.back().stamps.back().paths;
+            if (paths.size() >= kMaxItems) return std::nullopt;
+            paths.emplace_back();
+            section = Section::Path;
         } else if (const size_t equals = line.find('='); equals != std::string_view::npos) {
             const std::string value(line.substr(equals + 1));
             const Reader read{ line.substr(0, equals), value };
             if (section == Section::Brush) BrushFields(read, brush);
             else if (section == Section::Coat) CoatFields(read, brush.coats.back());
-            else ModulatorFields(read, brush.coats.back().modulators.back());
+            else if (section == Section::Modulator) ModulatorFields(read, brush.coats.back().modulators.back());
+            else if (section == Section::Path) PathFields(read, brush.coats.back().stamps.back().paths.back());
         }
     }
     if (!headerSeen) return std::nullopt;

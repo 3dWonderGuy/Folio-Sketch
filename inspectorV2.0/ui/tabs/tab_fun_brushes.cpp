@@ -10,6 +10,7 @@
 #include "engine/ink_engine.hpp"
 #include <imgui.h>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -21,7 +22,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         auto& activeRecipe = layerManager.GetPen();
         int activeIdx = layerManager.GetActivePresetIndex();
 
-        if (activeRecipe.empty() && !s_presets.empty()) {
+        if (activeRecipe.coats.empty() && !s_presets.empty()) {
             activeRecipe = s_presets[0];
             layerManager.SetPen(activeRecipe);
         }
@@ -131,7 +132,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
         static float s_freqMultiplier = 1.0f;
         if (ImGui::SliderFloat("Pattern Spacing / Wavelength", &s_freqMultiplier, 0.25f, 4.0f, "%.2fx")) {
             for (auto& coat : activeRecipe.coats) {
-                coat.particleGapMm *= s_freqMultiplier;
+                coat.stampGapMm *= s_freqMultiplier;
                 for (auto& mod : coat.modulators) {
                     if (s_freqMultiplier > 0.01f) {
                         mod.frequency /= s_freqMultiplier;
@@ -178,9 +179,9 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                 ImGui::PushID(cIdx);
 
                 char headerTitle[128];
-                snprintf(headerTitle, sizeof(headerTitle), "[Coat %d] %s (Mode: %s)###CoatHeader",
+                snprintf(headerTitle, sizeof(headerTitle), "[Coat %d] %s (%s)###CoatHeader",
                          cIdx + 1, coat.name.c_str(),
-                         (coat.emissionMode == Folio::CoatEmissionMode::ContinuousRibbon) ? "Ribbon" : (coat.emissionMode == Folio::CoatEmissionMode::ParticleStamp ? "Particles" : "Special"));
+                         (coat.paintMethod == Folio::PaintMethod::Line) ? "Line" : "Stamps");
 
                 if (ImGui::TreeNode(headerTitle)) {
                     // Coat Name
@@ -192,11 +193,11 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                         recipeModified = true;
                     }
 
-                    // Emission Mode
-                    const char* modes[] = { "Continuous Ribbon", "Particle Stamp", "Musical Notes", "Yarn Strand Bumps", "Paint Drips" };
-                    int curMode = static_cast<int>(coat.emissionMode);
-                    if (ImGui::Combo("Emission Mode", &curMode, modes, IM_ARRAYSIZE(modes))) {
-                        coat.emissionMode = static_cast<Folio::CoatEmissionMode>(curMode);
+                    // Paint Method
+                    const char* modes[] = { "Line", "Stamps" };
+                    int curMode = static_cast<int>(coat.paintMethod);
+                    if (ImGui::Combo("Paint Method", &curMode, modes, IM_ARRAYSIZE(modes))) {
+                        coat.paintMethod = static_cast<Folio::PaintMethod>(curMode);
                         recipeModified = true;
                     }
 
@@ -207,9 +208,9 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                         recipeModified = true;
                     }
 
-                    if (coat.emissionMode == Folio::CoatEmissionMode::ContinuousRibbon) {
+                    if (coat.paintMethod == Folio::PaintMethod::Line) {
                         const char* nibs[] = { "Round", "Oval", "Square", "Chisel" };
-                        int nib = std::min(static_cast<int>(coat.nib.shape), 3);
+                        int nib = static_cast<int>(coat.nib.shape);
                         if (ImGui::Combo("Nib Shape", &nib, nibs, IM_ARRAYSIZE(nibs))) {
                             coat.nib.shape = static_cast<Folio::NibShape>(nib);
                             if (coat.nib.shape != Folio::NibShape::Round && coat.nib.aspectRatio < 1.01f) {
@@ -233,20 +234,38 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                     recipeModified |= ImGui::SliderFloat("World Offset X", &coat.worldOffsetX, -20.0f, 20.0f, "%.2f mm");
                     recipeModified |= ImGui::SliderFloat("World Offset Y", &coat.worldOffsetY, -20.0f, 20.0f, "%.2f mm");
 
-                    if (coat.emissionMode == Folio::CoatEmissionMode::YarnStrandBumps) {
-                        recipeModified |= ImGui::SliderFloat("Twist Length (brush sizes)", &coat.yarnPeriodBrushSizes, 1.0f, 8.0f, "%.1f");
-                        recipeModified |= ImGui::SliderFloat("Strand Sway", &coat.yarnAmplitudeRatio, 0.05f, 0.8f, "%.2f");
-                    }
-                    if (coat.emissionMode != Folio::CoatEmissionMode::ContinuousRibbon && coat.emissionMode != Folio::CoatEmissionMode::YarnStrandBumps) {
-                        recipeModified |= ImGui::Checkbox("Flat-Based Triangle (flag)", &coat.triangleFan);
-                        recipeModified |= ImGui::SliderFloat("Particle Spacing", &coat.particleGapMm, 0.5f, 30.0f, "%.1f mm");
-                        recipeModified |= ImGui::SliderFloat("Particle Length", &coat.particleLengthMm, 0.5f, 30.0f, "%.1f mm");
+                    if (coat.paintMethod == Folio::PaintMethod::Stamps) {
+                        const std::string current = coat.stamps.empty() ? "Short line"
+                            : std::to_string(coat.stamps.size()) + (coat.stamps.size() == 1 ? " shape" : " shapes in turn");
+                        if (ImGui::BeginCombo("Stamp Shape", current.c_str())) {
+                            if (ImGui::Selectable("Short line")) { coat.stamps.clear(); recipeModified = true; }
+                            if (ImGui::Selectable("Triangle")) {
+                                coat.stamps = { Folio::StampShape::Triangle(0.95f, 1.25f) };
+                                recipeModified = true;
+                            }
+                            if (ImGui::Selectable("Snowflake")) { // a shape the library knows nothing about
+                                Folio::StampShape flake;
+                                for (int arm = 0; arm < 3; ++arm) {
+                                    const float x = 0.5f * std::cos(arm * 1.0472f), y = 0.5f * std::sin(arm * 1.0472f);
+                                    flake.paths.push_back({ { { -x, -y, 0.05f }, { x, y, 0.05f } } });
+                                }
+                                coat.stamps = { flake };
+                                recipeModified = true;
+                            }
+                            ImGui::EndCombo();
+                        }
+                        if (coat.stamps.size() > 1) {
+                            recipeModified |= ImGui::SliderInt("Repeat From Shape", &coat.stampRepeatFrom, 0, static_cast<int>(coat.stamps.size()) - 1);
+                        }
+                        recipeModified |= ImGui::Checkbox("Weave With Next Coat", &coat.weaveWithNext);
+                        recipeModified |= ImGui::SliderFloat("Stamp Spacing", &coat.stampGapMm, 0.5f, 30.0f, "%.1f mm");
+                        recipeModified |= ImGui::SliderFloat("Stamp Length", &coat.stampLengthMm, 0.5f, 30.0f, "%.1f mm");
                         recipeModified |= ImGui::SliderFloat("Tip/Base Radius Ratio", &coat.radiusEndRatio, 0.01f, 3.0f, "%.2f");
 
                         const char* orients[] = { "Follow Tangent", "Perpendicular Alternate", "Gravity Down (+Y)", "Fixed Angle (45°)", "Hang Down From Stroke (flat base)" };
-                        int curOrient = static_cast<int>(coat.particleOrientation);
+                        int curOrient = static_cast<int>(coat.stampDirection);
                         if (ImGui::Combo("Orientation", &curOrient, orients, IM_ARRAYSIZE(orients))) {
-                            coat.particleOrientation = static_cast<Folio::ParticleOrientation>(curOrient);
+                            coat.stampDirection = static_cast<Folio::StampDirection>(curOrient);
                             recipeModified = true;
                         }
                     }
@@ -296,9 +315,9 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                         }
 
                         const char* sources[] = {
-                            "Arc Length", "Pressure", "Pressure Integral", "Velocity",
-                            "Tilt", "Travel Angle", "Stroke Progress", "Particle Index", "Time (Seconds)",
-                            "Time Since Input", "Time Since Stroke End", "Distance Remaining"
+                            "Arc Length", "Pressure", "Velocity",
+                            "Tilt", "Travel Angle", "Stroke Progress", "Stamp Index", "Time (Seconds)",
+                            "Time Since Input", "Time Since Stroke End", "Distance Remaining", "Ink Flow"
                         };
                         int curSrc = static_cast<int>(mod.source);
                         if (ImGui::Combo("Source", &curSrc, sources, IM_ARRAYSIZE(sources))) {
@@ -309,7 +328,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                         const char* waveforms[] = {
                             "Linear", "Sine Wave", "Triangle Zigzag", "Mirror Cycle",
                             "Alternate Swap (+/-1)", "1D Value Noise", "Hash Random",
-                            "Ease Out Clamped", "Ease Out Drip Synced", "Blink Pulse", "Traveling Wave (Jelly)"
+                            "Ease Out Clamped", "Blink Pulse", "Traveling Wave (Jelly)"
                         };
                         int curWf = static_cast<int>(mod.waveform);
                         if (ImGui::Combo("Waveform", &curWf, waveforms, IM_ARRAYSIZE(waveforms))) {
@@ -319,7 +338,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
 
                         const char* targets[] = {
                             "Radius Scale", "Lateral Offset (Normal)", "World Offset X", "World Offset Y",
-                            "Particle Length", "Hue Shift (Deg)", "Lightness Shift", "Opacity Scale"
+                            "Stamp Length", "Hue Shift (Deg)", "Lightness Shift", "Opacity Scale", "Depth (woven coats)"
                         };
                         int curTgt = static_cast<int>(mod.target);
                         if (ImGui::Combo("Target", &curTgt, targets, IM_ARRAYSIZE(targets))) {

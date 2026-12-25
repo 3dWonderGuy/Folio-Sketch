@@ -1,93 +1,79 @@
 #pragma once
 /**
- * =========================================================================================
  * @file src/engine/brush/brush_modulator.hpp
- * @brief Signal Modulators, Transfer Functions, and Waveform Evaluators for Brush Recipes
- * =========================================================================================
+ * @brief Works out what a coat's rules (BrushModulator) do at one point of a stroke.
+ *
+ * CapsuleBuilder::BuildBrushInstances measures each point into a PointContext, asks
+ * EvaluateCoatModulators for the changes there, and draws the coat with them:
+ *
+ *   PointContext (pressure 0.8, speed 40, ...) -> the coat's rules -> EvaluatedMods (1.2x wider,
+ * ...)
  */
 
 #include <cstdint>
+
 #include "engine/brush/brush.hpp"
 
 namespace Folio {
 
-/**
- * @struct PointContext
- * @brief Kinematic, temporal, and spatial snapshot for a single stroke vertex/particle.
- */
+// Everything a rule can react to, at one point or stamp. One field for each ModulatorSource.
 struct PointContext {
-    float arcLength          = 0.0f; // Distance from stroke start (mm)
-    float distanceRemaining = 0.0f; // Distance to stroke end (mm)
-    float pressure           = 0.0f; // Stylus contact pressure [0.0, 1.0]
-    float pressureIntegral   = 0.0f; // Accumulated pressure over time/distance
-    float velocity           = 0.0f; // Instantaneous velocity (mm/s)
-    float tilt               = 0.0f; // Stylus tilt magnitude [0.0, 1.0]
-    float travelAngle        = 0.0f; // Heading angle in radians
-    float progress           = 0.0f; // Normalized stroke progression [0.0, 1.0]
-    float particleIndex      = 0.0f; // Particle / dab ordinal index
-    float timeSeconds        = 0.0f; // Current monotonic timestamp (s)
-    float timeSinceInput     = 0.0f; // Elapsed time since last input sample (s)
-    float timeSinceStrokeEnd = 0.0f; // Elapsed time since pointer lift (s)
-    float baseWidth          = 0.5f; // Brush base width (mm)
-    float inkFlow            = 1.0f; // Hydrodynamic flow factor (anti-blobbing, corner & velocity compensated)
-    float turnAngleRad       = 0.0f; // Angular turn delta across this segment (radians)
+  float arcLength = 0.0f;           // mm from the start of the stroke
+  float distanceRemaining = 0.0f;   // mm to its end
+  float pressure = 0.0f;            // 0 to 1
+  float velocity = 0.0f;            // mm/s
+  float tilt = 0.0f;                // 0 upright, 1 the most
+  float travelAngle = 0.0f;         // Direction of the line, radians
+  float progress = 0.0f;            // 0 at the start of the stroke, 1 at its end
+  float stampIndex = 0.0f;          // Which stamp this is; for a Line, which point
+  float timeSeconds = 0.0f;         // The clock
+  float timeSinceInput = 0.0f;      // Seconds since this point was drawn
+  float timeSinceStrokeEnd = 0.0f;  // Seconds since the pen was lifted; 0 while it is down
+  float baseWidth = 0.5f;           // The brush's width, mm
+  float inkFlow = 1.0f;             // 1 when slow, down to 0.3 when fast
 };
 
-/**
- * @struct EvaluatedMods
- * @brief Aggregated output of all modulators evaluated on a single coat.
- */
+// What to change at that point: the coat's own settings with all its rules applied.
 struct EvaluatedMods {
-    float radiusScale    = 1.0f;
-    float lateralOffset  = 0.0f;
-    float worldOffsetX   = 0.0f;
-    float worldOffsetY   = 0.0f;
-    float particleLength = 1.0f;
-    float hueShiftDeg    = 0.0f;
-    float lightnessShift = 0.0f;
-    float opacityScale   = 1.0f;
+  float radiusScale = 1.0f;
+  float lateralOffset = 0.0f;  // mm
+  float worldOffsetX = 0.0f;   // mm
+  float worldOffsetY = 0.0f;   // mm
+  float stampLength = 1.0f;
+  float hueShiftDeg = 0.0f;
+  float lightnessShift = 0.0f;
+  float opacityScale = 1.0f;
+  float depth = 0.0f;
 };
 
 class ModulatorEvaluator {
-public:
-    /**
-     * @brief Extracts raw scalar value from the requested input telemetry source.
-     */
-    [[nodiscard]] static float GetSourceValue(ModulatorSource src, const PointContext& ctx) noexcept;
+  // The measurement a rule asks for.
+  [[nodiscard]] static float GetSourceValue(ModulatorSource src, const PointContext& ctx) noexcept;
 
-    /**
-     * @brief Evaluates transfer function / waveform mapping over normalized input x.
-     */
-    [[nodiscard]] static float EvaluateWaveform(
-        ModulatorWaveform wf,
-        float x,
-        float rawLinearArg,
-        const PointContext& ctx,
-        uint32_t seed) noexcept;
+  // That measurement put through the rule's curve. x is in radians, for the waves; rawLinearArg is
+  // the same in whole waves, without the phase, for the others.
+  [[nodiscard]] static float EvaluateWaveform(ModulatorWaveform wf, float x, float rawLinearArg,
+                                              const PointContext& ctx, uint32_t seed) noexcept;
 
-    /**
-     * @brief Evaluates all modulators attached to a coat for a given point context.
-     */
-    [[nodiscard]] static EvaluatedMods EvaluateCoatModulators(
-        const BrushCoatSpec& coat,
-        const PointContext& ctx,
-        float baseWidth) noexcept;
+ public:
+  // Applies all of the coat's rules, in order.
+  [[nodiscard]] static EvaluatedMods EvaluateCoatModulators(const BrushCoatSpec& coat,
+                                                            const PointContext& ctx,
+                                                            float baseWidth) noexcept;
 
-    /**
-     * @brief Evaluates final RGBA color with coat color mode, hue shifts, and lightness shifts.
-     */
-    [[nodiscard]] static ColorRgba ComputeCoatColor(
-        const BrushCoatSpec& coat,
-        ColorRgba baseColor,
-        float hueShift,
-        float lightnessShift,
-        float& outAlpha) noexcept;
+  // The coat's colour with a hue and lightness change. outAlpha receives its opacity, 0 to 1.
+  [[nodiscard]] static ColorRgba ComputeCoatColor(const BrushCoatSpec& coat, ColorRgba baseColor,
+                                                  float hueShift, float lightnessShift,
+                                                  float& outAlpha) noexcept;
 
-    static void RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l) noexcept;
-    static ColorRgba HslToRgb(float hDeg, float s, float l, uint8_t a = 255) noexcept;
-    static float Noise1D(float x, uint32_t seed) noexcept;
-    static float Hash1D(uint32_t index, uint32_t seed) noexcept;
+  // Colour as hue (degrees), saturation and lightness (both 0 to 1), and back.
+  static void RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l) noexcept;
+  static ColorRgba HslToRgb(float hDeg, float s, float l, uint8_t a = 255) noexcept;
+
+  // Repeatable randomness: the same input and seed always give the same number.
+  static float Noise1D(float x, uint32_t seed) noexcept;  // Smooth, -1 to 1
+  static float Hash1D(uint32_t index,
+                      uint32_t seed) noexcept;  // Unrelated from one to the next, 0 to 1
 };
 
-} // namespace Folio
-
+}  // namespace Folio

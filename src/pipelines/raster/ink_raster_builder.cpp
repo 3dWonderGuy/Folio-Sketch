@@ -7,7 +7,7 @@
 
 #include "pipelines/raster/ink_raster.hpp"
 #include "engine/stylus_dynamics.hpp"
-#include "engine/brush/brush_composer.hpp"
+#include "engine/brush/brush_modulator.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -90,14 +90,14 @@ namespace {
     ColorRgba dabColor = baseColor;
     if (cfg.hueJitterDeg > 0.0f || cfg.lightnessJitter > 0.0f) {
         float h = 0.0f, s = 0.0f, l = 0.0f;
-        BrushComposer::RgbToHsl(baseColor, h, s, l);
+        ModulatorEvaluator::RgbToHsl(baseColor, h, s, l);
         if (cfg.hueJitterDeg > 0.0f) {
             h += SignedHash(dabIdx, cfg.randomSeed ^ 0x27D4EB2Fu) * cfg.hueJitterDeg;
         }
         if (cfg.lightnessJitter > 0.0f) {
             l = std::clamp(l + SignedHash(dabIdx, cfg.randomSeed ^ 0x165667B1u) * cfg.lightnessJitter, 0.0f, 1.0f);
         }
-        dabColor = BrushComposer::HslToRgb(h, s, l, baseColor.a);
+        dabColor = ModulatorEvaluator::HslToRgb(h, s, l, baseColor.a);
     }
 
     // 5. Material grain depth: dry bristles & tilted pencil skim paper peaks more strongly

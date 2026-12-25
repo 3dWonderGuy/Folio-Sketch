@@ -19,7 +19,7 @@
 #include "engine/stylus_dynamics.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
-#include "engine/brush/brush_composer.hpp"
+#include "engine/brush/brush_presets.hpp"
 #include "engine/brush/brush_serialization.hpp"
 #include "core/shape_geometry.hpp"
 #include "core/shape_types.hpp"

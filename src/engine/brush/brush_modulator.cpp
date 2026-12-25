@@ -28,7 +28,7 @@ constexpr float kTwoPi = 6.28318530717958647692f;
  * Uses MurmurHash3's 32-bit finalizer avalanche constants (fmix32) to produce
  * high-entropy, uncorrelated pseudo-random values with zero memory allocation.
  *
- * @param index Ordinal particle/dab index or integer coordinate.
+ * @param index Which stamp or dab this is, or integer coordinate.
  * @param seed Modulator-specific randomization seed.
  * @return Normalized float in range [0.0, 1.0].
  */
@@ -166,7 +166,7 @@ EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(
     EvaluatedMods res;
     // Apply baseline coat offsets
     res.lateralOffset = coat.lateralOffsetMm + coat.lateralOffsetRatio * baseWidth;
-    if (coat.alternateLateralByParticle && (static_cast<uint32_t>(ctx.particleIndex) % 2 != 0)) {
+    if (coat.alternateLateralByStamp && (static_cast<uint32_t>(ctx.stampIndex) % 2 != 0)) {
         res.lateralOffset = -res.lateralOffset;
     }
     res.worldOffsetX   = coat.worldOffsetX + coat.worldOffsetXRatio * baseWidth;
@@ -205,8 +205,8 @@ EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(
             case ModulatorTarget::WorldOffsetY:
                 res.worldOffsetY += outVal;
                 break;
-            case ModulatorTarget::ParticleLength:
-                res.particleLength = std::max(0.05f, res.particleLength * outVal);
+            case ModulatorTarget::StampLength:
+                res.stampLength = std::max(0.05f, res.stampLength * outVal);
                 break;
             case ModulatorTarget::HueShiftDeg:
                 res.hueShiftDeg += outVal;
@@ -216,6 +216,9 @@ EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(
                 break;
             case ModulatorTarget::OpacityScale:
                 res.opacityScale = std::clamp(res.opacityScale * outVal, 0.0f, 1.0f);
+                break;
+            case ModulatorTarget::Depth:
+                res.depth += outVal;
                 break;
         }
     }
@@ -280,12 +283,11 @@ float ModulatorEvaluator::GetSourceValue(ModulatorSource src, const PointContext
         case ModulatorSource::ArcLength:          return ctx.arcLength;
         case ModulatorSource::DistanceRemaining:  return ctx.distanceRemaining;
         case ModulatorSource::Pressure:           return ctx.pressure;
-        case ModulatorSource::PressureIntegral:   return ctx.pressureIntegral;
         case ModulatorSource::Velocity:           return ctx.velocity;
         case ModulatorSource::Tilt:               return ctx.tilt;
         case ModulatorSource::TravelAngle:        return ctx.travelAngle;
         case ModulatorSource::StrokeProgress:     return ctx.progress;
-        case ModulatorSource::ParticleIndex:      return ctx.particleIndex;
+        case ModulatorSource::StampIndex:      return ctx.stampIndex;
         case ModulatorSource::TimeSeconds:        return ctx.timeSeconds;
         case ModulatorSource::TimeSinceInput:     return ctx.timeSinceInput;
         case ModulatorSource::TimeSinceStrokeEnd: return ctx.timeSinceStrokeEnd;
@@ -299,14 +301,13 @@ float ModulatorEvaluator::GetSourceValue(ModulatorSource src, const PointContext
  *
  * Supported transfer curves:
  * - Linear: Direct proportionality (used for pressure-to-width, tilt-to-width, etc.).
- * - SineWave: Continuous sinusoidal oscillation (used for ribbon weaving, calligraphic chisel).
+ * - SineWave: Continuous sinusoidal oscillation (used for weaving lines, calligraphic chisel).
  * - TriangleZigzag: Linear symmetric oscillation between -1.0 and +1.0.
  * - MirrorCycle: Sawtooth ping-pong cycle [0 -> 1 -> 0] (used for smooth graffiti hue shifting).
  * - AlternateSwap: Square wave switching +/-1.0 (used for alternating holiday light bulbs).
  * - ValueNoise1D: Continuous organic value noise along stroke travel.
- * - HashRandom: Discrete per-particle white noise in [0.0, 1.0] (used for pencil specks).
+ * - HashRandom: Discrete noise, different for every stamp, in [0.0, 1.0] (used for pencil specks).
  * - EaseOutClamped: Cubic ease-out deceleration curve over [0.0, 1.0].
- * - EaseOutDripSynced: Dynamic fluid drips (Google wet_paint) clustered by spatial noise.
  * - BlinkPulseClamped: Multi-flash bulb twinkle animation (Google holiday_lights).
  * - TravelingWaveJelly: Spatial traveling sine wave damped on stroke lift (Google jelly_wobble).
  *
@@ -361,20 +362,6 @@ float ModulatorEvaluator::EvaluateWaveform(
             return 1.0f - inv * inv * inv; // Cubic ease-out, stops at u=1.0
         }
 
-        case ModulatorWaveform::EaseOutDripSynced: {
-            // Google wet_paint: synchronized (EaseOut(timeSinceInput / 1.0s) * dripNoisePeak(arcLength, seed))
-            float u = std::clamp(rawLinearArg, 0.0f, 1.0f);
-            float inv = 1.0f - u;
-            float easeOut = 1.0f - inv * inv * inv;
-
-            // Spatial drip clustering along stroke (only distinct peaks become hanging drops)
-            float bw = std::max(ctx.baseWidth, 1.0f);
-            float noiseCoord = ctx.arcLength / (bw * 1.45f);
-            float rawNoise = Noise1D(noiseCoord, seed) * 0.5f + 0.5f; // [0, 1]
-            float peak = std::max(0.0f, (rawNoise - 0.36f) / 0.64f);
-            return easeOut * (peak * peak);
-        }
-
         case ModulatorWaveform::BlinkPulseClamped: {
             // Google holiday_lights: bulb flashes over [0, 0.60s] when born, plus live multi-bulb twinkle while drawing
             float u = rawLinearArg; // timeSinceInput / 0.60s
@@ -385,7 +372,7 @@ float ModulatorEvaluator::EvaluateWaveform(
             }
             // While stroke is still actively being drawn (timeSinceStrokeEnd == 0), bulbs twinkle at staggered phases
             if (ctx.timeSinceStrokeEnd <= 0.0f) {
-                float twinkle = std::sin(ctx.timeSinceInput * 5.0f + ctx.particleIndex * 2.1f);
+                float twinkle = std::sin(ctx.timeSinceInput * 5.0f + ctx.stampIndex * 2.1f);
                 return (twinkle > 0.25f) ? 0.85f : 0.0f;
             }
             return 0.0f;

@@ -45,11 +45,11 @@ Comprehensive design documents, mathematical proofs, and architectural details a
   - **2D Vector Export (`InkGenerator` / `InkPath`)**: Resolution-independent contours, patterns, and [ThorSVG](https://www.thorvg.org) / SVG / PDF export.
   - **Pro Raster Dab & Paint (`RasterDabBuilder`)**: Procreate-style textured dab emission with bristle anisotropy, paint reservoir depletion, watercolor wet-edge pooling, and `SurfaceMaterial` substrate interaction.
 
-### 2. Universal Multi-Coat Brush Engine (`BrushComposer`)
-* **Layered Multi-Coat Styling**: Composes continuous ribbons, particle stamps, braided weaves, and musical notations in a unified pass.
+### 2. Universal Multi-Coat Brush Engine (`Brush`)
+* **Layered Multi-Coat Styling**: Composes unbroken lines, stamped shapes, braided strands and paint drips in a unified pass.
 * **Signal Modulators**: Maps physical and temporal signals (arc length, pressure, velocity, tilt, age since input) to visual properties (radius, offset, color, opacity) through waveforms and noise.
 * **Expressive Built-in Presets**:
-  - *Standard Pens*: Ballpoint, Marker, Fountain Pen, and non-darkening Highlighter (set-union blending).
+  - *Standard Pens*: Ballpoint, Fountain Pen, and non-darkening Highlighter (set-union blending).
   - *Natural & Pro Media*: HB Pencil, Vine Charcoal, Soft Pastel, Oil Flat Bristle, Acrylic Impasto, Watercolor Wash, Dry Brush, Aerosol Spray Can, Paint Splatter, Wet Gouache Mixer, Palette Knife.
   - *Dynamic Inks*: Gravity-dripping Wet Paint, blinking Holiday Lights, undulating Jelly Wobble, braided Twisted Yarn, Flag Banner, Music Staff, and Graffiti Spray.
 

@@ -15,8 +15,10 @@ src/engine/
 │   └── ink_stroke_finisher.hpp / .cpp
 ├── brush/                          <-- Multi-coat procedural brushes & signal modulators
 │   ├── brush.hpp
-│   ├── brush_composer.hpp / .cpp
-│   └── brush_presets.cpp
+│   ├── stamp_shape.hpp
+│   ├── brush_modulator.hpp / .cpp
+│   ├── brush_presets.hpp / .cpp
+│   └── brush_serialization.hpp / .cpp
 └── post_processing/                <-- Post-stroke optimization, decimation & shape snapping
     ├── stroke_post_processor.hpp
     └── shape_recognizer.hpp
@@ -48,8 +50,8 @@ src/engine/
 ---
 
 ### 4. Brush Subsystem (`brush/`)
-* **`brush.hpp` / `brush_presets.cpp` / `brush_composer.hpp / .cpp`**: Universal multi-coat procedural brush composer inspired by Google Ink Cahier / BrushFamily:
-  - Built-in presets (Ballpoint, Marker, Fountain Pen, Highlighter, Pencil, Wet Paint, Graffiti, Holiday Lights, Twisted Yarn, Music Staff, Custom).
+* **`brush.hpp` / `stamp_shape.hpp` / `brush_presets.hpp / .cpp`**: Universal multi-coat procedural brush composer inspired by Google Ink Cahier / BrushFamily:
+  - Built-in presets (Ballpoint, Fountain Pen, Highlighter, Pencil, Wet Paint, Graffiti, Holiday Lights, Twisted Yarn, Music Staff, Custom).
   - Procedural signal modulators mapping physical inputs (pressure, tilt, velocity, arc length, age) through waveforms to geometric/color targets.
   - Compiles directly into GPU-instanced `CapsuleInstance` streams for frontbuffer scanout.
 

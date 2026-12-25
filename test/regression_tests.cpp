@@ -5,7 +5,7 @@
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
 #include "engine/ink_engine.hpp"
-#include "engine/brush/brush_composer.hpp"
+#include "engine/brush/brush_presets.hpp"
 #include "engine/effects/snow_simulation.hpp"
 #include "pipelines/fill/region_fill.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
@@ -285,7 +285,7 @@ int main() {
 
     // Brushes: waves keep their shape on sparse strokes, and a flat nib does not turn with the path
     {
-        const auto presets = Folio::BrushComposer::CreateFolioPresets();
+        const auto presets = Folio::BuiltInBrushes();
         const auto build = [&](const char* name, double toX, double toY) {
             const auto it = std::find_if(presets.begin(), presets.end(), [&](const auto& r) { return r.name == name; });
             assert(it != presets.end());
@@ -329,6 +329,56 @@ int main() {
                 const auto drawn = outline.bounds();
                 assert(drawn.x0 >= box.x0 - 0.05 && drawn.x1 <= box.x1 + 0.05 && drawn.y0 >= box.y0 - 0.05 && drawn.y1 <= box.y1 + 0.05);
                 assert(box.width() - drawn.width() < 0.5 && box.height() - drawn.height() < 0.5);
+            }
+            // A brush with its own shapes: two drawn once each, then the last one over and over
+            {
+                using Path = Folio::StampPath;
+                const Folio::StampShape dot{{Path{{{0.0f, 0.0f, 0.1f}}}}};
+                const Folio::StampShape bar{{Path{{{0.0f, 0.0f, 0.2f}, {1.0f, 0.5f, 0.3f}}}}};
+                Folio::Brush brush;
+                auto& coat = brush.AddStampCoat("Shapes", 1.0f, 2.0f, 0.0f);
+                coat.stamps = {dot, Folio::StampShape{}, bar};
+                for (const int repeatFrom : {2, 99}) { // too large means the last one
+                    coat.stampRepeatFrom = repeatFrom;
+                    // Straight to the right, 2 mm wide: a stamp every 4 mm, the first at 2 mm
+                    std::vector<Folio::StrokePoint> path;
+                    for (int i = 0; i <= 20; ++i) path.emplace_back(i, 0.0, 1.0f, 0.5f, 0.0f, 0.0f, 0.01 * i);
+                    std::vector<Folio::CapsuleInstance> drawn;
+                    Folio::InkEngine::BuildBrushCapsules(path, Pen(brush, Folio::ColorRgba(0, 0, 0, 255), 2.0f), 10.0, drawn, 1.0);
+                    assert(drawn.size() == 4); // dot, nothing, bar, bar, bar
+                    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+                    assert(near(drawn[0].pointA.x, 2.0f) && near(drawn[0].radii.x, 0.2f));
+                    assert(near(drawn[1].pointA.x, 10.0f) && near(drawn[1].pointB.x, 12.0f));
+                    assert(near(drawn[1].pointB.y, 1.0f) && near(drawn[1].radii.y, 0.6f));
+                    assert(near(drawn[3].pointA.x, 18.0f));
+                }
+                assert(!Folio::InkEngine::LoadBrush("folio-brush 1\n[path]\n"));
+            }
+            // Woven coats: at each place the stamp with the larger depth is drawn last, on top
+            {
+                Folio::Brush brush;
+                for (int k = 0; k < 2; ++k) {
+                    auto& coat = brush.AddStampCoat("Strand", k == 0 ? 1.0f : 2.0f, 2.0f, 0.0f);
+                    coat.stamps = {Folio::StampShape::Dot()};
+                    coat.weaveWithNext = k == 0;
+                    // The first strand is on top at even stamps, the second at odd ones
+                    coat.Bind(Folio::ModulatorSource::StampIndex, Folio::ModulatorTarget::Depth,
+                              Folio::ModulatorWaveform::AlternateSwap, 0.0f, k == 0 ? 1.0f : -1.0f, 0.5f, 0.1f);
+                }
+                brush.AddCoat("Line", 0.5f);
+                std::vector<Folio::StrokePoint> path;
+                for (int i = 0; i <= 20; ++i) path.emplace_back(i, 0.0, 1.0f, 0.5f, 0.0f, 0.0f, 0.01 * i);
+                std::vector<Folio::CapsuleInstance> drawn;
+                std::vector<uint32_t> ends;
+                Folio::InkEngine::BuildBrushCapsules(path, Pen(brush, Folio::ColorRgba(0, 0, 0, 255), 2.0f), 10.0, drawn, 1.0, &ends);
+                // Five places with two stamps each, then the line, which is not woven
+                assert(ends.size() == 3 && ends[0] == 10 && ends[1] == 10 && ends[2] == drawn.size() && drawn.size() > 10);
+                for (size_t place = 0; place < 5; ++place) {
+                    const auto& under = drawn[2 * place];
+                    const auto& over = drawn[2 * place + 1];
+                    assert(under.pointA.x == over.pointA.x);
+                    assert((over.radii.x < under.radii.x) == (place % 2 == 0));
+                }
             }
             // Text with line breaks, unknown keys, and things that are not brushes
             Folio::Brush odd;
@@ -586,7 +636,7 @@ int main() {
         assert(solidCount > 10);
         assert(draw(dashed, 60) > 0 && draw(dashed, 60) != solidCount);
         assert(draw(Folio::Brush{}, 0) == 1);
-        assert(draw(Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::Marker), 0) == 1);
+        assert(draw(Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::Highlighter), 0) == 1);
         std::cout << "  ✓ Stored strokes: plain, dashed and tapped strokes are drawn." << std::endl;
     }
 
