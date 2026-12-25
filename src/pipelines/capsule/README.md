@@ -1,14 +1,10 @@
-# Capsule SDF Pipeline (`src/pipelines/capsule`)
+# Capsules (`src/pipelines/capsule`)
 
-This pipeline converts modeled stroke centerlines (`StrokePoint`) and geometric shapes directly into compact, GPU-instanced Signed Distance Field (SDF) primitives (`CapsuleInstance` and `GpuShapeInstance`) in $O(N)$ time (or $O(1)$ incrementally per live sample).
+Turns a stroke into capsules: short lines with round ends, which the GPU draws directly. This is how
+all ink reaches the screen, both while drawing and afterwards.
 
----
-
-### Files
-
-* **`ink_capsule.hpp`**:
-  - `CapsuleInstance` (32-byte POD): Segment endpoints $(P_A, P_B)$, tapered radii $(r_A, r_B)$, and premultiplied start/end RGBA8 colors.
-  - `GpuShapeInstance`: Analytic SDF descriptors for rectangles, rounded rectangles, circles, and ellipses.
-  - `CapsuleBuilder` & `ShapeBuilder`: Zero-overhead instance assemblers.
-* **`ink_capsule_builder.cpp`**:
-  - Full-stroke and incremental $O(1)$ capsule emission (`BuildCapsuleInstances` and `AppendCapsuleInstances`).
+| File | What it does |
+|---|---|
+| `ink_capsule.hpp` | The capsule itself (`CapsuleInstance`, 32 bytes) and the `CapsuleBuilder` functions |
+| `ink_capsule_builder.cpp` | Plain lines: solid, dashed and dotted |
+| `brush_capsule_builder.cpp` | Strokes with a brush: coats, nibs, stamps and weaving |

@@ -4,9 +4,9 @@
 107315 brush.3D Drop Shadow.outline.count
 2739871.81719 brush.3D Drop Shadow.outline.order
 5477421 brush.3D Drop Shadow.outline.sum
-1446 brush.3D Drop Shadow.saved.count
-64781.0373444 brush.3D Drop Shadow.saved.order
-128930 brush.3D Drop Shadow.saved.sum
+1431 brush.3D Drop Shadow.saved.count
+64114.9587701 brush.3D Drop Shadow.saved.order
+127557 brush.3D Drop Shadow.saved.sum
 2 brush.3D Drop Shadow0.coats.count
 430 brush.3D Drop Shadow0.coats.order
 516 brush.3D Drop Shadow0.coats.sum
@@ -46,9 +46,9 @@
 68124 brush.Flag Banner.outline.count
 1743501.58405 brush.Flag Banner.outline.order
 3486596 brush.Flag Banner.outline.sum
-2330 brush.Flag Banner.saved.count
-91310.427897 brush.Flag Banner.saved.order
-186835 brush.Flag Banner.saved.sum
+2310 brush.Flag Banner.saved.count
+90492.2251082 brush.Flag Banner.saved.order
+185068 brush.Flag Banner.saved.sum
 2 brush.Flag Banner0.coats.count
 590.5 brush.Flag Banner0.coats.order
 730 brush.Flag Banner0.coats.sum
@@ -88,9 +88,9 @@
 430658 brush.Graffiti Spray.outline.count
 11003063.4198 brush.Graffiti Spray.outline.order
 21997152 brush.Graffiti Spray.outline.sum
-2591 brush.Graffiti Spray.saved.count
-114306.07912 brush.Graffiti Spray.saved.order
-229876 brush.Graffiti Spray.saved.sum
+2574 brush.Graffiti Spray.saved.count
+113548.276224 brush.Graffiti Spray.saved.order
+228305 brush.Graffiti Spray.saved.sum
 3 brush.Graffiti Spray0.coats.count
 2216.66666667 brush.Graffiti Spray0.coats.order
 2850 brush.Graffiti Spray0.coats.sum
@@ -109,9 +109,9 @@
 200433 brush.Groovy (1970s Disco).outline.count
 5116748.88646 brush.Groovy (1970s Disco).outline.order
 10230925 brush.Groovy (1970s Disco).outline.sum
-2611 brush.Groovy (1970s Disco).saved.count
-116378.621601 brush.Groovy (1970s Disco).saved.order
-232193 brush.Groovy (1970s Disco).saved.sum
+2596 brush.Groovy (1970s Disco).saved.count
+115712.186441 brush.Groovy (1970s Disco).saved.order
+230820 brush.Groovy (1970s Disco).saved.sum
 4 brush.Groovy (1970s Disco)0.coats.count
 1290 brush.Groovy (1970s Disco)0.coats.order
 1720 brush.Groovy (1970s Disco)0.coats.sum
@@ -151,9 +151,9 @@
 82276 brush.Holiday Lights.outline.count
 2103984.83058 brush.Holiday Lights.outline.order
 4207451 brush.Holiday Lights.outline.sum
-3205 brush.Holiday Lights.saved.count
-140285.539782 brush.Holiday Lights.saved.order
-282653 brush.Holiday Lights.saved.sum
+3182 brush.Holiday Lights.saved.count
+139264.460717 brush.Holiday Lights.saved.order
+280529 brush.Holiday Lights.saved.sum
 4 brush.Holiday Lights0.coats.count
 1168.5 brush.Holiday Lights0.coats.order
 1702 brush.Holiday Lights0.coats.sum
@@ -172,9 +172,9 @@
 74851 brush.Jelly Wobble.outline.count
 1913395.18534 brush.Jelly Wobble.outline.order
 3823318 brush.Jelly Wobble.outline.sum
-1023 brush.Jelly Wobble.saved.count
-45673.6441838 brush.Jelly Wobble.saved.order
-91324 brush.Jelly Wobble.saved.sum
+1002 brush.Jelly Wobble.saved.count
+44738.6626747 brush.Jelly Wobble.saved.order
+89418 brush.Jelly Wobble.saved.sum
 1 brush.Jelly Wobble0.coats.count
 245 brush.Jelly Wobble0.coats.order
 245 brush.Jelly Wobble0.coats.sum
@@ -193,9 +193,9 @@
 186725 brush.Lace Ribbon.outline.count
 4775023.15078 brush.Lace Ribbon.outline.order
 9547872 brush.Lace Ribbon.outline.sum
-3196 brush.Lace Ribbon.saved.count
-139561.974656 brush.Lace Ribbon.saved.order
-280611 brush.Lace Ribbon.saved.sum
+3183 brush.Lace Ribbon.saved.count
+138989.505812 brush.Lace Ribbon.saved.order
+279511 brush.Lace Ribbon.saved.sum
 4 brush.Lace Ribbon0.coats.count
 2025 brush.Lace Ribbon0.coats.order
 2700 brush.Lace Ribbon0.coats.sum
@@ -235,9 +235,9 @@
 66168 brush.Shading Pencil.outline.count
 1692461.46231 brush.Shading Pencil.outline.order
 3381867 brush.Shading Pencil.outline.sum
-1939 brush.Shading Pencil.saved.count
-84474.6848891 brush.Shading Pencil.saved.order
-170182 brush.Shading Pencil.saved.sum
+1916 brush.Shading Pencil.saved.count
+83459.3470772 brush.Shading Pencil.saved.order
+168086 brush.Shading Pencil.saved.sum
 2 brush.Shading Pencil0.coats.count
 433 brush.Shading Pencil0.coats.order
 519 brush.Shading Pencil0.coats.sum
@@ -277,9 +277,9 @@
 4775 brush.Standard Solid.outline.count
 121785.060314 brush.Standard Solid.outline.order
 243537 brush.Standard Solid.outline.sum
-807 brush.Standard Solid.saved.count
-36440.9851301 brush.Standard Solid.saved.order
-72776 brush.Standard Solid.saved.sum
+788 brush.Standard Solid.saved.count
+35575.319797 brush.Standard Solid.saved.order
+70825 brush.Standard Solid.saved.sum
 1 brush.Standard Solid0.coats.count
 172 brush.Standard Solid0.coats.order
 172 brush.Standard Solid0.coats.sum
@@ -298,9 +298,9 @@
 39761 brush.Twisted Yarn.outline.count
 1017356.76696 brush.Twisted Yarn.outline.order
 2032742 brush.Twisted Yarn.outline.sum
-3058 brush.Twisted Yarn.saved.count
-129614.037279 brush.Twisted Yarn.saved.order
-262985 brush.Twisted Yarn.saved.sum
+3037 brush.Twisted Yarn.saved.count
+128698.892328 brush.Twisted Yarn.saved.order
+261044 brush.Twisted Yarn.saved.sum
 2 brush.Twisted Yarn0.coats.count
 288 brush.Twisted Yarn0.coats.order
 384 brush.Twisted Yarn0.coats.sum

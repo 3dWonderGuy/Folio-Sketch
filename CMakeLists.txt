@@ -134,6 +134,7 @@ set(FOLIO_SKETCH_SOURCES
 
     # Pipeline 1: GPU SDF Capsule Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule_builder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/brush_capsule_builder.cpp"
 
     # Pipeline 2: 2D Vector Outline & Ribbon Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_stroke_filter.cpp"

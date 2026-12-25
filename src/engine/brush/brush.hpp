@@ -40,19 +40,25 @@
 
 namespace Folio {
 
-// The built-in brushes that can be asked for by name, with InkEngine::GetBrushPreset.
-// InkEngine::GetBuiltInBrushPresets lists all of them.
+// The built-in brushes. Get one with InkEngine::GetBrushPreset, or all of them, in this order, with
+// InkEngine::GetBuiltInBrushPresets.
 enum class BrushPreset : uint8_t {
-  BallpointPen = 0,  // The plain solid line
-  FountainPen,
-  Highlighter,
-  Pencil,
-  CalligraphyChisel,
-  WetPaint,
-  Graffiti,
-  HolidayLights,
-  TwistedYarn,
-  MusicStaff
+  StandardSolid = 0,  // The plain solid line
+  Graffiti,           // A glow, a black outline and a core that changes colour
+  FlagBanner,         // Coloured flags on a string
+  HolidayLights,      // Blinking bulbs on a twisted wire
+  TwistedYarn,        // Two strands woven together
+  WetPaint,           // Paint that drips
+  DropShadow,         // A line with a shadow
+  CalligraphyChisel,  // Thick one way, thin the other
+  FountainPen,        // Reacts to pressure and speed
+  Highlighter,        // Wide and see-through
+  Pencil,             // Grainy, and wider when tilted
+  MusicStaff,         // Staff lines with notes
+  SnowCloud,          // A cloud that it snows from
+  JellyWobble,        // A wobbling line
+  Groovy,             // Four stripes, 1970s style
+  LaceRibbon          // Four thin strands crossing
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -113,7 +119,7 @@ enum class ModulatorSource : uint8_t {
   ArcLength = 0,           // Distance from the start of the stroke, mm
   Pressure = 1,            // 0 to 1
   Velocity = 2,            // Pen speed, mm/s
-  Tilt = 3,                // How far the pen leans: 0 upright, 1 the most. Line coats only.
+  Tilt = 3,                // How far the pen leans: 0 upright, 1 the most
   TravelAngle = 4,         // Direction of the line, radians
   StrokeProgress = 5,      // 0 at the start of the stroke, 1 at its end
   StampIndex = 6,          // Which stamp this is: 0, 1, 2, ...

@@ -25,7 +25,7 @@ struct PointContext {
   float tilt = 0.0f;                // 0 upright, 1 the most
   float travelAngle = 0.0f;         // Direction of the line, radians
   float progress = 0.0f;            // 0 at the start of the stroke, 1 at its end
-  float stampIndex = 0.0f;          // Which stamp this is; for a Line, which point
+  float stampIndex = 0.0f;          // Which stamp this is; 0 for a Line
   float timeSeconds = 0.0f;         // The clock
   float timeSinceInput = 0.0f;      // Seconds since this point was drawn
   float timeSinceStrokeEnd = 0.0f;  // Seconds since the pen was lifted; 0 while it is down
@@ -50,16 +50,15 @@ class ModulatorEvaluator {
   // The measurement a rule asks for.
   [[nodiscard]] static float GetSourceValue(ModulatorSource src, const PointContext& ctx) noexcept;
 
-  // That measurement put through the rule's curve. x is in radians, for the waves; rawLinearArg is
-  // the same in whole waves, without the phase, for the others.
-  [[nodiscard]] static float EvaluateWaveform(ModulatorWaveform wf, float x, float rawLinearArg,
+  // That measurement put through the rule's curve. `waves` is how many waves in it is; `angle` is
+  // the same in radians, moved by the rule's phase.
+  [[nodiscard]] static float EvaluateWaveform(ModulatorWaveform wf, float angle, float waves,
                                               const PointContext& ctx, uint32_t seed) noexcept;
 
  public:
   // Applies all of the coat's rules, in order.
   [[nodiscard]] static EvaluatedMods EvaluateCoatModulators(const BrushCoatSpec& coat,
-                                                            const PointContext& ctx,
-                                                            float baseWidth) noexcept;
+                                                            const PointContext& ctx) noexcept;
 
   // The coat's colour with a hue and lightness change. outAlpha receives its opacity, 0 to 1.
   [[nodiscard]] static ColorRgba ComputeCoatColor(const BrushCoatSpec& coat, ColorRgba baseColor,

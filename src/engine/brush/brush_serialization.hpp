@@ -1,28 +1,25 @@
 #pragma once
 /**
- * =========================================================================================
  * @file src/engine/brush/brush_serialization.hpp
- * @brief A brush definition as text, so applications can store it and read it back.
- * =========================================================================================
+ * @brief A brush as text, to store with a document or share, and back again.
+ *
+ * Applications reach these through InkEngine::SaveBrush and InkEngine::LoadBrush.
  */
 
 #include <optional>
 #include <string>
 #include <string_view>
+
 #include "engine/brush/brush.hpp"
 
 namespace Folio {
 
-/**
- * @brief Every field of the brush, coats and modulators included, as "key=value" lines.
- */
+// Everything in the brush, one "key=value" per line.
 [[nodiscard]] std::string SerializeBrush(const Brush& brush);
 
-/**
- * @brief Reads SerializeBrush text. Unknown keys are skipped and missing ones keep their
- *        defaults, so old saves survive new fields. Returns nothing for text that is not a
- *        brush, or was written by a newer format version.
- */
+// Reads that text. Names it doesn't know are skipped and missing ones keep their default, so older
+// files still load after settings are added. Returns nothing if the text is not a brush, or is from
+// a newer version of the format.
 [[nodiscard]] std::optional<Brush> ParseBrush(std::string_view text);
 
-} // namespace Folio
+}  // namespace Folio

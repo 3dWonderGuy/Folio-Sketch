@@ -88,21 +88,16 @@ bool InkEngine::IsPlainPen(const Brush& brush) noexcept {
   if (brush.coats.size() != 1) return false;
   const BrushCoatSpec& c = brush.coats.front();
   return c.paintMethod == PaintMethod::Line && c.nib.shape == NibShape::Round &&
-         c.modulators.empty() && c.widthScale == 1.0f &&
-         c.radiusEndRatio == 1.0f && c.lateralOffsetMm == 0.0f && c.lateralOffsetRatio == 0.0f &&
-         c.worldOffsetX == 0.0f && c.worldOffsetXRatio == 0.0f && c.worldOffsetY == 0.0f &&
-         c.worldOffsetYRatio == 0.0f && c.startSkipBrushSizes == 0.0f &&
-         c.endSkipBrushSizes == 0.0f;
+         c.modulators.empty() && c.widthScale == 1.0f && c.radiusEndRatio == 1.0f &&
+         c.lateralOffsetMm == 0.0f && c.lateralOffsetRatio == 0.0f && c.worldOffsetX == 0.0f &&
+         c.worldOffsetXRatio == 0.0f && c.worldOffsetY == 0.0f && c.worldOffsetYRatio == 0.0f &&
+         c.startSkipBrushSizes == 0.0f && c.endSkipBrushSizes == 0.0f;
 }
 
 // Brushes: these hand on to the brush code, so a host only needs InkEngine
-std::vector<Brush> InkEngine::GetBuiltInBrushPresets() {
-  return BuiltInBrushes();
-}
+std::vector<Brush> InkEngine::GetBuiltInBrushPresets() { return BuiltInBrushes(); }
 
-Brush InkEngine::GetBrushPreset(BrushPreset preset) {
-  return BuiltInBrush(preset);
-}
+Brush InkEngine::GetBrushPreset(BrushPreset preset) { return BuiltInBrush(preset); }
 
 std::string InkEngine::SaveBrush(const Brush& brush) { return SerializeBrush(brush); }
 
@@ -114,8 +109,8 @@ void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points, const Br
                                    std::vector<CapsuleInstance>& outInstances,
                                    double strokeEndTimeSec, std::vector<uint32_t>* coatEnds,
                                    const InkingConfig* tiltConfig) {
-  CapsuleBuilder::BuildBrushInstances(points, brush.color, brush.widthMm, brush, currentTimeSec,
-                                      outInstances, strokeEndTimeSec, coatEnds, tiltConfig);
+  CapsuleBuilder::BuildBrushInstances(points, brush, currentTimeSec, outInstances, strokeEndTimeSec,
+                                      coatEnds, tiltConfig);
 }
 
 // For erasing and selecting. See core/stroke_collision.hpp.
