@@ -43,6 +43,9 @@ InkEngine::~InkEngine() = default;
 // ---------------------------------------------------------------------------------------------
 
 void InkEngine::SetConfig(const InkingConfig& config) {
+  // Settings are not meant to change while the pen is down: the modeler starts over with them and
+  // would cut the stroke short. Should it happen anyway, drop the stroke cleanly.
+  if (m_isStrokeActive) CancelStroke();
   m_config = config;
   UpdateEvalConfig();
   UpdatePhysicsParams();
@@ -141,6 +144,7 @@ void InkEngine::MarkPredictionDirty() noexcept {
   if (!m_config.prediction.enable) return;
   m_predictionDirty = true;
   m_predictedCapsulesDirty = true;
+  if (HasLiveEffects()) m_capsulesDirty = true;  // Their capsules include the tail
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -178,6 +182,7 @@ FinishedStrokeData InkEngine::FinishStroke() {
 // A snapped stroke is already final: smoothing it would bend the shape.
 FinishedStrokeData InkEngine::FinishSnappedStroke() {
   FinishedStrokeData data;
+  data.brush = m_activeBrush;
   data.shape = m_snapShape;
   if (m_config.postProcessing.keepRawPoints) {
     data.rawModeledPoints = std::move(m_freehandPoints);  // What was drawn before it snapped
@@ -226,6 +231,8 @@ void InkEngine::CancelStroke() {
   m_liveCapsules.clear();
   m_capsulesDirty = false;
   m_validLiveSegments = 0;
+  m_liveCoatEnds.clear();
+  m_liveBuildTimeSec = 0.0;
 
   m_predictionResultsBuffer.clear();
   HidePrediction();
@@ -236,7 +243,19 @@ void InkEngine::CancelStroke() {
   m_snapShape = {};
 }
 
+bool InkEngine::DropStalePrediction(double nowSec) noexcept {
+  const float limitMs = m_config.prediction.staleAfterMs;
+  if (!m_isStrokeActive || limitMs <= 0.0f) return false;
+  // m_lastPointTimeSec is when the newest sample was made
+  if ((nowSec - m_lastPointTimeSec) * 1000.0 <= limitMs) return false;
+  // Nothing to remove: already dropped, or there never was a tail
+  if (!m_predictionDirty && m_predictedPointsBuffer.empty()) return false;
+  HidePrediction();  // The next sample brings the prediction back
+  return true;
+}
+
 void InkEngine::HidePrediction() noexcept {
+  if (HasLiveEffects()) m_capsulesDirty = true;  // Rebuilt without the tail
   m_predictedPointsBuffer.clear();
   m_predictedCapsules.clear();
   m_predictionDirty = false;

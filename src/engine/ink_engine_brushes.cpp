@@ -17,6 +17,7 @@
 #include "engine/brush/brush_serialization.hpp"
 #include "engine/physics/ink_stroke_finisher.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
+#include "pipelines/vector/ink_generator.hpp"
 
 namespace Folio {
 namespace {
@@ -27,9 +28,11 @@ std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> p
                                                   const InkingConfig* tiltConfig) {
   std::vector<CapsuleInstance> capsules;
   if (points.empty()) return capsules;
+  // Draw it as it would look an hour after it was finished
   const double ended = std::max(points.back().timestampSec, 1e-3);
   InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0, capsules, ended, nullptr,
                                 tiltConfig);
+  // Parts that have faded away should not count toward bounds or outlines
   std::erase_if(capsules, [](const CapsuleInstance& c) {
     return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;  // Fully transparent
   });
@@ -45,6 +48,7 @@ void AddCapsuleContour(InkPath& path, const CapsuleInstance& c) {
 
   // Every contour turns the same way, so overlapping pieces join instead of cancelling out
   bool started = false;
+  // Adds part of a circle to the path, from one angle to another (radians)
   const auto arc = [&](double cx, double cy, double r, double from, double to) {
     // Points along the circle about 0.3 mm apart, 8 to 48 for a full turn
     const int full = std::clamp(static_cast<int>(2.0 * kPi * r / 0.3) + 8, 8, 48);
@@ -77,6 +81,21 @@ void AddCapsuleContour(InkPath& path, const CapsuleInstance& c) {
 
 }  // namespace
 
+// True if the brush only paints the line itself: one round, unbroken coat at the line's own width,
+// with nothing moving, offsetting or reshaping it. Its outline is then simply the line's edge.
+bool InkEngine::IsPlainPen(const Brush& brush) noexcept {
+  if (brush.coats.empty()) return true;
+  if (brush.coats.size() != 1) return false;
+  const BrushCoatSpec& c = brush.coats.front();
+  return c.emissionMode == CoatEmissionMode::ContinuousRibbon && c.nib.shape == NibShape::Round &&
+         c.modulators.empty() && !c.triangleFan && c.widthScale == 1.0f &&
+         c.radiusEndRatio == 1.0f && c.lateralOffsetMm == 0.0f && c.lateralOffsetRatio == 0.0f &&
+         c.worldOffsetX == 0.0f && c.worldOffsetXRatio == 0.0f && c.worldOffsetY == 0.0f &&
+         c.worldOffsetYRatio == 0.0f && c.startSkipBrushSizes == 0.0f &&
+         c.endSkipBrushSizes == 0.0f;
+}
+
+// Brushes: these hand on to the brush code, so a host only needs InkEngine
 std::vector<Brush> InkEngine::GetBuiltInBrushPresets() {
   return BrushComposer::CreateFolioPresets();
 }
@@ -89,6 +108,7 @@ std::string InkEngine::SaveBrush(const Brush& brush) { return SerializeBrush(bru
 
 std::optional<Brush> InkEngine::LoadBrush(std::string_view text) { return ParseBrush(text); }
 
+// What a stored stroke looks like at currentTimeSec; live effects move as that time goes on
 void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points, const Brush& brush,
                                    double currentTimeSec,
                                    std::vector<CapsuleInstance>& outInstances,
@@ -98,6 +118,7 @@ void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points, const Br
                                      outInstances, strokeEndTimeSec, coatEnds, tiltConfig);
 }
 
+// For erasing and selecting. See core/stroke_collision.hpp.
 std::vector<Segment1D> InkEngine::BuildHitTestSegments(const std::vector<StrokePoint>& points) {
   return InkStrokeFinisher::BuildCollisionSegments(points);
 }
@@ -120,14 +141,25 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
 }
 
 InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, const Brush& brush,
-                                     const InkingConfig* tiltConfig) {
+                                     const InkingConfig* tiltConfig, CapType capType,
+                                     bool isClosedShape) {
+  const bool broken =
+      brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
+  // The clean edge, where the brush allows it: smaller and smoother
+  if (broken || (IsPlainPen(brush) && !brush.emitsSnow)) {
+    return InkGenerator::GenerateStroke({points.begin(), points.end()}, capType,
+                                        broken ? brush.pattern : StrokePattern::Solid,
+                                        isClosedShape);
+  }
   InkPath path;
+  // One closed contour per capsule, all in one path
   for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
     AddCapsuleContour(path, c);
   }
   return path;
 }
 
+// Shape recognition with this engine's settings, or with settings you pass in
 ShapeRecognitionResult InkEngine::RecognizeShape(const std::vector<StrokePoint>& points) const {
   return RecognizeShape(points, m_config);
 }

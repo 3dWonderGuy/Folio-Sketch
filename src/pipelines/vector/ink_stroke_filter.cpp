@@ -50,8 +50,14 @@ std::vector<StrokePoint> StrokeFilter::PreFilterPoints(std::span<const StrokePoi
         double minStep = std::max(0.25, maxR * 0.35);
 
         if (d < minStep) {
-            if (idx + 1 == pts.size() && cleanPts.size() == 1 && d > 1e-4) {
-                cleanPts.push_back(p);
+            // The line must still end where the pen did, or its end cap falls short. The last point
+            // takes the place of the one before it, so no tiny step is left (a start point stays).
+            if (idx + 1 == pts.size() && d > 1e-4) {
+                if (cleanPts.size() == 1) {
+                    cleanPts.push_back(p);
+                } else {
+                    prev = p;
+                }
             }
             continue;
         }

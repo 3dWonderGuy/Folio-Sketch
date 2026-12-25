@@ -144,6 +144,19 @@ void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needs
                 HelpTooltip("Minimum velocity required for prediction to bridge the gap behind the pen.");
 
                 ImGui::TextDisabled("Flicker & Overshoot Suppression");
+                configDirty |= ImGui::Checkbox("Shorten Tail on Curves", &config.prediction.shortenOnTurns);
+                HelpTooltip("Makes the tail gradually shorter the more the line bends.");
+                if (config.prediction.shortenOnTurns) {
+                    configDirty |= ImGui::SliderFloat("Bend Check Length (mm)", &config.prediction.turnStretchMm,
+                                                      0.2f, 5.0f, "%.1f mm");
+                    HelpTooltip("The last two stretches of line, each this long on screen, are compared. Longer reacts to wider curves, and later.");
+                }
+                configDirty |= ImGui::SliderFloat("Extra Tail Reach (mm)", &config.prediction.extraReachMm,
+                                                  0.0f, 2.0f, "%.2f mm");
+                HelpTooltip("How far ahead of the pen the tail may go on top of speed x prediction duration.");
+                configDirty |= ImGui::SliderFloat("Drop Stale Tail After (ms)", &config.prediction.staleAfterMs,
+                                                  0.0f, 200.0f, "%.0f ms (0 = keep)");
+                HelpTooltip("Removes the predicted tail when the pen has sent nothing for this long.");
                 configDirty |= ImGui::Checkbox("Suppress on Sharp Turns", &config.prediction.suppressOnTurns);
                 HelpTooltip("Shortens or disables the predicted tip when you suddenly change direction, avoiding false spikes.");
                 if (config.prediction.suppressOnTurns) {
@@ -164,6 +177,9 @@ void RenderTabModeler(InspectorGui& gui, LayerManager& layerManager, bool& needs
                 if (config.prediction.taperTip) {
                     configDirty |= ImGui::SliderFloat("Tip Taper Ratio", &config.prediction.tipTaperRatio, 0.0f, 1.0f, "%.2f");
                     HelpTooltip("Width multiplier at the very end of the predicted tip (0 = sharp point, 1 = full width).");
+                    configDirty |= ImGui::SliderFloat("Tip Max Slope", &config.prediction.tipMaxSlope,
+                                                      0.0f, 2.0f, "%.2f");
+                    HelpTooltip("Most radius lost per mm of tail, so a short tail stays blunt. 0 = no narrowing.");
                 }
 
                 configDirty |= ImGui::Checkbox("Distance-Attenuated Fade", &config.prediction.fadeEnable);

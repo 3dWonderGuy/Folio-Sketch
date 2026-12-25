@@ -24,15 +24,19 @@ namespace sm = ink::stroke_model;
 bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out) {
   // A pen that stops mid-stroke lets the modeler's spring carry the tip back onto it, and leaving
   // again from there draws a hook. So the modeler only sees the first few milliseconds of a pause.
-  constexpr double kEventsStoppedSec =
-      0.02;  // A longer silence: the pen sent nothing while resting
+  // A gap longer than this means the pen sent nothing at all while it rested
+  constexpr double kEventsStoppedSec = 0.02;
+  // The least time the modeler gets to move on when the pen starts again after such a gap
   constexpr double kResumeStepSec = 0.004;
 
+  // The modeler runs on its own clock (m_modelTimeSec), which skips most of a pause. m_fedTimeSec
+  // is the pen time of the last sample it was given.
   const double limit = m_config.physics.restTimeLimitMs * 0.001;
   const double nowSec = pt.timestampSec;
   double step = std::max(0.0, nowSec - m_fedTimeSec);  // How far to advance the modeler's clock
   bool feed = true;
 
+  // A limit of 0 turns this off: every sample is passed on with its real timing
   if (limit > 0.0) {
     if (std::hypot(pt.x - m_restX, pt.y - m_restY) < m_config.physics.restRadiusMm) {
       // Still resting: pass on only what is left of the allowance
@@ -53,12 +57,15 @@ bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out)
     m_fedTimeSec = nowSec;
     m_modelTimeSec += step;
   }
+  // The same sample, stamped with the modeler's clock
   out = StylusInputPoint{{pt.x, pt.y}, pt.pressure, m_modelTimeSec, 0.0f, pt.tiltX, pt.tiltY};
   return feed;
 }
 
 void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
+  // One pen sample can give several points: the modeler fills in between them
   for (const sm::Result& res : results) {
+    // Both compare with the previous point, so they run before this one is stored
     UpdateSpeed(res);
     UpdateTurnAngle(res);
 
@@ -68,11 +75,13 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
 
     // Fast parts of a stroke get thinner
     if (m_evalConfig.dynamics.useVelocity) {
+      // How far the line moved since the last point. The width eases by distance, not by time.
       const float travelledMm =
           m_liveModeledPoints.empty()
               ? 0.0f
               : static_cast<float>(std::hypot(pt.x - m_liveModeledPoints.back().x,
                                               pt.y - m_liveModeledPoints.back().y));
+      // 1.0 is full width; a fast pen brings it below that
       m_speedWidthFactor = StylusDynamics::SmoothSpeedWidth(
           m_speedWidthFactor, m_modeledSpeedMmPerSec, travelledMm, m_zoomScale, m_evalConfig);
       pt.r *= m_speedWidthFactor;
@@ -94,14 +103,17 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
 // Smoothed over time, so the result does not depend on how often the pen reports. Uneven event
 // times would otherwise show up as speed swings, and so as thick and thin patches.
 void InkEngine::UpdateSpeed(const sm::Result& res) {
+  // The modeler gives a velocity with x and y parts; the speed is its length (mm/s)
   const float speed = std::hypot(res.velocity.x, res.velocity.y);
   const double timeSec = res.time.Value();
+  // Seconds since the previous point, never negative
   const float dt = std::max(0.0f, static_cast<float>(timeSec - m_lastModeledTimeSec));
   m_lastModeledTimeSec = timeSec;
 
   const float tauSec = m_evalConfig.dynamics.speedSmoothingMs * 0.001f;
   // How far to move toward the new speed. With smoothing off, all the way.
   const float share = tauSec > 0.0f ? 1.0f - std::exp(-dt / tauSec) : 1.0f;
+  // Move that share of the way from the old speed to the new one
   m_modeledSpeedMmPerSec += share * (speed - m_modeledSpeedMmPerSec);
 }
 
@@ -112,12 +124,14 @@ void InkEngine::UpdateTurnAngle(const sm::Result& res) {
   const float dy = static_cast<float>(res.position.y - m_liveModeledPoints.back().y);
   if (std::hypot(dx, dy) <= 0.03f) return;  // Too short a step to tell a direction from jitter
 
+  // Direction of this step, in radians
   const float heading = std::atan2(dy, dx);
   float turn = m_hasHeading ? std::abs(heading - m_lastHeadingRad) : 0.0f;
   // The shorter way round the circle
   constexpr float kPi = std::numbers::pi_v<float>;
   while (turn > kPi) turn = std::abs(turn - 2.0f * kPi);
 
+  // Kept for the prediction, which is switched off on sharp turns
   m_currentTurnAngleRad = turn;
   m_lastHeadingRad = heading;
   m_hasHeading = true;
@@ -141,9 +155,11 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
   }
 
   const float pressure = res.pressure >= 0.0f ? res.pressure : kDefaultPressure;
+  // Full width in mm, from pressure first
   float width = WidthForPressure(pressure);
 
   // Tilting the pen widens the line, like shading with the side of a pencil
+  // 0 upright, 1 fully tilted
   const float tiltAmount = StylusDynamics::MeasureTilt(tiltX, tiltY, m_evalConfig).magnitude;
   const float widest = std::max(1.0f, m_evalConfig.dynamics.maxTiltWidthMultiplier);
   width *= 1.0f + tiltAmount * (widest - 1.0f);

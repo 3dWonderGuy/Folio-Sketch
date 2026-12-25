@@ -1,73 +1,61 @@
-#pragma once
-/**
- * =========================================================================================
- * @file src/engine/ink_physics_bridge.hpp
- * @brief Physics Engine Bridge: Google Ink Stroke Modeler Integration
- * =========================================================================================
- *
- * Basicaly a guy doing talking between our google-ink-stroke-modeler and folio engine.
- * Converts raw hardware digitizer telemetry (position, pressure, tilt) into physical
- * inputs, applies configuration parameters (mass, drag, wobble filters), and computes
- * smoothed centerline points and forward Kalman predictions.
- */
+// The one place that talks to Google's ink stroke modeler.
+//
+//   pen sample -> InkPhysicsBridge -> modeler -> smoothed points and predicted points
+//
+// InkEngine hands it pen samples (mm, seconds) and settings, and gets the modeler's results back.
+// Nothing else in the library needs to know the modeler's own types.
 
-#include <vector>
+#ifndef FOLIO_ENGINE_PHYSICS_INK_PHYSICS_BRIDGE_HPP_
+#define FOLIO_ENGINE_PHYSICS_INK_PHYSICS_BRIDGE_HPP_
+
 #include <memory>
-#include "core/ink_stroke_data.hpp"
+#include <vector>
+
 #include "core/ink_config.hpp"
+#include "core/ink_stroke_data.hpp"
 
-// Forward declaration of Google Ink Stroke Modeler classes
+// Declared here so that including this file does not pull in the modeler's headers
 namespace ink::stroke_model {
-
-    class StrokeModeler;
-    struct Result;
-
-}
+class StrokeModeler;
+struct Result;
+}  // namespace ink::stroke_model
 
 namespace Folio {
 
 class InkPhysicsBridge {
-public:
+ private:
+  std::unique_ptr<ink::stroke_model::StrokeModeler> m_modeler;  // Google's modeler, never null
 
-    InkPhysicsBridge();
-    ~InkPhysicsBridge();
+ public:
+  InkPhysicsBridge();
+  ~InkPhysicsBridge();  // In the .cpp file, where the modeler's full type is known
 
-    InkPhysicsBridge(const InkPhysicsBridge&) = delete;
-    InkPhysicsBridge& operator=(const InkPhysicsBridge&) = delete;
+  // One modeler per engine: it holds the state of the stroke being drawn
+  InkPhysicsBridge(const InkPhysicsBridge&) = delete;
+  InkPhysicsBridge& operator=(const InkPhysicsBridge&) = delete;
 
-    /**
-     * @brief Pushes active InkingConfig settings into Google Modeler physics parameters.
-     */
-    void UpdateConfig(const InkingConfig& config);
+  // Hands the smoothing and prediction settings to the modeler. This also restarts it, so call it
+  // between strokes. If the modeler rejects them, it is set up again with its simplest predictor.
+  void UpdateConfig(const InkingConfig& config);
 
-    /**
-     * @brief Resets modeler internal state for a new stroke while retaining active physics parameters.
-     */
-    void Reset();
+  // Forgets the last stroke and keeps the settings. Call before each new stroke.
+  void Reset();
 
-    /**
-     * @brief Seeds the initial touchdown sample (kDown) into the physics solver.
-     */
-    bool ProcessTouchDown(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults);
+  // Pen down, pen moved, pen lifted. Each replaces outResults with the smoothed points that the
+  // sample produced, which may be none or several. False if the modeler refused the sample, for
+  // example because its time went backwards.
+  bool ProcessTouchDown(const StylusInputPoint& pt,
+                        std::vector<ink::stroke_model::Result>& outResults);
+  bool ProcessMotion(const StylusInputPoint& pt,
+                     std::vector<ink::stroke_model::Result>& outResults);
+  bool ProcessTouchUp(const StylusInputPoint& pt,
+                      std::vector<ink::stroke_model::Result>& outResults);
 
-    /**
-     * @brief Ingests continuous motion (kMove) and returns physically-modeled results.
-     */
-    bool ProcessMotion(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults);
-
-    /**
-     * @brief Flushes spring inertia on pen-up (kUp) to settle the tip at the lift position.
-     */
-    bool ProcessTouchUp(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults);
-
-    /**
-     * @brief Computes forward Kalman prediction points to hide stylus-to-display latency.
-     */
-    bool Predict(std::vector<ink::stroke_model::Result>& outPredictions);
-
-private:
-    // smart pointer to Google Ink Stroke Modeler instance
-    std::unique_ptr<ink::stroke_model::StrokeModeler> m_modeler;
+  // Where the line is expected to go next. It does not change the stroke. False if there is no
+  // prediction to draw.
+  bool Predict(std::vector<ink::stroke_model::Result>& outPredictions);
 };
 
-} // namespace Folio
+}  // namespace Folio
+
+#endif  // FOLIO_ENGINE_PHYSICS_INK_PHYSICS_BRIDGE_HPP_

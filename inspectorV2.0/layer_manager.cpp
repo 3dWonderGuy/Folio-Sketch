@@ -195,7 +195,8 @@ void LayerManager::InitInputRouting() {
 
         if (m_isStrokeActive) {
             Folio::FinishedStrokeData fin = m_liveEngine.FinishStroke();
-            if (fin.rawModeledPoints.size() >= 2 && m_lastRawSamples.size() >= 2) {
+            // rawModeledPoints is empty when keepRawPoints is off
+            if (fin.modeledPoints.size() >= 2 && m_lastRawSamples.size() >= 2) {
                 m_lastRawModeledPoints = fin.rawModeledPoints;
                 m_lastFinishedPoints = fin.modeledPoints;
                 m_lastWasSnapped = fin.shape.kind != Folio::ShapeKind::None;
@@ -340,7 +341,7 @@ double LayerManager::NowStrokeClockSec() const noexcept {
 
 bool LayerManager::HasActiveAnimations() const noexcept {
     if (m_spreadId != 0) return true;
-    if (IsHoldPending()) return true; // a resting pen sends no events, so frames must be driven by time
+    if (NeedsFramesWhileStill()) return true;
     if (m_playLive) {
         for (const auto& st : m_documentStrokes) {
             if (st.recipe.isAnimated || st.recipe.emitsSnow) return true;
@@ -513,6 +514,7 @@ void LayerManager::RefreshPanels(int vpWidth, int vpHeight, const float* surface
 void LayerManager::UpdateHoldToSnap() {
     m_holdProgress = 0.0f;
     if (!m_isStrokeActive || m_liveEngine.IsStrokeSnapped()) return;
+    m_liveEngine.DropStalePrediction(NowStrokeClockSec()); // a stopped pen sends no events to clear it
     m_holdProgress = m_liveEngine.UpdateHoldToSnap(NowStrokeClockSec());
     if (m_liveEngine.IsStrokeSnapped()) {
         m_holdProgress = 0.0f;
@@ -628,16 +630,13 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
             transform, vpWidth, vpHeight, m_activeRasterBrush, m_canvasMaterial, surfaceTransformMatrix
         );
     } else if (!m_pen.empty() || m_pen.pattern != Folio::StrokePattern::Solid) {
-        std::vector<Folio::CapsuleInstance> wetInstances;
-        std::vector<uint32_t> wetEnds;
-        if (!m_pen.empty()) {
-            Folio::InkEngine::BuildBrushCapsules(
-                combined, m_pen, NowStrokeClockSec(), wetInstances
-            , 0.0, &wetEnds, &m_liveEngine.GetConfig());
-        } else {
-            Folio::InkEngine::BuildStrokeCapsules(combined, m_pen.color, wetInstances, m_pen.pattern,
-                                                  0.5 * m_pen.widthMm);
-        }
+        // The engine draws the stroke with its brush; both spans together are the whole line
+        const auto live = m_liveEngine.LiveCapsuleSpan(NowStrokeClockSec());
+        const auto tail = m_liveEngine.PredictedCapsuleSpan();
+        std::vector<Folio::CapsuleInstance> wetInstances(live.begin(), live.end());
+        wetInstances.insert(wetInstances.end(), tail.begin(), tail.end());
+        const auto coatEnds = m_liveEngine.LiveCoatEnds();
+        const std::vector<uint32_t> wetEnds(coatEnds.begin(), coatEnds.end());
         m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
             transform, vpWidth, vpHeight,
             m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, surfaceTransformMatrix, m_pen.coats
@@ -806,7 +805,13 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 );
             } else if (stroke.pattern != Folio::StrokePattern::Solid) {
                 std::vector<Folio::CapsuleInstance> dashes;
-                Folio::InkEngine::BuildStrokeCapsules(stroke.points, stroke.color, dashes, stroke.pattern);
+                Folio::Brush dashed;
+                dashed.pattern = stroke.pattern;
+                dashed.widthMm = stroke.baseWidth; // Sets the dash length
+                Folio::InkEngine::BuildBrushCapsules(stroke.points, dashed, 0.0, dashes);
+                for (auto& capsule : dashes) { // The stored color is already packed for the GPU
+                    capsule.colorRgba = capsule.colorRgbaEnd = stroke.color;
+                }
                 m_capsuleRenderer.UploadInstances(dashes);
                 m_capsuleRenderer.Render(
                     transform, vpWidth, vpHeight,
@@ -1131,13 +1136,13 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
         Folio::RasterDabBuilder::BuildDabInstances(
             combined, m_pen.color, m_activeRasterBrush, wetDabs, m_canvasMaterial, &m_liveEngine.GetConfig()
         );
-    } else if (!m_pen.empty()) {
-        Folio::InkEngine::BuildBrushCapsules(
-            combined, m_pen, NowStrokeClockSec(), wetInstances
-        , 0.0, &wetEnds, &m_liveEngine.GetConfig());
-    } else if (m_pen.pattern != Folio::StrokePattern::Solid) {
-        Folio::InkEngine::BuildStrokeCapsules(combined, m_pen.color, wetInstances, m_pen.pattern,
-                                              0.5 * m_pen.widthMm);
+    } else if (!m_pen.empty() || m_pen.pattern != Folio::StrokePattern::Solid) {
+        const auto live = m_liveEngine.LiveCapsuleSpan(NowStrokeClockSec());
+        const auto tail = m_liveEngine.PredictedCapsuleSpan();
+        wetInstances.assign(live.begin(), live.end());
+        wetInstances.insert(wetInstances.end(), tail.begin(), tail.end());
+        const auto coatEnds = m_liveEngine.LiveCoatEnds();
+        wetEnds.assign(coatEnds.begin(), coatEnds.end());
     }
 
     // Compute tight screen-space AABB around the newly added modeled segment + active prediction tail
@@ -1574,6 +1579,7 @@ void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool fi
     if (m_addedShapeIndex >= m_documentStrokes.size()) return;
     DocumentStroke& stroke = m_documentStrokes[m_addedShapeIndex];
     stroke.points = Folio::BuildShapeStroke(shape, m_pen.widthMm * 0.5f);
+    stroke.baseWidth = m_pen.widthMm;
     stroke.color = Folio::InkEngine::PackGpuColor(m_pen.color);
     stroke.brush = m_activeBrush;
     stroke.hideOutline = !outlined && filled && shape.IsClosed();

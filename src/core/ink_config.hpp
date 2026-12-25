@@ -120,12 +120,27 @@ struct InkingConfig {
     float turnSuppressionThresholdRad = 0.52359877f;  // The latest turn exceeds this (30 degrees)
     float maxCurvatureCosTheta = 0.866f;  // Or the last three points bend: cosine below this
 
+    // Shortens the tail as the line bends, instead of only all or nothing: full length on a
+    // straight line, none once the bend reaches turnSuppressionThresholdRad.
+    bool shortenOnTurns = true;
+    // For shortenOnTurns: the bend is the angle between the last two stretches of line, each this
+    // long in on-screen mm. Longer reacts to wider curves, and later.
+    float turnStretchMm = 1.0f;
+
+    // How far ahead of the pen the tail may reach on top of speed x durationMs, mm.
+    float extraReachMm = 0.3f;
+
+    // Drop the tail when no pen sample has arrived for this long, ms. It was guessed for a moment
+    // that has passed. 0 keeps it until the next sample. See InkEngine::DropStalePrediction().
+    float staleAfterMs = 30.0f;
+
     // No tail below this pen speed, mm/s, so a resting pen does not flicker.
     float minSpeedMmPerSec = 5.0f;
 
     // Narrows the tail toward its tip.
     bool taperTip = true;
     float tipTaperRatio = 0.3f;  // Narrowest the tip gets, as a fraction of the line width
+    float tipMaxSlope = 0.5f;    // Most radius lost per mm of tail, so a short tail stays blunt
 
     // Fades the tail out, because the further ahead, the less certain it is.
     bool fadeEnable = true;
@@ -196,6 +211,7 @@ struct InkingConfig {
     bool enableHoldToSnap = true;
     float holdDwellDurationSec = 0.5f;  // How long the pen must hold still, seconds
     float movementThresholdMm = 1.5f;   // Movement up to this is still "still", on-screen mm
+    float minShapeLengthMm = 5.0f;      // A shorter line never snaps: a tap or a tiny mark, mm
     float axisSnapAngleDeg = 6.0f;      // Straightens to 0, 45 or 90 degrees if this close. 0 = off
 
     // A stroke whose ends are this close is treated as closed, mm.
@@ -219,9 +235,6 @@ struct InkingConfig {
     float rightTriangleToleranceDeg = 12.0f;       // A corner this close to 90 becomes exactly 90
     float rectAngleToleranceDeg = 18.0f;           // Corners this close to 90 make it a rectangle
     float polygonCornerAngleThresholdDeg = 45.0f;  // A bend sharper than this is a corner
-
-    // The best match must beat the next by this much (0.10 = 10%) to win outright.
-    float winnerMarginRatio = 0.10f;
   } shapeSnapping;
 };
 

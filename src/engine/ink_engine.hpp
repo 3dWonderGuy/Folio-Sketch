@@ -113,6 +113,11 @@ class InkEngine {
   // The ink drawn so far
   mutable std::vector<CapsuleInstance> m_liveCapsules;
   mutable bool m_capsulesDirty = false;  // New points arrived since these were built
+  // Used by brushes with effects, which are rebuilt whole: where each coat ends, the points they
+  // were built from (line and predicted tail), and the time they show
+  mutable std::vector<uint32_t> m_liveCoatEnds;
+  mutable std::vector<StrokePoint> m_brushPointsBuffer;
+  mutable double m_liveBuildTimeSec = 0.0;
   // How many capsules at the start are finished, so that only the new end has to be built
   mutable size_t m_validLiveSegments = 0;
 
@@ -181,6 +186,8 @@ class InkEngine {
 
   // True if the line turns too sharply to guess where it goes next.
   [[nodiscard]] bool IsTurningSharply() const noexcept;
+  // 0 to 1: how much of the predicted tail the bend of the line leaves.
+  [[nodiscard]] float TailShareForTurn() const noexcept;
 
   // Bring the cached data above up to date.
   void SyncLiveCapsules() const;
@@ -208,6 +215,7 @@ class InkEngine {
 
   // To change settings, copy GetConfig(), edit the copy and pass it to SetConfig.
   [[nodiscard]] const InkingConfig& GetConfig() const noexcept { return m_config; }
+  // Call between strokes. A stroke still in progress is cancelled.
   void SetConfig(const InkingConfig& config);
 
   // -------------------------------------------------------------------------------------------
@@ -246,6 +254,16 @@ class InkEngine {
   // Removes the predicted tail until the next sample, for when the pen is about to lift.
   void HidePrediction() noexcept;
 
+  // True if the brush only paints the line itself, so its outline is the edge of the line
+  [[nodiscard]] static bool IsPlainPen(const Brush& brush) noexcept;
+  // True if the live stroke has to be built by the brush code, not as a plain line
+  [[nodiscard]] bool HasLiveEffects() const noexcept;
+
+  // Removes the predicted tail if the pen has sent nothing for config.prediction.staleAfterMs.
+  // nowSec is on the same clock as the pen samples. Call it every frame while the pen is down:
+  // a pen that stops sends no events. True if a tail was removed, so the screen needs redrawing.
+  bool DropStalePrediction(double nowSec) noexcept;
+
   [[nodiscard]] bool IsStrokeActive() const noexcept { return m_isStrokeActive; }
   [[nodiscard]] const Brush& GetActiveBrush() const noexcept { return m_activeBrush; }
 
@@ -262,9 +280,16 @@ class InkEngine {
   // Where the line is expected to go next. Empty if prediction is off.
   [[nodiscard]] const std::vector<StrokePoint>& GetPredictedPoints() const noexcept;
 
-  // The same two as GPU capsules, ready for a backend in folio_backends/.
-  [[nodiscard]] std::span<const CapsuleInstance> LiveCapsuleSpan() const noexcept;
+  // The same two as GPU capsules, drawn with the active brush, ready for a backend in
+  // folio_backends/. Draw both, whatever the brush. A brush with effects puts its predicted tail
+  // into LiveCapsuleSpan, so the effect runs on into it, and leaves PredictedCapsuleSpan empty.
+  // nowSec, on the pen samples' clock, moves animated brushes; 0 means the newest sample's time.
+  [[nodiscard]] std::span<const CapsuleInstance> LiveCapsuleSpan(
+      double nowSec = 0.0) const noexcept;
   [[nodiscard]] std::span<const CapsuleInstance> PredictedCapsuleSpan() const noexcept;
+  // Where each coat of the brush ends in LiveCapsuleSpan, for renderers that blend coats
+  // differently. Empty for a plain line. Ask after LiveCapsuleSpan.
+  [[nodiscard]] std::span<const uint32_t> LiveCoatEnds() const noexcept;
 
   // -------------------------------------------------------------------------------------------
   // Shape snapping, while the pen is still down
@@ -328,24 +353,8 @@ class InkEngine {
   // tiltConfig is for brush effects driven by tilt. It may be null, and then there is no tilt.
   // -------------------------------------------------------------------------------------------
 
-  // A plain line or pattern as GPU capsules. nominalRadiusMm sets the dash length; 0 uses the
-  // stroke's average half width.
-  static void BuildStrokeCapsules(std::span<const StrokePoint> points, uint32_t premulColorRgba,
-                                  std::vector<CapsuleInstance>& outCapsules,
-                                  StrokePattern pattern = StrokePattern::Solid,
-                                  double nominalRadiusMm = 0.0) {
-    CapsuleBuilder::BuildPatternedCapsules(points, premulColorRgba, pattern, outCapsules,
-                                           nominalRadiusMm);
-  }
-  static void BuildStrokeCapsules(std::span<const StrokePoint> points, ColorRgba color,
-                                  std::vector<CapsuleInstance>& outCapsules,
-                                  StrokePattern pattern = StrokePattern::Solid,
-                                  double nominalRadiusMm = 0.0) {
-    BuildStrokeCapsules(points, PackPremultipliedGpuColor(color), outCapsules, pattern,
-                        nominalRadiusMm);
-  }
-
-  // A stroke drawn with a brush. currentTimeSec drives animation. strokeEndTimeSec is when the
+  // A stroke as GPU capsules, drawn with its brush; Brush{} with a color and pattern gives a plain,
+  // dashed or dotted line. currentTimeSec drives animation. strokeEndTimeSec is when the
   // pen lifted, or 0 if it has not. coatEnds, if given, receives where each coat ends.
   static void BuildBrushCapsules(std::span<const StrokePoint> points, const Brush& brush,
                                  double currentTimeSec, std::vector<CapsuleInstance>& outInstances,
@@ -372,19 +381,15 @@ class InkEngine {
                                                         const Brush& brush,
                                                         const InkingConfig* tiltConfig = nullptr);
 
-  // The outline of a brush stroke, for hit testing and export: one closed contour per piece, to
-  // be filled with the non-zero rule.
+  // The outline of a stroke, for SVG, PDF, the clipboard and hit testing; fill it with the
+  // non-zero rule. A plain pen, or a dashed or dotted line, gives the clean edge of the line. Any
+  // other brush gives one closed contour per piece of ink, which is much larger.
+  // capType and isClosedShape (join the last point to the first) apply to the clean edge only.
   [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
                                                  const Brush& brush,
-                                                 const InkingConfig* tiltConfig = nullptr);
-
-  // The outline of a plain line or pattern, for SVG, PDF and the clipboard.
-  static InkPath BuildStrokeOutline(const std::vector<StrokePoint>& points,
-                                    CapType capType = CapType::Round,
-                                    StrokePattern pattern = StrokePattern::Solid,
-                                    bool isStandardShape = false) {
-    return InkGenerator::GenerateStroke(points, capType, pattern, isStandardShape);
-  }
+                                                 const InkingConfig* tiltConfig = nullptr,
+                                                 CapType capType = CapType::Round,
+                                                 bool isClosedShape = false);
 
   // A colour in the form capsules carry: premultiplied alpha, packed into 32 bits.
   [[nodiscard]] static uint32_t PackGpuColor(ColorRgba color) noexcept {

@@ -155,7 +155,7 @@ void RunAll() {
         const std::string key = "stroke" + std::to_string(i);
         RecordPoints(key + ".raw", strokes[i].rawModeledPoints);
         RecordPoints(key + ".points", strokes[i].modeledPoints);
-        const auto outline = Folio::InkEngine::BuildStrokeOutline(strokes[i].modeledPoints);
+        const auto outline = Folio::InkEngine::BuildBrushOutline(strokes[i].modeledPoints, Folio::Brush{});
         RecordText(key + ".outline", outline.toSvgPath());
     }
 
@@ -163,10 +163,13 @@ void RunAll() {
     for (int p = 0; p <= static_cast<int>(Folio::StrokePattern::Custom); ++p) {
         const auto pattern = static_cast<Folio::StrokePattern>(p);
         std::vector<Folio::CapsuleInstance> capsules;
-        Folio::InkEngine::BuildStrokeCapsules(strokes[0].modeledPoints, ink, capsules, pattern, 1.25);
+        Folio::Brush line;
+        line.pattern = pattern;
+        line.color = ink;
+        line.widthMm = 2.5f;
+        Folio::InkEngine::BuildBrushCapsules(strokes[0].modeledPoints, line, 0.0, capsules);
         RecordCapsules("pattern" + std::to_string(p), capsules);
-        const auto outline = Folio::InkEngine::BuildStrokeOutline(strokes[0].modeledPoints,
-                                                                  Folio::CapType::Round, pattern);
+        const auto outline = Folio::InkEngine::BuildBrushOutline(strokes[0].modeledPoints, line);
         RecordText("pattern" + std::to_string(p) + ".outline", outline.toSvgPath());
     }
 

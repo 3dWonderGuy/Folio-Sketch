@@ -388,7 +388,7 @@ int main(int argc, char* argv[]) {
         if (strokeEnded) latency.LogAndReset();
         // Wake the SDL loop when a hold starts being timed: it then drives frames while the pen rests
         static bool holdWasPending = false;
-        const bool holdPending = mgr.IsHoldPending();
+        const bool holdPending = mgr.NeedsFramesWhileStill();
         if (holdPending && !holdWasPending) {
             SDL_Event wake{};
             wake.type = SDL_EVENT_USER;
@@ -784,7 +784,7 @@ int main(int argc, char* argv[]) {
 
         const bool docRefreshDue = presenter.NeedsDocRefresh(docDirty, uiDirty, hasActiveVideo, isLiveInking);
         const bool shouldRenderFrame = !isLiveInking || receivedInputThisFrame || docRefreshDue ||
-                                       layerManager.IsHoldPending();
+                                       layerManager.NeedsFramesWhileStill();
         if (!shouldRenderFrame) {
             continue;
         }

@@ -1,723 +1,390 @@
-/**
- * =========================================================================================
- * @file src/engine/post_processing/shape_recognizer.cpp
- * @brief Geometric Classification, Fitting, and Synthetic Stroke Point Generation
- * =========================================================================================
- */
+// The shape recognizer's main flow, and the line, circle and ellipse.
+//
+// THE COMPLETE ORDER, from a drawing to a clean shape:
+//
+//   ClassifyAndFit                         (bottom of this file: start reading there)
+//     STEP A  measure the line: width, length, gap between its ends
+//     STEP B  do the ends meet?
+//     |
+//     +-- no  -> STEP C: hardly longer than end to end? -> Line. Otherwise None.
+//     |
+//     +-- yes -> ClassifyClosed            (this file)
+//                  STEP 1  measure the drawing's size
+//                  STEP 2  ResamplePath    64 evenly spaced points
+//                  STEP 3  FindCorners     (shape_polygons.cpp)
+//                  STEP 4  MatchTemplates  (shape_templates.cpp)
+//                          pentagon, star or heart? If yes, DONE.
+//                  STEP 5  score the corner shape, if 3 or 4 corners (shape_polygons.cpp)
+//                  STEP 6  score a circle or an ellipse
+//                  STEP 7  the closest shape wins; if none is close enough, give up
+//                  STEP 8  draw the winner cleanly
+//
+// WORDS USED
+//   miss        how far the drawing is from a perfect shape. 0 is exact; smaller is better.
+//   limit       the largest miss a shape accepts (set in InkingConfig::shapeSnapping).
+//   confidence  1 - miss / limit. 1 is exact, 0 is only just accepted.
+//
+// For example, a circle with a miss of 0.03 and a limit of 0.12 has a confidence of 0.75.
 
 #include "engine/post_processing/shape_recognizer.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <utility>
+
+#include "core/shape_geometry.hpp"
+#include "engine/post_processing/shape_recognizer_parts.hpp"
 
 namespace Folio {
+
+namespace shape_detail {
+
+// Every shape ends here: keep its definition and build the outline to draw from it
+void Describe(ShapeRecognitionResult& result, ShapeDefinition shape, float radius) {
+  result.shape = std::move(shape);
+  result.syntheticPoints = BuildShapeStroke(result.shape, radius);
+}
+
+// Straightens an angle that is nearly level, upright or diagonal. With the limit at 6 degrees,
+// 43 becomes 45 and 37 stays 37.
+float SnapToAxis(float angleRad, const InkingConfig::ShapeSnapping& snap) {
+  // Turned off
+  if (snap.axisSnapAngleDeg <= 0.01f) return angleRad;
+  // 45 degrees, in radians
+  constexpr float kEighthTurn = std::numbers::pi_v<float> / 4.0f;
+  // The multiple of 45 degrees closest to the angle
+  const float snapped = std::round(angleRad / kEighthTurn) * kEighthTurn;
+  const float differenceDeg = std::abs(angleRad - snapped) * (180.0f / std::numbers::pi);
+  // Use it only if it is close enough
+  return differenceDeg <= snap.axisSnapAngleDeg ? snapped : angleRad;
+}
+
+}  // namespace shape_detail
+
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-
-/// An outline reduced to its own frame: centred, each axis scaled to unit deviation
-struct Outline {
-    std::vector<Point2D> points; ///< evenly spaced by arc length, normalized
-    double cx = 0.0, cy = 0.0, sx = 1.0, sy = 1.0;
-};
-
-/// Evenly spaced samples along a closed polygon
-std::vector<Point2D> Resample(const std::vector<Point2D>& v, size_t count) {
-    double total = 0.0;
-    for (size_t i = 0; i < v.size(); ++i) {
-        total += std::hypot(v[(i + 1) % v.size()].x - v[i].x, v[(i + 1) % v.size()].y - v[i].y);
+// STEP 2. The drawing as `count` points evenly spaced along it. A slow pen leaves many points
+// close together; without this, those parts would count for more in the fits.
+// length is the drawing's length, mm.
+std::vector<Point2D> ResamplePath(const std::vector<StrokePoint>& points, float length,
+                                  std::size_t count) {
+  std::vector<Point2D> out;
+  out.reserve(count);
+  // The distance between two of the new points
+  const double step = static_cast<double>(length) / static_cast<double>(count - 1);
+  // The first point is kept as it is
+  out.emplace_back(points[0].x, points[0].y);
+  // Length of the segments already walked
+  double passed = 0.0;
+  double next = step;  // How far along the next point belongs
+  // Walk the drawing one segment at a time
+  for (std::size_t i = 1; i < points.size() && out.size() < count; ++i) {
+    const double dx = points[i].x - points[i - 1].x;
+    const double dy = points[i].y - points[i - 1].y;
+    const double segment = std::hypot(dx, dy);
+    // Put down every new point that falls inside this segment
+    while (passed + segment >= next && out.size() < count) {
+      // How far into the segment, 0 to 1
+      const double t = segment > 1e-9 ? (next - passed) / segment : 0.0;
+      out.emplace_back(points[i - 1].x + t * dx, points[i - 1].y + t * dy);
+      next += step;
     }
-    std::vector<Point2D> out;
-    out.reserve(count);
-    double before = 0.0;
-    for (size_t i = 0; i < v.size() && out.size() < count; ++i) {
-        const Point2D a = v[i], b = v[(i + 1) % v.size()];
-        const double length = std::hypot(b.x - a.x, b.y - a.y);
-        while (out.size() < count && total * static_cast<double>(out.size()) / count <= before + length + 1e-9) {
-            const double t = length > 1e-9 ? (total * static_cast<double>(out.size()) / count - before) / length : 0.0;
-            out.emplace_back(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
-        }
-        before += length;
-    }
-    return out;
+    passed += segment;
+  }
+  // Rounding can leave the list one short: repeat the last point
+  while (out.size() < count) out.emplace_back(points.back().x, points.back().y);
+  return out;
 }
 
-/// Normalizes points after turning them by -angle
-Outline Normalize(const std::vector<Point2D>& points, double angle) {
-    Outline o;
+// The middle of the points and how they spread around it. The circle and ellipse fits are both
+// worked out from these sums.
+struct Spread {
+  double meanX = 0.0, meanY = 0.0;
+  // Sums over the points of u*u, u*v, v*v and the third powers, where u and v are measured
+  // from the middle
+  double uu = 0.0, uv = 0.0, vv = 0.0;
+  double uuu = 0.0, uvv = 0.0, vvv = 0.0, vuu = 0.0;
+
+  // First the middle, then the sums measured from it
+  explicit Spread(const std::vector<Point2D>& points) {
     for (const auto& p : points) {
-        o.cx += p.x;
-        o.cy += p.y;
+      meanX += p.x;
+      meanY += p.y;
     }
-    o.cx /= static_cast<double>(points.size());
-    o.cy /= static_cast<double>(points.size());
-    const double c = std::cos(angle), s = std::sin(angle);
-    o.points.reserve(points.size());
-    double xx = 0.0, yy = 0.0;
+    meanX /= static_cast<double>(points.size());
+    meanY /= static_cast<double>(points.size());
     for (const auto& p : points) {
-        const double dx = p.x - o.cx, dy = p.y - o.cy;
-        o.points.emplace_back(dx * c + dy * s, -dx * s + dy * c);
-        xx += o.points.back().x * o.points.back().x;
-        yy += o.points.back().y * o.points.back().y;
+      const double u = p.x - meanX;
+      const double v = p.y - meanY;
+      const double u2 = u * u;
+      const double v2 = v * v;
+      uu += u2;
+      uv += u * v;
+      vv += v2;
+      uuu += u2 * u;
+      uvv += u * v2;
+      vvv += v2 * v;
+      vuu += v2 * u;
     }
-    o.sx = std::max(1e-6, std::sqrt(xx / static_cast<double>(points.size())));
-    o.sy = std::max(1e-6, std::sqrt(yy / static_cast<double>(points.size())));
-    for (auto& p : o.points) p = Point2D(p.x / o.sx, p.y / o.sy);
-    return o;
-}
-
-/// Mean nearest-point distance, both ways, so a partial or extra outline scores badly
-double Mismatch(const std::vector<Point2D>& a, const std::vector<Point2D>& b) {
-    const auto oneWay = [](const std::vector<Point2D>& from, const std::vector<Point2D>& to) {
-        double sum = 0.0;
-        for (const auto& p : from) {
-            double best = 1e18;
-            for (const auto& q : to) {
-                const double dx = p.x - q.x, dy = p.y - q.y;
-                best = std::min(best, dx * dx + dy * dy);
-            }
-            sum += std::sqrt(best);
-        }
-        return sum / static_cast<double>(from.size());
-    };
-    return 0.5 * (oneWay(a, b) + oneWay(b, a));
-}
-
-struct Template {
-    std::vector<Point2D> vertices;
-    Outline outline;
+  }
 };
 
-Template MakeTemplate(std::vector<Point2D> vertices) {
-    Template t;
-    t.outline = Normalize(Resample(vertices, 64), 0.0);
-    t.vertices = std::move(vertices);
-    return t;
-}
-
-/// Screen coordinates: y grows downwards, so "up" is negative y
-Point2D Polar(double radius, double turns) {
-    const double a = 2.0 * kPi * turns - kPi / 2.0;
-    return Point2D(radius * std::cos(a), radius * std::sin(a));
-}
-
-struct Match {
-    const Template* shape = nullptr;
-    double mismatch = 1e9;
-    double angle = 0.0;
-    Outline stroke;
+struct CircleFit {
+  float cx = 0.0f, cy = 0.0f, radius = 0.0f;
+  float miss = 1e9f;  // Typical distance from the circle, as a share of its radius
 };
 
-/// Best rotation of one template against the stroke: a coarse sweep, then refined around the winner
-Match Fit(const std::vector<Point2D>& stroke, const Template& shape, bool keepProportions) {
-    Match best;
-    const auto attempt = [&](int deg) {
-        const double angle = deg * kPi / 180.0;
-        Outline o = Normalize(stroke, angle);
-        // Reject a heavily squashed match: that is some other shape
-        const double squash = (o.sx / o.sy) / (shape.outline.sx / shape.outline.sy);
-        if (keepProportions && (squash < 0.7 || squash > 1.4)) return false;
-        const double m = Mismatch(o.points, shape.outline.points);
-        if (m >= best.mismatch) return false;
-        best = { &shape, m, angle, std::move(o) };
-        return true;
-    };
-    int centre = 0;
-    for (int deg = -180; deg < 180; deg += 12) {
-        if (attempt(deg)) centre = deg;
+// STEP 6, round drawings. The circle that lies closest to the points, found directly with
+// formulas (the Kasa least-squares method): no trial and error.
+CircleFit FitCircle(const std::vector<Point2D>& points, const Spread& s) {
+  CircleFit fit;
+  // Zero when the points lie on one straight line: no circle fits them
+  const double det = s.uu * s.vv - s.uv * s.uv;
+  if (std::abs(det) <= 1e-9) return fit;  // All on one straight line
+
+  // Two equations with two unknowns: uc and vc, the circle's centre measured from the middle
+  const double rhs1 = 0.5 * (s.uuu + s.uvv);
+  const double rhs2 = 0.5 * (s.vvv + s.vuu);
+  const double uc = (rhs1 * s.vv - rhs2 * s.uv) / det;
+  const double vc = (s.uu * rhs2 - s.uv * rhs1) / det;
+  fit.cx = static_cast<float>(s.meanX + uc);
+  fit.cy = static_cast<float>(s.meanY + vc);
+  // The radius follows from the centre and how far the points spread
+  fit.radius = static_cast<float>(
+      std::sqrt(uc * uc + vc * vc + (s.uu + s.vv) / static_cast<double>(points.size())));
+
+  // The miss: how far each point is from the circle, as one typical value, divided by the
+  // radius so that big and small circles are judged alike
+  if (fit.radius > 1e-3f) {
+    double sumSq = 0.0;
+    for (const auto& p : points) {
+      const double d = std::hypot(p.x - fit.cx, p.y - fit.cy) - fit.radius;
+      sumSq += d * d;
     }
-    for (const int step : { 4, 2 }) {
-        const int from = centre;
-        for (const int deg : { from - 2 * step, from - step, from + step, from + 2 * step }) {
-            if (attempt(deg)) centre = deg;
-        }
-    }
-    return best;
+    fit.miss =
+        static_cast<float>(std::sqrt(sumSq / static_cast<double>(points.size()))) / fit.radius;
+  }
+  return fit;
 }
 
-/// The template at the stroke's place, size and angle, with its proportions made exact
-std::vector<Point2D> Place(const Match& match, double angle) {
-    const Outline& t = match.shape->outline;
-    const double scale = 0.5 * (match.stroke.sx / t.sx + match.stroke.sy / t.sy);
-    const double c = std::cos(angle), s = std::sin(angle);
-    const auto place = [&](const Point2D& v) {
-        const double x = (v.x - t.cx) * scale, y = (v.y - t.cy) * scale;
-        return Point2D(match.stroke.cx + x * c - y * s, match.stroke.cy + x * s + y * c);
-    };
-    std::vector<Point2D> out;
-    for (const auto& v : match.shape->vertices) out.push_back(place(v));
-    return out;
+struct EllipseFit {
+  float longRadius = 0.0f, shortRadius = 0.0f;
+  float angle = 0.0f;  // Of the long axis, radians
+  float miss = 1e9f;   // Typical distance from the ellipse, as a share of its size
+};
+
+// STEP 6, oval drawings. The ellipse with the same spread as the points: the direction they
+// spread most in gives its angle, and how far they spread gives its two radii.
+EllipseFit FitEllipse(const std::vector<Point2D>& points, const Spread& s) {
+  const double invN = 1.0 / static_cast<double>(points.size());
+  // How much the points vary along x, along y, and together
+  const double cxx = s.uu * invN;
+  const double cxy = s.uv * invN;
+  const double cyy = s.vv * invN;
+
+  // These give the variation along the longest axis and along the one across it
+  const double trace = cxx + cyy;
+  const double diff = cxx - cyy;
+  const double disc = std::hypot(diff, 2.0 * cxy);
+  const double largest = 0.5 * (trace + disc);
+  const double smallest = std::max(1e-9, 0.5 * (trace - disc));
+
+  EllipseFit fit;
+  // Points along an ellipse of radius r have a variance of half r squared
+  fit.longRadius = static_cast<float>(std::sqrt(2.0 * largest));
+  fit.shortRadius = static_cast<float>(std::sqrt(2.0 * smallest));
+  fit.angle = 0.5f * static_cast<float>(std::atan2(2.0 * cxy, diff));
+
+  // The miss: turn each point so the ellipse lies level, then see how far off its edge it is
+  if (fit.longRadius > 1e-3f && fit.shortRadius > 1e-3f) {
+    const float cosA = std::cos(-fit.angle);
+    const float sinA = std::sin(-fit.angle);
+    double sumSq = 0.0;
+    for (const auto& p : points) {
+      const float dx = static_cast<float>(p.x - s.meanX);
+      const float dy = static_cast<float>(p.y - s.meanY);
+      const float lx = dx * cosA - dy * sinA;
+      const float ly = dx * sinA + dy * cosA;
+      // 1 on the ellipse, less inside, more outside
+      const float out = std::hypot(lx / fit.longRadius, ly / fit.shortRadius);
+      const double err = static_cast<double>(out - 1.0f);
+      sumSq += err * err;
+    }
+    fit.miss = static_cast<float>(std::sqrt(sumSq * invN));
+  }
+  return fit;
 }
 
-/// Records the definition and draws the result from it, so both always agree
-void Describe(ShapeRecognitionResult& result, ShapeDefinition shape, float radius) {
-    result.shape = std::move(shape);
-    result.syntheticPoints = BuildShapeStroke(result.shape, radius);
+// The closest shape so far. Confidence runs from 0, just within the limit, to 1, exact.
+struct Contest {
+  RecognizedShapeType type = RecognizedShapeType::None;
+  float confidence = -1.0f;
+
+  // Enter a shape in the contest. It takes part only if its miss is within its limit. On an
+  // exact tie the shape entered first, the corner shape, stays.
+  void Submit(RecognizedShapeType candidate, float miss, float limit) {
+    if (limit <= 1e-4f || miss > limit) return;
+    const float score = std::clamp(1.0f - (miss / limit), 0.0f, 1.0f);
+    if (score > confidence) {
+      type = candidate;
+      confidence = score;
+    }
+  }
+};
+
+// The limit for a triangle or four-sided shape, each has its own setting
+float CornerShapeLimit(RecognizedShapeType type, const InkingConfig::ShapeSnapping& snap) {
+  switch (type) {
+    case RecognizedShapeType::Triangle:
+      return snap.triangleFitToleranceRatio;
+    case RecognizedShapeType::Square:
+      return snap.squareFitToleranceRatio;
+    case RecognizedShapeType::Rectangle:
+      return snap.rectangleFitToleranceRatio;
+    default:
+      return snap.quadFitToleranceRatio;
+  }
 }
 
-void DescribePolygon(ShapeRecognitionResult& result, ShapeKind kind, const std::vector<StrokePoint>& vertices,
-                     float radius) {
-    std::vector<Point2D> corners;
-    for (const auto& v : vertices) corners.push_back({v.x, v.y});
-    const double rotation = std::atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x);
-    Describe(result, ShapeFromPolygon(kind, corners, rotation), radius);
+// A circle is an ellipse with equal width and height
+ShapeDefinition Ellipse(double cx, double cy, double width, double height, double angle) {
+  ShapeDefinition shape;
+  shape.kind = ShapeKind::Ellipse;
+  shape.center = {cx, cy};
+  shape.width = width;
+  shape.height = height;
+  shape.rotationRad = angle;
+  return shape;
 }
 
-/// Pentagon, star and heart: matched by outline, because corner counting cannot tell them apart
-bool MatchTemplates(const std::vector<Point2D>& stroke, const std::vector<Point2D>& polygon,
-                    const InkingConfig::ShapeSnapping& snap, float radius, ShapeRecognitionResult& result) {
-    static const std::vector<std::pair<RecognizedShapeType, Template>> kTemplates = [] {
-        std::vector<Point2D> pentagon, star, pentagram, heart, circle;
-        for (int i = 0; i < 5; ++i) pentagon.push_back(Polar(1.0, i / 5.0));
-        for (int i = 0; i < 10; ++i) star.push_back(Polar(i % 2 == 0 ? 1.0 : 0.4, i / 10.0));
-        for (int i = 0; i < 5; ++i) pentagram.push_back(Polar(1.0, i * 2 / 5.0));
-        for (int i = 0; i < 48; ++i) {
-            const double a = 2.0 * kPi * i / 48.0;
-            const double s = std::sin(a);
-            heart.emplace_back(16.0 * s * s * s / 17.0,
-                               -(13.0 * std::cos(a) - 5.0 * std::cos(2 * a) - 2.0 * std::cos(3 * a) - std::cos(4 * a)) / 17.0);
-            circle.push_back(Polar(1.0, i / 48.0));
-        }
-        std::vector<std::pair<RecognizedShapeType, Template>> all;
-        all.emplace_back(RecognizedShapeType::Circle, MakeTemplate(circle)); // the rival, never emitted
-        all.emplace_back(RecognizedShapeType::Pentagon, MakeTemplate(pentagon));
-        all.emplace_back(RecognizedShapeType::Star, MakeTemplate(star));
-        all.emplace_back(RecognizedShapeType::Star, MakeTemplate(pentagram));
-        all.emplace_back(RecognizedShapeType::Heart, MakeTemplate(heart));
-        return all;
-    }();
+// A drawing whose ends meet. closingGap: ends this close count as joined, mm.
+// length: of the drawing, mm. radius: half the line width, mm.
+void ClassifyClosed(const std::vector<StrokePoint>& points, const InkingConfig::ShapeSnapping& snap,
+                    float closingGap, float length, float radius, ShapeRecognitionResult& result) {
+  // STEP 1. The size of the drawing: the box around it
+  double minX = points[0].x, maxX = points[0].x;
+  double minY = points[0].y, maxY = points[0].y;
+  for (const auto& p : points) {
+    minX = std::min(minX, p.x);
+    maxX = std::max(maxX, p.x);
+    minY = std::min(minY, p.y);
+    maxY = std::max(maxY, p.y);
+  }
+  // Never zero, so later divisions are safe
+  const float width = static_cast<float>(std::max(0.01, maxX - minX));
+  const float height = static_cast<float>(std::max(0.01, maxY - minY));
 
-    const std::vector<Point2D> samples = Resample(stroke, 48);
-    // Allowed to be squashed, so this also covers ellipses
-    const double roundMismatch = Fit(samples, kTemplates.front().second, false).mismatch;
-    // How well the corners already found explain the stroke (triangle or quadrilateral)
-    double cornerMismatch = 1e9;
-    if (polygon.size() == 3 || polygon.size() == 4) {
-        cornerMismatch = Mismatch(Normalize(samples, 0.0).points, Normalize(Resample(polygon, 64), 0.0).points);
-    }
+  // STEP 2 and STEP 3. The evenly spaced points, and the corners
+  const std::vector<Point2D> samples = ResamplePath(points, length, 64);
+  std::vector<StrokePoint> corners =
+      shape_detail::FindCorners(points, closingGap, width, height, snap);
 
-    Match best;
-    RecognizedShapeType type = RecognizedShapeType::None;
-    float confidence = 0.0f;
-    for (size_t i = 1; i < kTemplates.size(); ++i) {
-        const RecognizedShapeType candidate = kTemplates[i].first;
-        const float tolerance = candidate == RecognizedShapeType::Pentagon ? snap.pentagonFitTolerance
-                              : candidate == RecognizedShapeType::Star     ? snap.starFitTolerance
-                                                                           : snap.heartFitTolerance;
-        if (tolerance <= 0.0f) continue;
-        Match m = Fit(samples, kTemplates[i].second, true);
-        if (m.mismatch > tolerance || m.mismatch >= best.mismatch) continue;
-        if (m.mismatch > 0.75 * roundMismatch || m.mismatch > 0.8 * cornerMismatch) continue;
-        best = std::move(m);
-        type = candidate;
-        confidence = std::clamp(1.0f - static_cast<float>(best.mismatch) / tolerance, 0.0f, 1.0f);
-    }
-    if (type == RecognizedShapeType::None) return false;
+  // STEP 4. Pentagon, star, heart. A match here ends the search.
+  {
+    std::vector<Point2D> stroke, polygon;
+    stroke.reserve(points.size());
+    for (const auto& p : points) stroke.emplace_back(p.x, p.y);
+    for (const auto& p : corners) polygon.emplace_back(p.x, p.y);
+    if (shape_detail::MatchTemplates(stroke, polygon, snap, radius, result)) return;
+  }
 
-    // Straighten: a pentagon or star may rest on any of its five sides, a heart only upright
-    double angle = best.angle;
-    const double step = type == RecognizedShapeType::Heart ? 2.0 * kPi : 2.0 * kPi / 10.0;
-    const double nearest = std::round(angle / step) * step;
-    if (std::abs(angle - nearest) <= snap.axisSnapAngleDeg * kPi / 180.0) angle = nearest;
+  // From here on, shapes compete and the best score wins
+  Contest contest;
 
-    result.type = type;
-    result.confidence = confidence;
-    const ShapeKind kind = type == RecognizedShapeType::Pentagon ? ShapeKind::RegularPolygon
-                         : type == RecognizedShapeType::Star     ? ShapeKind::Star
-                                                                 : ShapeKind::Heart;
-    Describe(result, ShapeFromPolygon(kind, Place(best, angle), angle), radius);
-    return true;
+  // STEP 5. Triangle or four sides: only if the drawing has that many corners
+  if (corners.size() == 3 || corners.size() == 4) {
+    const RecognizedShapeType type = corners.size() == 3
+                                         ? RecognizedShapeType::Triangle
+                                         : shape_detail::ClassifyQuadrilateral(corners, snap);
+    contest.Submit(type, shape_detail::PolygonMiss(samples, corners, width, height),
+                   CornerShapeLimit(type, snap));
+  }
+
+  // STEP 6. Circle or ellipse, never both. If the two radii are nearly equal it is tried only as
+  // a circle, so that an ellipse cannot compete against it.
+  const Spread spread(samples);
+  const CircleFit circle = FitCircle(samples, spread);
+  const EllipseFit ellipse = FitEllipse(samples, spread);
+  const float unevenness =
+      ellipse.longRadius > 1e-4f
+          ? std::abs(ellipse.longRadius - ellipse.shortRadius) / ellipse.longRadius
+          : 1.0f;
+  if (unevenness <= snap.circleAspectTolerance) {
+    contest.Submit(RecognizedShapeType::Circle, circle.miss, snap.circleFitToleranceRatio);
+  } else {
+    contest.Submit(RecognizedShapeType::Ellipse, ellipse.miss, snap.ellipseFitToleranceRatio);
+  }
+
+  // STEP 7. The closest shape wins, even by a hair. If nothing was within its limit, the line
+  // stays as drawn.
+  if (contest.type == RecognizedShapeType::None) return;
+  result.type = contest.type;
+  result.confidence = contest.confidence;
+
+  // STEP 8. Draw the winner cleanly. An ellipse is also straightened if nearly level.
+  if (result.type == RecognizedShapeType::Circle) {
+    shape_detail::Describe(
+        result, Ellipse(circle.cx, circle.cy, 2.0 * circle.radius, 2.0 * circle.radius, 0.0),
+        radius);
+  } else if (result.type == RecognizedShapeType::Ellipse) {
+    shape_detail::Describe(
+        result,
+        Ellipse(spread.meanX, spread.meanY, 2.0 * ellipse.longRadius, 2.0 * ellipse.shortRadius,
+                shape_detail::SnapToAxis(ellipse.angle, snap)),
+        radius);
+  } else {
+    shape_detail::DescribeFromCorners(result, corners, snap, radius);
+  }
 }
 
-/// Makes a nearly right triangle exactly right. The corner nearest 90 deg moves onto the circle
-/// whose diameter is the opposite side, where every corner is a right angle.
-bool SnapRightTriangle(std::vector<StrokePoint>& v, const InkingConfig::ShapeSnapping& snap) {
-    size_t corner = 0;
-    double bestDeviation = 1e9;
-    for (size_t i = 0; i < 3; ++i) {
-        const auto &a = v[(i + 2) % 3], &b = v[i], &c = v[(i + 1) % 3];
-        const double ax = a.x - b.x, ay = a.y - b.y, cx = c.x - b.x, cy = c.y - b.y;
-        const double deg = std::acos(std::clamp((ax * cx + ay * cy) / std::max(1e-9, std::hypot(ax, ay) * std::hypot(cx, cy)),
-                                                -1.0, 1.0)) * 180.0 / kPi;
-        if (std::abs(deg - 90.0) < bestDeviation) {
-            bestDeviation = std::abs(deg - 90.0);
-            corner = i;
-        }
-    }
-    if (bestDeviation > snap.rightTriangleToleranceDeg) return false;
+}  // namespace
 
-    StrokePoint& r = v[corner];
-    StrokePoint &a = v[(corner + 2) % 3], &c = v[(corner + 1) % 3];
-    const double mx = 0.5 * (a.x + c.x), my = 0.5 * (a.y + c.y);
-    const double half = 0.5 * std::hypot(c.x - a.x, c.y - a.y);
-    const double d = std::max(1e-9, std::hypot(r.x - mx, r.y - my));
-    r.x = mx + (r.x - mx) / d * half;
-    r.y = my + (r.y - my) / d * half;
+// START HERE. See the map at the top of this file.
+ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(const std::vector<StrokePoint>& points,
+                                                       const InkingConfig& config) {
+  ShapeRecognitionResult result;
+  if (points.size() < 2) return result;
+  const auto& snap = config.shapeSnapping;
 
-    // Axis snap: turn the whole triangle so the legs sit level and upright
-    const double leg = std::atan2(a.y - r.y, a.x - r.x);
-    const double turn = std::round(leg / (kPi / 4.0)) * (kPi / 4.0) - leg;
-    if (std::abs(turn) <= snap.axisSnapAngleDeg * kPi / 180.0) {
-        for (StrokePoint* p : { &a, &c }) {
-            const double dx = p->x - r.x, dy = p->y - r.y;
-            p->x = r.x + dx * std::cos(turn) - dy * std::sin(turn);
-            p->y = r.y + dx * std::sin(turn) + dy * std::cos(turn);
-        }
-    }
-    return true;
-}
+  // STEP A. Measure the line. The clean shape gets the average width of the freehand line.
+  float radius = 0.0f;
+  for (const auto& p : points) radius += p.r;
+  radius /= static_cast<float>(points.size());
 
-} // namespace
+  //
+  float length = 0.0f;  // Of the line as drawn, mm
+  for (std::size_t i = 1; i < points.size(); ++i) {
+    length += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  // The gap between where the line began and ended
+  const StrokePoint& start = points.front();
+  const StrokePoint& end = points.back();
+  const float endGap = std::hypot(end.x - start.x, end.y - start.y);
 
-ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(
-    const std::vector<StrokePoint>& points,
-    const InkingConfig& config)
-{
-    ShapeRecognitionResult result;
-    if (points.size() < 2) return result;
+  // STEP B. Do the ends meet? Within the set gap, or within a tenth of the length so that large
+  // drawings can close too. A very short line is never closed.
+  const float closingGap = std::max(snap.loopClosureGapMm, length * 0.10f);
+  result.isClosed = endGap <= closingGap && length > snap.loopClosureGapMm * 2.0f;
 
-    const auto& snap = config.shapeSnapping;
-
-    // Compute average stroke radius and arc length
-    float avgRadius = 0.0f;
-    for (const auto& pt : points) {
-        avgRadius += pt.r;
-    }
-    avgRadius /= static_cast<float>(points.size());
-
-    float totalArcLength = 0.0f;
-    for (size_t i = 1; i < points.size(); ++i) {
-        totalArcLength += std::hypot(points[i].x - points[i - 1].x,
-                                     points[i].y - points[i - 1].y);
-    }
-
-    const auto& pStart = points.front();
-    const auto& pEnd = points.back();
-    float endToEndDist = std::hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
-
-    // Check closed loop condition:
-    // Allow either the fixed mm gap OR a gap up to 10% of the stroke's total arc length,
-    // so large zoomed-out shapes (e.g. a house-scale circle) still close cleanly.
-    const float effectiveClosureGap = std::max(snap.loopClosureGapMm, totalArcLength * 0.10f);
-    bool isClosed = (endToEndDist <= effectiveClosureGap) && (totalArcLength > snap.loopClosureGapMm * 2.0f);
-
-    // 1. OPEN STROKE: Test Straight Line
-    if (!isClosed) {
-        // A perfectly straight stroke has a path length equal to the straight distance
-        // between its endpoints. Any wobble or curve makes the path longer.
-        //   totalArcLength = length of the path the pen actually traveled
-        //   endToEndDist   = straight-line distance from first to last point
-        // The tuner (lineStraightnessRatio) is how much longer the path may be, as a fraction
-        // of the endpoint distance (0.02 = path may be up to 2% longer than the straight chord).
-        // Being a ratio, it behaves the same for short and long strokes.
-        if (endToEndDist > 1e-4f) {
-            float excessRatio = (totalArcLength - endToEndDist) / endToEndDist;
-
-            if (excessRatio <= snap.lineStraightnessRatio) {
-                result.type = RecognizedShapeType::Line;
-                result.isClosed = false;
-                result.confidence = std::clamp(1.0f - (excessRatio / std::max(1e-4f, snap.lineStraightnessRatio)), 0.0f, 1.0f);
-
-                Describe(result, ShapeFromLine({pStart.x, pStart.y}, {pEnd.x, pEnd.y}), avgRadius);
-                return result;
-            }
-        }
-
-        return result; // Open non-straight curve (or degenerate zero-length stroke)
-    }
-
-    // 2. CLOSED STROKES: Circle, Ellipse, Triangle, Rectangle, Square
-    result.isClosed = true;
-
-    // Compute 2D axis-aligned bounding box
-    double minX = points[0].x, maxX = points[0].x;
-    double minY = points[0].y, maxY = points[0].y;
-
-    for (const auto& pt : points) {
-        minX = std::min(minX, pt.x);
-        maxX = std::max(maxX, pt.x);
-        minY = std::min(minY, pt.y);
-        maxY = std::max(maxY, pt.y);
-    }
-
-    float bboxW = static_cast<float>(std::max(0.01, maxX - minX));
-    float bboxH = static_cast<float>(std::max(0.01, maxY - minY));
-
-    // Resample to 64 equal-arc-length points so slow/dense regions don't bias any fit.
-    constexpr size_t kResampleCount = 64;
-    std::vector<Point2D> resampled;
-    resampled.reserve(kResampleCount);
-    {
-        const double step = static_cast<double>(totalArcLength) / static_cast<double>(kResampleCount - 1);
-        resampled.emplace_back(points[0].x, points[0].y);
-        double accum = 0.0;
-        double nextTarget = step;
-        for (size_t i = 1; i < points.size() && resampled.size() < kResampleCount; ++i) {
-            const double dx = points[i].x - points[i - 1].x;
-            const double dy = points[i].y - points[i - 1].y;
-            const double segLen = std::hypot(dx, dy);
-            while (accum + segLen >= nextTarget && resampled.size() < kResampleCount) {
-                const double t = (segLen > 1e-9) ? (nextTarget - accum) / segLen : 0.0;
-                resampled.emplace_back(points[i - 1].x + t * dx, points[i - 1].y + t * dy);
-                nextTarget += step;
-            }
-            accum += segLen;
-        }
-        while (resampled.size() < kResampleCount) {
-            resampled.emplace_back(points.back().x, points.back().y);
-        }
-    }
-
-    // --- Candidate 1: Polygon (Triangle, Square, Rectangle, Diamond, Quad) ---
-    // Use pure distance-based RDP (maxTurnDeg = 180) so slightly rounded corners or bowed
-    // edges don't spawn extra vertices, then prune near-collinear vertices.
-    std::vector<StrokePoint> polygonVertices = StrokePostProcessor::Simplify(
-        points,
-        /*toleranceMm=*/std::max(1.0f, 0.05f * std::max(bboxW, bboxH)),
-        /*maxTurnDeg=*/180.0f,
-        /*radiusTolerance=*/10.0f);
-
-    // Remove redundant duplicate endpoint in closed loop
-    if (polygonVertices.size() >= 2) {
-        float d = std::hypot(polygonVertices.back().x - polygonVertices.front().x,
-                             polygonVertices.back().y - polygonVertices.front().y);
-        if (d <= effectiveClosureGap) {
-            polygonVertices.pop_back();
-        }
-    }
-
-    // Prune vertices whose interior angle is nearly straight (not a real corner)
-    bool pruned = true;
-    while (pruned && polygonVertices.size() > 3) {
-        pruned = false;
-        const size_t m = polygonVertices.size();
-        for (size_t i = 0; i < m; ++i) {
-            const auto& prev = polygonVertices[(i + m - 1) % m];
-            const auto& curr = polygonVertices[i];
-            const auto& next = polygonVertices[(i + 1) % m];
-            double ax = prev.x - curr.x, ay = prev.y - curr.y;
-            double bx = next.x - curr.x, by = next.y - curr.y;
-            double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
-            if (la > 1e-4 && lb > 1e-4) {
-                double cosTheta = std::clamp((ax * bx + ay * by) / (la * lb), -1.0, 1.0);
-                float interiorDeg = static_cast<float>(std::acos(cosTheta) * 180.0 / 3.14159265358979323846);
-                // Turn angle = 180 - interiorDeg; if turn < threshold, it's not a sharp corner
-                if ((180.0f - interiorDeg) < snap.polygonCornerAngleThresholdDeg) {
-                    polygonVertices.erase(polygonVertices.begin() + static_cast<ptrdiff_t>(i));
-                    pruned = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    const size_t cornerCount = polygonVertices.size();
-
-    {
-        std::vector<Point2D> stroke, polygon;
-        stroke.reserve(points.size());
-        for (const auto& p : points) stroke.emplace_back(p.x, p.y);
-        for (const auto& p : polygonVertices) polygon.emplace_back(p.x, p.y);
-        if (MatchTemplates(stroke, polygon, snap, avgRadius, result)) return result;
-    }
-    float polyRmsErr = 1e9f;
-    RecognizedShapeType polyType = RecognizedShapeType::None;
-
-    if (cornerCount == 3 || cornerCount == 4) {
-        // Compute normalized RMS distance from resampled points to nearest polygon edge
-        const float charSize = std::max(0.1f, 0.5f * (bboxW + bboxH));
-        double sumSq = 0.0;
-        for (const auto& p : resampled) {
-            double minEdgeDistSq = 1e18;
-            for (size_t e = 0; e < cornerCount; ++e) {
-                const auto& a = polygonVertices[e];
-                const auto& b = polygonVertices[(e + 1) % cornerCount];
-                const double ex = b.x - a.x;
-                const double ey = b.y - a.y;
-                const double lenSq = ex * ex + ey * ey;
-                double t = 0.0;
-                if (lenSq > 1e-9) {
-                    t = std::clamp(((p.x - a.x) * ex + (p.y - a.y) * ey) / lenSq, 0.0, 1.0);
-                }
-                const double dx = p.x - (a.x + t * ex);
-                const double dy = p.y - (a.y + t * ey);
-                minEdgeDistSq = std::min(minEdgeDistSq, dx * dx + dy * dy);
-            }
-            sumSq += minEdgeDistSq;
-        }
-        polyRmsErr = static_cast<float>(std::sqrt(sumSq / static_cast<double>(resampled.size()))) / charSize;
-
-        if (cornerCount == 3) {
-            polyType = RecognizedShapeType::Triangle;
-        } else {
-            // 4-Corner Promotion Hierarchy:
-            //   Edge case: Trapezoid (Quadrilateral) if one pair of opposite sides is parallel
-            //              AND one side is much shorter (< 75%) than its opposite.
-            //   Base:      Parallelogram (Quadrilateral) / Diamond (equal sides, non-90 deg)
-            //   Promote 1: Rectangle (corners within rectAngleToleranceDeg of 90 deg)
-            //   Promote 2: Square (Rectangle with equal sides within circleAspectTolerance)
-            float edgeLen[4];
-            double edgeDx[4], edgeDy[4];
-            float minEdge = 1e9f, maxEdge = 0.0f;
-            for (size_t e = 0; e < 4; ++e) {
-                const auto& a = polygonVertices[e];
-                const auto& b = polygonVertices[(e + 1) % 4];
-                edgeDx[e] = b.x - a.x;
-                edgeDy[e] = b.y - a.y;
-                edgeLen[e] = static_cast<float>(std::hypot(edgeDx[e], edgeDy[e]));
-                minEdge = std::min(minEdge, edgeLen[e]);
-                maxEdge = std::max(maxEdge, edgeLen[e]);
-            }
-            float edgeAspectDiff = (maxEdge > 1e-4f) ? (maxEdge - minEdge) / maxEdge : 1.0f;
-            bool equalSides = (edgeAspectDiff <= snap.circleAspectTolerance);
-
-            // Check corner angles (how close to 90 degrees)
-            float maxAngleDevDeg = 0.0f;
-            for (size_t e = 0; e < 4; ++e) {
-                const auto& prev = polygonVertices[(e + 3) % 4];
-                const auto& curr = polygonVertices[e];
-                const auto& next = polygonVertices[(e + 1) % 4];
-                double ax = prev.x - curr.x, ay = prev.y - curr.y;
-                double bx = next.x - curr.x, by = next.y - curr.y;
-                double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
-                if (la > 1e-4 && lb > 1e-4) {
-                    double cosTheta = std::clamp((ax * bx + ay * by) / (la * lb), -1.0, 1.0);
-                    float deg = static_cast<float>(std::acos(cosTheta) * 180.0 / 3.14159265358979323846);
-                    maxAngleDevDeg = std::max(maxAngleDevDeg, std::abs(deg - 90.0f));
-                }
-            }
-            bool rightAngles = (maxAngleDevDeg <= snap.rectAngleToleranceDeg);
-
-            // Trapezoid edge-case check: one pair of opposite sides parallel (< 12 deg)
-            // and clearly unequal (< 75% length ratio)
-            auto IsTrapezoidPair = [&](size_t e0, size_t e1) -> bool {
-                if (edgeLen[e0] < 1e-4f || edgeLen[e1] < 1e-4f) return false;
-                // Opposite edges in a loop point in opposite directions, so negate e1
-                double dot = -(edgeDx[e0] * edgeDx[e1] + edgeDy[e0] * edgeDy[e1]);
-                double cosP = std::clamp(dot / (edgeLen[e0] * edgeLen[e1]), -1.0, 1.0);
-                float angleDeg = static_cast<float>(std::acos(cosP) * 180.0 / 3.14159265358979323846);
-                float lenRatio = std::min(edgeLen[e0], edgeLen[e1]) / std::max(edgeLen[e0], edgeLen[e1]);
-                return (angleDeg <= 12.0f) && (lenRatio < 0.75f);
-            };
-            bool isTrapezoid = IsTrapezoidPair(0, 2) || IsTrapezoidPair(1, 3);
-
-            // Parallelogram: both pairs of opposite sides parallel and about as long as each other
-            auto IsParallelPair = [&](size_t e0, size_t e1) -> bool {
-                if (edgeLen[e0] < 1e-4f || edgeLen[e1] < 1e-4f) return false;
-                const double dot = -(edgeDx[e0] * edgeDx[e1] + edgeDy[e0] * edgeDy[e1]);
-                const double cosP = std::clamp(dot / (edgeLen[e0] * edgeLen[e1]), -1.0, 1.0);
-                const float ratio = std::min(edgeLen[e0], edgeLen[e1]) / std::max(edgeLen[e0], edgeLen[e1]);
-                return std::acos(cosP) * 180.0 / 3.14159265358979323846 <= 14.0 && ratio >= 0.75f;
-            };
-
-            if (rightAngles && !isTrapezoid) {
-                polyType = equalSides ? RecognizedShapeType::Square : RecognizedShapeType::Rectangle;
-            } else if (IsParallelPair(0, 2) && IsParallelPair(1, 3)) {
-                polyType = RecognizedShapeType::Parallelogram;
-            } else {
-                polyType = RecognizedShapeType::Quadrilateral;
-            }
-        }
-    }
-
-    // --- Kåsa Least-Squares Circle Fit ---
-    // Solves for center (kCx, kCy) and radius kR minimizing sum((x-cx)^2 + (y-cy)^2 - R^2)^2
-    double meanX = 0.0, meanY = 0.0;
-    for (const auto& p : resampled) {
-        meanX += p.x;
-        meanY += p.y;
-    }
-    meanX /= static_cast<double>(resampled.size());
-    meanY /= static_cast<double>(resampled.size());
-
-    double suu = 0.0, suv = 0.0, svv = 0.0;
-    double suuu = 0.0, suvv = 0.0, svvv = 0.0, svuu = 0.0;
-    for (const auto& p : resampled) {
-        const double u = p.x - meanX;
-        const double v = p.y - meanY;
-        const double uu = u * u;
-        const double vv = v * v;
-        suu += uu;
-        suv += u * v;
-        svv += vv;
-        suuu += uu * u;
-        suvv += u * vv;
-        svvv += vv * v;
-        svuu += vv * u;
-    }
-
-    const double det = suu * svv - suv * suv;
-    float circleRmsErr = 1e9f;
-    float kasaCx = static_cast<float>(meanX);
-    float kasaCy = static_cast<float>(meanY);
-    float kasaR = 0.0f;
-
-    if (std::abs(det) > 1e-9) {
-        const double rhs1 = 0.5 * (suuu + suvv);
-        const double rhs2 = 0.5 * (svvv + svuu);
-        const double uc = (rhs1 * svv - rhs2 * suv) / det;
-        const double vc = (suu * rhs2 - suv * rhs1) / det;
-        kasaCx = static_cast<float>(meanX + uc);
-        kasaCy = static_cast<float>(meanY + vc);
-        kasaR  = static_cast<float>(std::sqrt(uc * uc + vc * vc + (suu + svv) / static_cast<double>(resampled.size())));
-
-        if (kasaR > 1e-3f) {
-            double sumSq = 0.0;
-            for (const auto& p : resampled) {
-                const double d = std::hypot(p.x - kasaCx, p.y - kasaCy) - kasaR;
-                sumSq += d * d;
-            }
-            circleRmsErr = static_cast<float>(std::sqrt(sumSq / static_cast<double>(resampled.size()))) / kasaR;
-        }
-    }
-
-    // --- PCA Rotated Ellipse Fit ---
-    // Covariance matrix of resampled points gives orientation angle and semi-axes (ra, rb).
-    const double invN = 1.0 / static_cast<double>(resampled.size());
-    const double cxx = suu * invN;
-    const double cxy = suv * invN;
-    const double cyy = svv * invN;
-
-    const double trace = cxx + cyy;
-    const double diff  = cxx - cyy;
-    const double disc  = std::hypot(diff, 2.0 * cxy);
-    const double lambda1 = 0.5 * (trace + disc);
-    const double lambda2 = std::max(1e-9, 0.5 * (trace - disc));
-
-    // For a uniform ellipse boundary, Var = 0.5 * r^2, so r = sqrt(2 * lambda)
-    const float pcaRa = static_cast<float>(std::sqrt(2.0 * lambda1));
-    const float pcaRb = static_cast<float>(std::sqrt(2.0 * lambda2));
-    const float pcaAngle = 0.5f * static_cast<float>(std::atan2(2.0 * cxy, diff));
-
-    float ellipseRmsErr = 1e9f;
-    if (pcaRa > 1e-3f && pcaRb > 1e-3f) {
-        const float cosA = std::cos(-pcaAngle);
-        const float sinA = std::sin(-pcaAngle);
-        double sumSq = 0.0;
-        for (const auto& p : resampled) {
-            const float dx = static_cast<float>(p.x - meanX);
-            const float dy = static_cast<float>(p.y - meanY);
-            const float lx = dx * cosA - dy * sinA;
-            const float ly = dx * sinA + dy * cosA;
-            const float normDist = std::hypot(lx / pcaRa, ly / pcaRb);
-            const double err = static_cast<double>(normDist - 1.0f);
-            sumSq += err * err;
-        }
-        ellipseRmsErr = static_cast<float>(std::sqrt(sumSq * invN));
-    }
-
-    // --- Score all candidates by normalized confidence [0, 1] ---
-    // Each shape is judged against its own dedicated tuner ratio.
-    // The highest-confidence shape wins, provided it leads the runner-up by at least winnerMarginRatio.
-    struct Candidate {
-        RecognizedShapeType type = RecognizedShapeType::None;
-        float confidence = -1.0f;
-    };
-
-    Candidate best;
-    Candidate secondBest;
-
-    auto SubmitCandidate = [&](RecognizedShapeType t, float err, float tol) {
-        if (tol <= 1e-4f || err > tol) return;
-        float conf = std::clamp(1.0f - (err / tol), 0.0f, 1.0f);
-        if (conf > best.confidence) {
-            secondBest = best;
-            best = { t, conf };
-        } else if (conf > secondBest.confidence) {
-            secondBest = { t, conf };
-        }
-    };
-
-    if (polyType != RecognizedShapeType::None) {
-        float polyTol = 0.09f;
-        switch (polyType) {
-            case RecognizedShapeType::Triangle:      polyTol = snap.triangleFitToleranceRatio; break;
-            case RecognizedShapeType::Square:        polyTol = snap.squareFitToleranceRatio; break;
-            case RecognizedShapeType::Rectangle:     polyTol = snap.rectangleFitToleranceRatio; break;
-            case RecognizedShapeType::Parallelogram:
-            case RecognizedShapeType::Quadrilateral: polyTol = snap.quadFitToleranceRatio; break;
-            default: break;
-        }
-        SubmitCandidate(polyType, polyRmsErr, polyTol);
-    }
-
-    const float aspectDiff = (pcaRa > 1e-4f) ? std::abs(pcaRa - pcaRb) / pcaRa : 1.0f;
-    if (aspectDiff <= snap.circleAspectTolerance) {
-        // Near-circular loop: promote to Circle only (don't let Ellipse compete against it)
-        SubmitCandidate(RecognizedShapeType::Circle, circleRmsErr, snap.circleFitToleranceRatio);
-    } else {
-        SubmitCandidate(RecognizedShapeType::Ellipse, ellipseRmsErr, snap.ellipseFitToleranceRatio);
-    }
-
-    // Winner must beat the runner-up by at least winnerMarginRatio (e.g. 10%)
-    if (best.type != RecognizedShapeType::None) {
-        if (secondBest.type != RecognizedShapeType::None &&
-            (best.confidence - secondBest.confidence) < snap.winnerMarginRatio) {
-            return result; // Ambiguous tie: leave as freehand
-        }
-
-        result.type = best.type;
-        result.confidence = best.confidence;
-
-        // Helper: snap an angle (radians) to the nearest 45-degree multiple if within axisSnapAngleDeg
-        auto SnapAngle = [&](float angleRad) -> float {
-            if (snap.axisSnapAngleDeg <= 0.01f) return angleRad;
-            constexpr float kPiOver4 = 0.78539816339744830962f;
-            float snapped = std::round(angleRad / kPiOver4) * kPiOver4;
-            float diffDeg = std::abs(angleRad - snapped) * (180.0f / 3.14159265358979323846f);
-            return (diffDeg <= snap.axisSnapAngleDeg) ? snapped : angleRad;
-        };
-
-        const auto box = [&](ShapeKind kind, double cx0, double cy0, double w, double h, double angle) {
-            ShapeDefinition d;
-            d.kind = kind;
-            d.center = {cx0, cy0};
-            d.width = w;
-            d.height = h;
-            d.rotationRad = angle;
-            return d;
-        };
-
-        if (best.type == RecognizedShapeType::Circle) {
-            Describe(result, box(ShapeKind::Ellipse, kasaCx, kasaCy, 2.0 * kasaR, 2.0 * kasaR, 0.0), avgRadius);
-        } else if (best.type == RecognizedShapeType::Ellipse) {
-            Describe(result, box(ShapeKind::Ellipse, meanX, meanY, 2.0 * pcaRa, 2.0 * pcaRb, SnapAngle(pcaAngle)), avgRadius);
-        } else if (best.type == RecognizedShapeType::Square || best.type == RecognizedShapeType::Rectangle) {
-            // A mathematically perfect rectangle or square at the drawn orientation
-            const auto& v = polygonVertices;
-            const auto edge = [&](int i) { return std::hypot(v[(i + 1) % 4].x - v[i].x, v[(i + 1) % 4].y - v[i].y); };
-            double w = 0.5 * (edge(0) + edge(2));
-            double h = 0.5 * (edge(1) + edge(3));
-            if (best.type == RecognizedShapeType::Square) w = h = 0.5 * (w + h);
-            Describe(result,
-                     box(ShapeKind::Rectangle, 0.25 * (v[0].x + v[1].x + v[2].x + v[3].x),
-                         0.25 * (v[0].y + v[1].y + v[2].y + v[3].y), w, h,
-                         SnapAngle(static_cast<float>(std::atan2(v[1].y - v[0].y, v[1].x - v[0].x)))),
-                     avgRadius);
-        } else if (best.type == RecognizedShapeType::Parallelogram) {
-            // Average the opposite sides, which makes each pair exactly parallel and equal
-            auto& v = polygonVertices;
-            const double cx4 = 0.25 * (v[0].x + v[1].x + v[2].x + v[3].x), cy4 = 0.25 * (v[0].y + v[1].y + v[2].y + v[3].y);
-            const double ux = 0.5 * ((v[1].x - v[0].x) + (v[2].x - v[3].x)), uy = 0.5 * ((v[1].y - v[0].y) + (v[2].y - v[3].y));
-            const double wx = 0.5 * ((v[3].x - v[0].x) + (v[2].x - v[1].x)), wy = 0.5 * ((v[3].y - v[0].y) + (v[2].y - v[1].y));
-            const double su[4] = { -0.5, 0.5, 0.5, -0.5 }, sw[4] = { -0.5, -0.5, 0.5, 0.5 };
-            for (int k = 0; k < 4; ++k) {
-                v[k].x = cx4 + su[k] * ux + sw[k] * wx;
-                v[k].y = cy4 + su[k] * uy + sw[k] * wy;
-            }
-            DescribePolygon(result, ShapeKind::Parallelogram, v, avgRadius);
-        } else {
-            ShapeKind kind = best.type == RecognizedShapeType::Triangle ? ShapeKind::Triangle : ShapeKind::Quadrilateral;
-            if (best.type == RecognizedShapeType::Triangle && SnapRightTriangle(polygonVertices, snap)) {
-                result.type = RecognizedShapeType::RightTriangle;
-                kind = ShapeKind::RightTriangle;
-            }
-            DescribePolygon(result, kind, polygonVertices, avgRadius);
-        }
-        return result;
-    }
-
+  if (result.isClosed) {
+    ClassifyClosed(points, snap, closingGap, length, radius, result);
     return result;
+  }
+
+  // STEP C. An open line can only be straight. It is, if the path the pen took is hardly longer
+  // than the distance between its ends. With a limit of 0.02: at most 2% longer.
+  if (endGap > 1e-4f) {
+    const float excess = (length - endGap) / endGap;
+    if (excess <= snap.lineStraightnessRatio) {
+      result.type = RecognizedShapeType::Line;
+      result.confidence =
+          std::clamp(1.0f - (excess / std::max(1e-4f, snap.lineStraightnessRatio)), 0.0f, 1.0f);
+      shape_detail::Describe(result, ShapeFromLine({start.x, start.y}, {end.x, end.y}), radius);
+    }
+  }
+  return result;
 }
 
-} // namespace Folio
+}  // namespace Folio

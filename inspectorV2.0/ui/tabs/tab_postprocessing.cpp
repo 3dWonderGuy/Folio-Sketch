@@ -92,6 +92,9 @@ void RenderTabPostProcessing(InspectorGui& gui, LayerManager& layerManager, bool
             HelpTooltip("Forces a point to be kept if stroke thickness changes by more than this fraction.");
         }
 
+        configDirty |= ImGui::Checkbox("Keep Pre-Clean-Up Points", &config.postProcessing.keepRawPoints);
+        HelpTooltip("Also keeps the line as it was before the pen-up clean-up. The graphs and the before/after comparison here need it. Uses about twice the memory per stroke.");
+
         // 4. Visual Diagnostics Overlays
         ImGui::SeparatorText("Visual Decimation Overlays");
         ImGui::Checkbox("Show Pre-RDP Modeled Points (Amber Line & Dots)", &gui.showRdpOriginalPoints);

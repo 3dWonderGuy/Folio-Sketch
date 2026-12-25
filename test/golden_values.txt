@@ -295,9 +295,9 @@
 4 brush.Standard Solid.bounds.count
 153.879728794 brush.Standard Solid.bounds.order
 209.539287567 brush.Standard Solid.bounds.sum
-52985 brush.Standard Solid.outline.count
-1353695.02218 brush.Standard Solid.outline.order
-2705501 brush.Standard Solid.outline.sum
+4775 brush.Standard Solid.outline.count
+121785.060314 brush.Standard Solid.outline.order
+243537 brush.Standard Solid.outline.sum
 886 brush.Standard Solid.saved.count
 39940.962754 brush.Standard Solid.saved.order
 79922 brush.Standard Solid.saved.sum
@@ -469,14 +469,14 @@
 2408 pattern0.count
 79723.8417858 pattern0.order
 4775 pattern0.outline.count
-121790.794136 pattern0.outline.order
-243549 pattern0.outline.sum
+121785.060314 pattern0.outline.order
+243537 pattern0.outline.sum
 153805.082641 pattern0.sum
 1694 pattern1.count
 56103.2854376 pattern1.order
 8373 pattern1.outline.count
-213724.079064 pattern1.outline.order
-427353 pattern1.outline.sum
+213721.799355 pattern1.outline.order
+427367 pattern1.outline.sum
 108067.902457 pattern1.sum
 308 pattern2.count
 10272.7415944 pattern2.order
@@ -487,14 +487,14 @@
 1554 pattern3.count
 51374.0216112 pattern3.order
 8532 pattern3.outline.count
-216519.11369 pattern3.outline.order
-432784 pattern3.outline.sum
+216507.963432 pattern3.outline.order
+432749 pattern3.outline.sum
 99009.0885693 pattern3.sum
 2408 pattern4.count
 79723.8417858 pattern4.order
 4775 pattern4.outline.count
-121790.794136 pattern4.outline.order
-243549 pattern4.outline.sum
+121785.060314 pattern4.outline.order
+243537 pattern4.outline.sum
 153805.082641 pattern4.sum
 11011 raster0.count
 184400.336903 raster0.order
@@ -547,8 +547,8 @@
 4 recognize3.type
 0.779365599155 recognize4.confidence
 15 recognize4.points.count
-303.377284838 recognize4.points.order
-627.237769779 recognize4.points.sum
+303.377284927 recognize4.points.order
+627.237769928 recognize4.points.sum
 8 recognize4.shape.count
 82.6778503064 recognize4.shape.order
 198.083295526 recognize4.shape.sum
@@ -608,8 +608,8 @@
 263.276892605 shape9.order
 504.209525609 shape9.sum
 4775 stroke0.outline.count
-121790.794136 stroke0.outline.order
-243549 stroke0.outline.sum
+121785.060314 stroke0.outline.order
+243537 stroke0.outline.sum
 519 stroke0.points.count
 10873.0783841 stroke0.points.order
 19046.5578943 stroke0.points.sum
@@ -617,17 +617,17 @@
 10873.0245479 stroke0.raw.order
 19046.4173346 stroke0.raw.sum
 1403 stroke1.outline.count
-35767.9030649 stroke1.outline.order
-71475 stroke1.outline.sum
+35762.3093371 stroke1.outline.order
+71463 stroke1.outline.sum
 147 stroke1.points.count
 3545.58252628 stroke1.points.order
 5028.88729751 stroke1.points.sum
 147 stroke1.raw.count
 3545.54205284 stroke1.raw.order
 5028.77946547 stroke1.raw.sum
-3512 stroke2.outline.count
-90119.3650342 stroke2.outline.order
-180167 stroke2.outline.sum
+3525 stroke2.outline.count
+90440.6436879 stroke2.outline.order
+180810 stroke2.outline.sum
 381 stroke2.points.count
 7313.40974966 stroke2.points.order
 15481.0946576 stroke2.points.sum

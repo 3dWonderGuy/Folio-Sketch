@@ -210,7 +210,11 @@ int main() {
         for (int i = 0; i <= 100; ++i) line.emplace_back(i, 0.0, 0.5f);
         const auto inked = [&](Folio::StrokePattern pattern) {
             std::vector<Folio::CapsuleInstance> capsules;
-            Folio::InkEngine::BuildStrokeCapsules(line, 0xFF000000u, capsules, pattern, 0.5);
+            Folio::Brush pen;
+            pen.pattern = pattern;
+            pen.color = Folio::ColorRgba{0, 0, 0, 255};
+            pen.widthMm = 1.0f;
+            Folio::InkEngine::BuildBrushCapsules(line, pen, 0.0, capsules);
             double length = 0.0;
             for (const auto& c : capsules) length += std::hypot(c.pointB.x - c.pointA.x, c.pointB.y - c.pointA.y);
             return std::pair<size_t, double>{capsules.size(), length};
@@ -535,6 +539,140 @@ int main() {
         assert(kept.modeledPoints.size() < kept.rawModeledPoints.size() / 4);
         assert(kept.modeledPoints.capacity() < kept.rawModeledPoints.size() / 2);  // The memory is released
         std::cout << "  ✓ Stored strokes: only the final line unless asked, simplification frees memory." << std::endl;
+    }
+
+    // A snapped shape keeps the brush it was drawn with
+    {
+        Folio::InkEngine engine;
+        Folio::Brush brush;
+        brush.name = "red marker";
+        brush.widthMm = 7.0f;
+        brush.color = Folio::ColorRgba{255, 0, 0, 255};
+        engine.BeginStroke(0, 0, 0.5f, 0.0, brush);
+        for (int i = 1; i <= 60; ++i) engine.AppendPoint(i, 0, 0.5f, i / 240.0);
+        const auto snap = engine.SnapStroke();
+        assert(snap.type != Folio::RecognizedShapeType::None);
+        const auto snapped = engine.FinishStroke();
+        assert(snapped.brush.name == brush.name && snapped.brush.widthMm == brush.widthMm);
+        assert(snapped.brush.color.r == brush.color.r && snapped.brush.color.g == brush.color.g);
+        assert(snapped.rawModeledPoints.empty());
+
+        // With keepRawPoints on, the line as drawn comes back beside the shape
+        Folio::InkingConfig config = engine.GetConfig();
+        config.postProcessing.keepRawPoints = true;
+        engine.SetConfig(config);
+        engine.BeginStroke(0, 0, 0.5f, 0.0, brush);
+        for (int i = 1; i <= 60; ++i) engine.AppendPoint(i, 0, 0.5f, i / 240.0);
+        engine.SnapStroke();
+        assert(engine.FinishStroke().rawModeledPoints.size() > 2);
+        std::cout << "  ✓ Snapped shapes: the brush is kept, the freehand line only if asked." << std::endl;
+    }
+
+    // A stored stroke looks like the one drawn live: the plain pen, dashes and a tapped dot
+    {
+        Folio::InkEngine engine;
+        const auto draw = [&engine](const Folio::Brush& brush, int samples) {
+            engine.BeginStroke(0, 0, 0.5f, 0.0, brush);
+            for (int i = 1; i <= samples; ++i) engine.AppendPoint(i, 0, 0.5f, i / 240.0);
+            const auto stroke = engine.FinishStroke();
+            std::vector<Folio::CapsuleInstance> capsules;
+            Folio::InkEngine::BuildBrushCapsules(stroke.modeledPoints, stroke.brush, 10.0, capsules, 1.0);
+            assert(!Folio::InkEngine::BuildBrushOutline(stroke.modeledPoints, stroke.brush).toSvgPath().empty());
+            return capsules.size();
+        };
+        Folio::Brush dashed;
+        dashed.pattern = Folio::StrokePattern::Dashed;
+        const size_t solidCount = draw(Folio::Brush{}, 60);
+        assert(solidCount > 10);
+        assert(draw(dashed, 60) > 0 && draw(dashed, 60) != solidCount);
+        assert(draw(Folio::Brush{}, 0) == 1);
+        assert(draw(Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::Marker), 0) == 1);
+        std::cout << "  ✓ Stored strokes: plain, dashed and tapped strokes are drawn." << std::endl;
+    }
+
+    // What is drawn while the pen is down follows the brush
+    {
+        const auto same = [](std::span<const Folio::CapsuleInstance> a, const std::vector<Folio::CapsuleInstance>& b) {
+            return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size_bytes()) == 0;
+        };
+        int checked = 0;
+        for (const Folio::Brush& brush : Folio::InkEngine::GetBuiltInBrushPresets()) {
+            Folio::InkEngine engine;
+            engine.BeginStroke(0, 0, 0.5f, 0.0, brush);
+            for (int i = 1; i <= 80; ++i) engine.AppendPoint(i * 0.8, 3 * std::sin(i * 0.1), 0.6f, i / 240.0);
+
+            std::vector<Folio::StrokePoint> points = engine.GetLiveModeledPoints();
+            const auto live = engine.LiveCapsuleSpan();
+            const bool effects = !engine.LiveCoatEnds().empty();
+            const auto& tail = engine.GetPredictedPoints();
+            if (effects && tail.size() > 1) points.insert(points.end(), tail.begin() + 1, tail.end());
+            std::vector<Folio::CapsuleInstance> expected;
+            std::vector<uint32_t> ends;
+            Folio::InkEngine::BuildBrushCapsules(points, brush, 80 / 240.0, expected, 0.0, &ends, &engine.GetConfig());
+            assert(same(live, expected));
+            if (effects) {
+                assert(engine.PredictedCapsuleSpan().empty());
+                assert(engine.LiveCoatEnds().size() == ends.size() && engine.LiveCoatEnds().back() == expected.size());
+                ++checked;
+                // Dropping a stale tail rebuilds the line without it
+                engine.HidePrediction();
+                Folio::InkEngine::BuildBrushCapsules(engine.GetLiveModeledPoints(), brush, 80 / 240.0,
+                                                     expected, 0.0, &ends, &engine.GetConfig());
+                assert(same(engine.LiveCapsuleSpan(), expected));
+            }
+        }
+        assert(checked > 5);
+        std::cout << "  ✓ Live strokes follow the brush (" << checked << " brushes with effects)." << std::endl;
+    }
+
+    // The predicted tail is dropped when samples stop, and is shorter on a curve
+    {
+        // How far the tail reaches past the pen, drawing fast along a line or an arc of 8 mm radius
+        const auto reach = [](bool curved, bool shorten) {
+            Folio::InkEngine engine;
+            Folio::InkingConfig config = engine.GetConfig();
+            config.prediction.shortenOnTurns = shorten;
+            config.prediction.durationMs = 20.0f;
+            engine.SetConfig(config);
+            double x = 0, y = 0;
+            engine.BeginStroke(0, 0, 0.5f, 0.0, Folio::Brush{});
+            for (int i = 1; i <= 60; ++i) {
+                const double a = i * 0.05;
+                x = curved ? 8 * std::sin(a) : i * 0.4;
+                y = curved ? 8 * (1 - std::cos(a)) : 0.0;
+                engine.AppendPoint(x, y, 0.5f, i / 240.0);
+            }
+            const auto& tail = engine.GetPredictedPoints();
+            return tail.empty() ? 0.0 : std::hypot(tail.back().x - x, tail.back().y - y);
+        };
+        assert(std::abs(reach(false, true) - reach(false, false)) < 1e-6);  // Straight: unchanged
+        assert(reach(true, true) < reach(true, false));
+
+        Folio::InkEngine engine;
+        engine.BeginStroke(0, 0, 0.5f, 0.0, Folio::Brush{});
+        for (int i = 1; i <= 40; ++i) engine.AppendPoint(i * 0.5, 0, 0.5f, i / 240.0);
+        assert(!engine.GetPredictedPoints().empty());
+        assert(!engine.DropStalePrediction(40 / 240.0 + 0.010));  // 10 ms: still fresh
+        assert(engine.DropStalePrediction(40 / 240.0 + 0.050));
+        assert(engine.GetPredictedPoints().empty() && engine.PredictedCapsuleSpan().empty());
+        assert(!engine.DropStalePrediction(40 / 240.0 + 0.060));  // Nothing left to remove
+        engine.AppendPoint(20.5, 0, 0.5f, 41 / 240.0);
+        assert(!engine.GetPredictedPoints().empty());  // Back with the next sample
+        std::cout << "  ✓ Prediction: an old tail is dropped, and it shortens on curves." << std::endl;
+    }
+
+    // Changing settings while the pen is down cancels the stroke instead of cutting it short
+    {
+        Folio::InkEngine engine;
+        engine.BeginStroke(0, 0, 0.5f, 0.0, Folio::Brush{});
+        engine.AppendPoint(5, 0, 0.5f, 1 / 240.0);
+        engine.SetConfig(engine.GetConfig());
+        assert(!engine.IsStrokeActive());
+        assert(engine.FinishStroke().modeledPoints.empty());
+        engine.BeginStroke(0, 0, 0.5f, 1.0, Folio::Brush{});  // The next stroke works as usual
+        engine.AppendPoint(5, 0, 0.5f, 1.0 + 1 / 240.0);
+        assert(!engine.FinishStroke().modeledPoints.empty());
+        std::cout << "  ✓ Settings: changing them mid-stroke cancels it cleanly." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

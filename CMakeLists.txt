@@ -122,6 +122,8 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_polygons.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_templates.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shapes/shape_geometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/effects/snow_simulation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.cpp"

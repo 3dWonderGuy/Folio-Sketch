@@ -1,20 +1,13 @@
-/**
- * =========================================================================================
- * @file src/engine/ink_physics_bridge.cpp
- * @brief Physics Engine Bridge: Google Ink Stroke Modeler Integration
- * =========================================================================================
- */
+// Turns our pen samples and settings into the modeler's, and passes the results back.
 
-#include "ink_physics_bridge.hpp"
+#include "engine/physics/ink_physics_bridge.hpp"
 
-#include <ink_stroke_modeler/stroke_modeler.h>
-#include <ink_stroke_modeler/params.h>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
+#include <ink_stroke_modeler/params.h>
+#include <ink_stroke_modeler/stroke_modeler.h>
 
 namespace Folio {
 
@@ -22,152 +15,165 @@ namespace sm = ink::stroke_model;
 
 namespace {
 
-/**
- * @brief Translates our StylusInputPoint into Google Ink's Input packet.
- * Converts physical mm coordinates, time, pressure, and calculates polar tilt/orientation.
- */
-sm::Input MakeGoogleInput(sm::Input::EventType type, const StylusInputPoint& pt) {
+// Our pen sample as the modeler's input. We keep tilt along x and y; the modeler wants how far
+// the pen leans (0 upright to pi/2 flat) and which way (0 to 2 pi).
+sm::Input ToModelerInput(sm::Input::EventType type, const StylusInputPoint& pt) {
+  sm::Input input;
+  input.event_type = type;
+  input.position = {static_cast<float>(pt.x), static_cast<float>(pt.y)};
+  input.time = sm::Time(pt.timestampSec);
+  input.pressure = pt.pressure;
 
-    sm::Input input;
-    input.event_type = type;
-    input.position = { static_cast<float>(pt.x), static_cast<float>(pt.y) };
-    input.time = sm::Time(pt.timestampSec);
-    input.pressure = pt.pressure;
-
-    // Fast path for non-tilt devices (mouse, standard pens) to avoid trigonometric calls
-    if (pt.tiltX == 0.0f && pt.tiltY == 0.0f) {
-
-        input.tilt = 0.0f;
-        input.orientation = 0.0f;
-    } else {
-
-        // Polar tilt magnitude clamped to [0, pi/2]
-        input.tilt = std::clamp(std::hypot(pt.tiltX, pt.tiltY), 0.0f, 1.570796f);
-        // Polar azimuth angle [-pi, pi] mapped to [0, 2*pi)
-        float angle = std::atan2(pt.tiltY, pt.tiltX);
-        input.orientation = angle < 0.0f ? angle + 2.0f * static_cast<float>(M_PI) : angle;
-    }
-    return input;
+  // A mouse, or a pen without tilt, needs none of the trigonometry
+  if (pt.tiltX == 0.0f && pt.tiltY == 0.0f) {
+    input.tilt = 0.0f;
+    input.orientation = 0.0f;
+  } else {
+    constexpr float kRightAngle = std::numbers::pi_v<float> / 2.0f;
+    input.tilt = std::clamp(std::hypot(pt.tiltX, pt.tiltY), 0.0f, kRightAngle);
+    // atan2 gives -pi to pi; negative angles are moved up by a full turn
+    const float angle = std::atan2(pt.tiltY, pt.tiltX);
+    input.orientation = angle < 0.0f ? angle + 2.0f * std::numbers::pi_v<float> : angle;
+  }
+  return input;
 }
 
-} // namespace
+// The settings below are forced into the ranges the modeler accepts.
 
-InkPhysicsBridge::InkPhysicsBridge() {
-    m_modeler = std::make_unique<sm::StrokeModeler>();
+// The spring that pulls the line after the pen: stiffer follows closer, more drag is calmer
+void SetSpring(const InkingConfig& config, sm::StrokeModelParams& params) {
+  params.position_modeler_params.spring_mass_constant =
+      std::max(1e-6f, config.physics.springMassConstant);
+  params.position_modeler_params.drag_constant = std::max(1.0f, config.physics.dragConstant);
 }
+
+// Stops the spring from cutting inside tight loops, at the speeds where it would
+void SetLoopMitigation(const InkingConfig& config, sm::StrokeModelParams& params) {
+  auto& loop = params.position_modeler_params.loop_contraction_mitigation_params;
+  loop.is_enabled = config.filters.enableLoopMitigation;
+  if (!loop.is_enabled) return;
+
+  loop.speed_lower_bound = std::max(0.0f, config.filters.loopSpeedLowerBound);
+  loop.speed_upper_bound = std::max(loop.speed_lower_bound, config.filters.loopSpeedUpperBound);
+  loop.interpolation_strength_at_speed_lower_bound =
+      std::clamp(config.filters.loopStrengthAtLowerSpeed, 0.0f, 1.0f);
+  // The modeler does not allow more strength at the higher speed than at the lower
+  loop.interpolation_strength_at_speed_upper_bound =
+      std::clamp(config.filters.loopStrengthAtUpperSpeed, 0.0f,
+                 loop.interpolation_strength_at_speed_lower_bound);
+  loop.min_speed_sampling_window =
+      sm::Duration(std::max(0.0f, config.filters.loopMinSpeedWindowSec));
+}
+
+// Steadies a shaky hand or a noisy digitizer while the pen moves slowly
+void SetWobbleFilter(const InkingConfig& config, sm::StrokeModelParams& params) {
+  auto& wobble = params.wobble_smoother_params;
+  wobble.is_enabled = config.filters.enableWobble;
+  wobble.timeout = sm::Duration(std::max(0.0f, config.filters.wobbleTimeoutSec));
+  wobble.speed_floor = std::max(0.0f, config.filters.wobbleSpeedFloor);
+  wobble.speed_ceiling = std::max(wobble.speed_floor, config.filters.wobbleSpeedCeiling);
+}
+
+// How many points the modeler adds between samples, and how it catches up at pen up
+void SetSampling(const InkingConfig& config, sm::StrokeModelParams& params) {
+  auto& sampling = params.sampling_params;
+  sampling.min_output_rate = std::max(10.0, static_cast<double>(config.physics.minOutputRateHz));
+  sampling.end_of_stroke_stopping_distance =
+      std::max(0.0001f, config.physics.endOfStrokeStoppingDistanceMm);
+  sampling.end_of_stroke_max_iterations =
+      std::clamp(config.physics.endOfStrokeMaxIterations, 1, 1000);
+  // Extra points on sharp bends. -1 turns it off.
+  sampling.max_estimated_angle_to_traverse_per_input =
+      config.physics.enableAngleUpsampling
+          ? std::clamp(static_cast<double>(config.physics.maxEstimatedAngleRad), 0.005, 3.10)
+          : -1.0;
+}
+
+// The guess ahead of the pen: none, a Kalman filter, or with durationMs 0 only the catching up
+void SetPrediction(const InkingConfig& config, sm::StrokeModelParams& params) {
+  if (!config.prediction.enable) {
+    params.prediction_params = sm::DisabledPredictorParams{};
+    return;
+  }
+  if (config.prediction.durationMs <= 0.0f) {
+    params.prediction_params = sm::StrokeEndPredictorParams{};
+    return;
+  }
+
+  sm::KalmanPredictorParams kalman;
+  kalman.process_noise = static_cast<double>(config.prediction.processNoise);
+  kalman.measurement_noise = static_cast<double>(config.prediction.measurementNoise);
+  kalman.min_stable_iteration = std::max(1, config.prediction.minStableIteration);
+  kalman.max_time_samples = 20;  // Recent samples used to judge the sample rate
+  kalman.min_catchup_velocity = config.prediction.minCatchupVelocity;
+  kalman.acceleration_weight = config.prediction.accelerationWeight;
+  kalman.jerk_weight = config.prediction.jerkWeight;
+  kalman.prediction_interval =
+      sm::Duration(std::max(0.001f, config.prediction.durationMs * 0.001f));
+
+  // How sure the filter is, which decides how much of the guess is returned
+  auto& confidence = kalman.confidence_params;
+  confidence.desired_number_of_samples = 20;  // Full trust needs this many samples
+  confidence.max_estimation_distance = 1.5f;  // Less trust the further it misses the pen, mm
+  confidence.min_travel_speed = std::max(1.0f, config.prediction.minSpeedMmPerSec * 0.1f);
+  confidence.max_travel_speed = 25.0f;              // Full trust from this speed, mm/s
+  confidence.max_linear_deviation = 5.0f;           // Less trust the further the guess bends, mm
+  confidence.baseline_linearity_confidence = 0.5f;  // Trust left for a fully bent guess
+  params.prediction_params = kalman;
+}
+
+// Runs one sample through the modeler
+bool Update(sm::StrokeModeler& modeler, sm::Input::EventType type, const StylusInputPoint& pt,
+            std::vector<sm::Result>& outResults) {
+  outResults.clear();
+  return modeler.Update(ToModelerInput(type, pt), outResults).ok();
+}
+
+}  // namespace
+
+InkPhysicsBridge::InkPhysicsBridge() : m_modeler(std::make_unique<sm::StrokeModeler>()) {}
 
 InkPhysicsBridge::~InkPhysicsBridge() = default;
 
 void InkPhysicsBridge::UpdateConfig(const InkingConfig& config) {
-    if (!m_modeler) return;
+  sm::StrokeModelParams params;
+  SetSpring(config, params);
+  SetLoopMitigation(config, params);
+  // Which point of the line a sample's pressure and tilt are taken from. Loop mitigation needs it.
+  params.stylus_state_modeler_params.use_stroke_normal_projection =
+      config.physics.useStrokeNormalProjection || config.filters.enableLoopMitigation;
+  SetWobbleFilter(config, params);
+  SetSampling(config, params);
+  SetPrediction(config, params);
 
-    sm::StrokeModelParams params;
-
-    // 1. Position Modeler (Spring-Mass-Damper ODE)
-    params.position_modeler_params.spring_mass_constant = std::max(1e-6f, config.physics.springMassConstant);
-    params.position_modeler_params.drag_constant        = std::max(1.0f, config.physics.dragConstant);
-
-    // 2. Loop Contraction Mitigation
-    auto& loopParams = params.position_modeler_params.loop_contraction_mitigation_params;
-    loopParams.is_enabled = config.filters.enableLoopMitigation;
-
-    if (loopParams.is_enabled) {
-
-        loopParams.speed_lower_bound = std::max(0.0f, config.filters.loopSpeedLowerBound);
-        loopParams.speed_upper_bound = std::max(loopParams.speed_lower_bound, config.filters.loopSpeedUpperBound);
-        loopParams.interpolation_strength_at_speed_lower_bound =
-            std::clamp(config.filters.loopStrengthAtLowerSpeed, 0.0f, 1.0f);
-        loopParams.interpolation_strength_at_speed_upper_bound =
-            std::clamp(config.filters.loopStrengthAtUpperSpeed, 0.0f,
-                       loopParams.interpolation_strength_at_speed_lower_bound);
-        loopParams.min_speed_sampling_window = sm::Duration(std::max(0.0f, config.filters.loopMinSpeedWindowSec));
-    }
-
-    // 3. Stylus State Modeler
-    params.stylus_state_modeler_params.use_stroke_normal_projection =
-        config.physics.useStrokeNormalProjection || config.filters.enableLoopMitigation;
-
-    // 4. Wobble Smoother (Tremor / Noise Filter)
-    params.wobble_smoother_params.is_enabled    = config.filters.enableWobble;
-    params.wobble_smoother_params.timeout       = sm::Duration(std::max(0.0f, config.filters.wobbleTimeoutSec));
-    params.wobble_smoother_params.speed_floor   = std::max(0.0f, config.filters.wobbleSpeedFloor);
-    params.wobble_smoother_params.speed_ceiling = std::max(params.wobble_smoother_params.speed_floor,
-                                                           config.filters.wobbleSpeedCeiling);
-
-    // 5. Sampling Parameters & Angular Upsampling
-    params.sampling_params.min_output_rate = std::max(10.0, static_cast<double>(config.physics.minOutputRateHz));
-    params.sampling_params.end_of_stroke_stopping_distance =
-        std::max(0.0001f, config.physics.endOfStrokeStoppingDistanceMm);
-    params.sampling_params.end_of_stroke_max_iterations =
-        std::clamp(config.physics.endOfStrokeMaxIterations, 1, 1000);
-    params.sampling_params.max_estimated_angle_to_traverse_per_input =
-        config.physics.enableAngleUpsampling
-            ? std::clamp(static_cast<double>(config.physics.maxEstimatedAngleRad), 0.005, 3.10)
-            : -1.0;
-
-    // 6. Forward Predictor Configuration (Kalman lookahead vs StrokeEnd vs Disabled)
-    if (!config.prediction.enable) {
-
-        params.prediction_params = sm::DisabledPredictorParams{};
-    } else if (config.prediction.durationMs > 0.0f) {
-
-        sm::KalmanPredictorParams kalman;
-        kalman.process_noise = static_cast<double>(config.prediction.processNoise);
-        kalman.measurement_noise = static_cast<double>(config.prediction.measurementNoise);
-        kalman.min_stable_iteration = std::max(1, config.prediction.minStableIteration);
-        kalman.max_time_samples = 20;
-        kalman.min_catchup_velocity = config.prediction.minCatchupVelocity;
-        kalman.acceleration_weight = config.prediction.accelerationWeight;
-        kalman.jerk_weight = config.prediction.jerkWeight;
-        kalman.prediction_interval = sm::Duration(std::max(0.001f, config.prediction.durationMs * 0.001f));
-        kalman.confidence_params.desired_number_of_samples = 20;
-        kalman.confidence_params.max_estimation_distance = 1.5f;
-        kalman.confidence_params.min_travel_speed = std::max(1.0f, config.prediction.minSpeedMmPerSec * 0.1f);
-        kalman.confidence_params.max_travel_speed = 25.0f;
-        kalman.confidence_params.max_linear_deviation = 5.0f;
-        kalman.confidence_params.baseline_linearity_confidence = 0.5f;
-        params.prediction_params = kalman;
-    } else {
-
-        params.prediction_params = sm::StrokeEndPredictorParams{};
-    }
-
-    // Initialize/re-initialize physics parameters
-    if (!m_modeler->Reset(params).ok()) {
-        
-        params.prediction_params = sm::StrokeEndPredictorParams{};
-        (void)m_modeler->Reset(params);
-    }
+  // Reset with settings applies them
+  if (!m_modeler->Reset(params).ok()) {
+    params.prediction_params = sm::StrokeEndPredictorParams{};
+    (void)m_modeler->Reset(params);
+  }
 }
 
-void InkPhysicsBridge::Reset() {
-    if (m_modeler) {
-        (void)m_modeler->Reset();
-    }
+// Fails only before the first UpdateConfig, and then there is nothing to forget
+void InkPhysicsBridge::Reset() { (void)m_modeler->Reset(); }
+
+bool InkPhysicsBridge::ProcessTouchDown(const StylusInputPoint& pt,
+                                        std::vector<sm::Result>& outResults) {
+  return Update(*m_modeler, sm::Input::EventType::kDown, pt, outResults);
 }
 
-bool InkPhysicsBridge::ProcessTouchDown(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults) {
-    if (!m_modeler) return false;
-    outResults.clear();
-    return m_modeler->Update(MakeGoogleInput(sm::Input::EventType::kDown, pt), outResults).ok();
+bool InkPhysicsBridge::ProcessMotion(const StylusInputPoint& pt,
+                                     std::vector<sm::Result>& outResults) {
+  return Update(*m_modeler, sm::Input::EventType::kMove, pt, outResults);
 }
 
-bool InkPhysicsBridge::ProcessMotion(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults) {
-    if (!m_modeler) return false;
-    outResults.clear();
-    return m_modeler->Update(MakeGoogleInput(sm::Input::EventType::kMove, pt), outResults).ok();
+bool InkPhysicsBridge::ProcessTouchUp(const StylusInputPoint& pt,
+                                      std::vector<sm::Result>& outResults) {
+  return Update(*m_modeler, sm::Input::EventType::kUp, pt, outResults);
 }
 
-bool InkPhysicsBridge::ProcessTouchUp(const StylusInputPoint& pt, std::vector<ink::stroke_model::Result>& outResults) {
-    if (!m_modeler) return false;
-    outResults.clear();
-    return m_modeler->Update(MakeGoogleInput(sm::Input::EventType::kUp, pt), outResults).ok();
+bool InkPhysicsBridge::Predict(std::vector<sm::Result>& outPredictions) {
+  outPredictions.clear();
+  return m_modeler->Predict(outPredictions).ok() && !outPredictions.empty();
 }
 
-bool InkPhysicsBridge::Predict(std::vector<ink::stroke_model::Result>& outPredictions) {
-    if (!m_modeler) return false;
-    outPredictions.clear();
-    return m_modeler->Predict(outPredictions).ok() && !outPredictions.empty();
-}
-
-} // namespace Folio
+}  // namespace Folio

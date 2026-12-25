@@ -221,7 +221,20 @@ void CapsuleBuilder::BuildBrushInstances(
 ) {
     outInstances.clear();
     if (coatEnds) coatEnds->clear();
-    if (points.size() < 2 || brush.coats.empty()) {
+    if (points.empty()) return;
+
+    // A tapped dot, a brush without coats and a dashed or dotted line have no coats to paint:
+    // they are drawn plain, the way the engine draws them while the pen is down.
+    const bool broken = brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
+    if (points.size() == 1 || brush.coats.empty() || broken) {
+        if (brush.emitsSnow) return; // A cloud leaves no line of its own
+        const uint32_t color = PackPremultipliedGpuColor(baseColor);
+        if (broken && points.size() > 1) {
+            BuildPatternedCapsules(points, color, brush.pattern, outInstances, 0.5 * baseWidth);
+        } else {
+            BuildCapsuleInstances(points, color, outInstances);
+        }
+        if (coatEnds) coatEnds->push_back(static_cast<uint32_t>(outInstances.size()));
         return;
     }
 

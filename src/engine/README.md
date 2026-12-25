@@ -29,7 +29,7 @@ src/engine/
 * **Key Components:**
   - Manages the lifecycle of a stroke (`BeginStroke`, `AppendPoint`, `FinishStroke`, `CancelStroke`).
   - Coordinates real-time physics smoothing, Kalman prediction, and calibrated signal evaluation.
-  - `FinishStroke()` returns the modeled centerline and collision segments (`FinishedStrokeData`), while rendering outputs (`BuildStrokeCapsules`, `BuildStrokeOutline`, `BuildStrokeRasterDabs`) are generated on demand.
+  - `FinishStroke()` returns the modeled centerline and collision segments (`FinishedStrokeData`), while rendering outputs (`BuildBrushCapsules`, `BuildBrushOutline`, `BuildStrokeRasterDabs`) are generated on demand.
 
 ---
 

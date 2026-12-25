@@ -193,6 +193,10 @@ public:
     void RenderImGui(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool isSdlHost = false);
     void UpdateHoldToSnap();   ///< Advances the hold timer; call before drawing a live stroke
     [[nodiscard]] bool IsHoldPending() const noexcept { return m_isStrokeActive && m_liveEngine.IsHoldPending(); }
+    /// A resting pen sends no events, so frames must be driven by time: for the hold, and to drop an old tail
+    [[nodiscard]] bool NeedsFramesWhileStill() const noexcept {
+        return IsHoldPending() || (m_isStrokeActive && m_liveEngine.GetPredictedPoints().size() > 1);
+    }
     void DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
     [[nodiscard]] bool HoldBarRect(int& x, int& y, int& w, int& h) const noexcept; ///< False while hidden
     void RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix); ///< Mid-stroke UI update

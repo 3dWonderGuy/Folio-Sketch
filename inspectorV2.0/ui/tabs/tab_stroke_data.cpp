@@ -111,6 +111,9 @@ void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw) {
 
     if (raw.size() < 2 || modeled.size() < 2) {
         ImGui::TextWrapped("Draw a stroke. Its data appears here when you lift the pen.");
+        if (!layerManager.GetLiveEngine().GetConfig().postProcessing.keepRawPoints) {
+            ImGui::TextWrapped("The graphs need \"Keep Pre-Clean-Up Points\" (Post-process tab) to be on.");
+        }
         return;
     }
 
