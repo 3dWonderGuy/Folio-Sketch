@@ -1,0 +1,140 @@
+// The parts of InkEngine that need no stroke in progress: brushes, drawing data for stored
+// strokes, and shape recognition. See ink_engine.cpp for the other files.
+
+#include "engine/ink_engine.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <ink_stroke_modeler/stroke_modeler.h>
+
+#include "engine/brush/brush_composer.hpp"
+#include "engine/brush/brush_serialization.hpp"
+#include "engine/physics/ink_stroke_finisher.hpp"
+#include "engine/post_processing/shape_recognizer.hpp"
+
+namespace Folio {
+namespace {
+
+// The stroke as it looks long after the pen lifted: nothing left to drip, blink or wobble.
+std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points,
+                                                  const Brush& brush,
+                                                  const InkingConfig* tiltConfig) {
+  std::vector<CapsuleInstance> capsules;
+  if (points.empty()) return capsules;
+  const double ended = std::max(points.back().timestampSec, 1e-3);
+  InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0, capsules, ended, nullptr,
+                                tiltConfig);
+  std::erase_if(capsules, [](const CapsuleInstance& c) {
+    return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;  // Fully transparent
+  });
+  return capsules;
+}
+
+// Adds one capsule to the path as a closed contour.
+void AddCapsuleContour(InkPath& path, const CapsuleInstance& c) {
+  constexpr double kPi = std::numbers::pi;
+  const double ax = c.pointA.x, ay = c.pointA.y, bx = c.pointB.x, by = c.pointB.y;
+  const double ra = c.radii.x, rb = c.radii.y;
+  const double length = std::hypot(bx - ax, by - ay);
+
+  // Every contour turns the same way, so overlapping pieces join instead of cancelling out
+  bool started = false;
+  const auto arc = [&](double cx, double cy, double r, double from, double to) {
+    // Points along the circle about 0.3 mm apart, 8 to 48 for a full turn
+    const int full = std::clamp(static_cast<int>(2.0 * kPi * r / 0.3) + 8, 8, 48);
+    const int steps = std::max(1, static_cast<int>(std::ceil(full * (to - from) / (2.0 * kPi))));
+    for (int i = 0; i <= steps; ++i) {
+      const double a = from + (to - from) * i / steps;
+      const double x = cx + r * std::cos(a), y = cy + r * std::sin(a);
+      if (started) {
+        path.lineTo(x, y);
+      } else {
+        path.moveTo(x, y);
+      }
+      started = true;
+    }
+  };
+
+  if (length <= std::abs(ra - rb) + 1e-6) {  // One end swallows the other: a circle
+    const bool a = ra >= rb;
+    if (std::max(ra, rb) <= 0.0) return;
+    arc(a ? ax : bx, a ? ay : by, std::max(ra, rb), 0.0, 2.0 * kPi);
+  } else {
+    // Two circles joined by the lines that touch both
+    const double along = std::atan2(by - ay, bx - ax);
+    const double side = std::acos(std::clamp((ra - rb) / length, -1.0, 1.0));  // Tangent angle
+    arc(bx, by, rb, along - side, along + side);
+    arc(ax, ay, ra, along + side, along - side + 2.0 * kPi);
+  }
+  path.close();
+}
+
+}  // namespace
+
+std::vector<Brush> InkEngine::GetBuiltInBrushPresets() {
+  return BrushComposer::CreateFolioPresets();
+}
+
+Brush InkEngine::GetBrushPreset(BrushPreset preset) {
+  return BrushComposer::GetPresetBrush(preset);
+}
+
+std::string InkEngine::SaveBrush(const Brush& brush) { return SerializeBrush(brush); }
+
+std::optional<Brush> InkEngine::LoadBrush(std::string_view text) { return ParseBrush(text); }
+
+void InkEngine::BuildBrushCapsules(std::span<const StrokePoint> points, const Brush& brush,
+                                   double currentTimeSec,
+                                   std::vector<CapsuleInstance>& outInstances,
+                                   double strokeEndTimeSec, std::vector<uint32_t>* coatEnds,
+                                   const InkingConfig* tiltConfig) {
+  BrushComposer::BuildBrushInstances(points, brush.color, brush.widthMm, brush, currentTimeSec,
+                                     outInstances, strokeEndTimeSec, coatEnds, tiltConfig);
+}
+
+std::vector<Segment1D> InkEngine::BuildHitTestSegments(const std::vector<StrokePoint>& points) {
+  return InkStrokeFinisher::BuildCollisionSegments(points);
+}
+
+BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points, const Brush& brush,
+                                            const InkingConfig* tiltConfig) {
+  // A box around both round ends of every capsule
+  BoundingBox2D box;
+  bool first = true;
+  for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
+    for (const auto& [p, r] : {std::pair{c.pointA, c.radii.x}, std::pair{c.pointB, c.radii.y}}) {
+      const BoundingBox2D end(p.x - r, p.y - r, p.x + r, p.y + r);
+      box = first ? end
+                  : BoundingBox2D(std::min(box.x0, end.x0), std::min(box.y0, end.y0),
+                                  std::max(box.x1, end.x1), std::max(box.y1, end.y1));
+      first = false;
+    }
+  }
+  return box;
+}
+
+InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, const Brush& brush,
+                                     const InkingConfig* tiltConfig) {
+  InkPath path;
+  for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
+    AddCapsuleContour(path, c);
+  }
+  return path;
+}
+
+ShapeRecognitionResult InkEngine::RecognizeShape(const std::vector<StrokePoint>& points) const {
+  return RecognizeShape(points, m_config);
+}
+
+ShapeRecognitionResult InkEngine::RecognizeShape(const std::vector<StrokePoint>& points,
+                                                 const InkingConfig& config) {
+  return ShapeRecognizer::ClassifyAndFit(points, config);
+}
+
+}  // namespace Folio

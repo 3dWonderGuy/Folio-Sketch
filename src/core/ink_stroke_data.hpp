@@ -188,8 +188,8 @@ struct InfillStyle {
 // Hit testing
 // ---------------------------------------------------------------------------------------------
 
-// One straight piece of a finished stroke. The engine makes a list of them (FinishedStrokeData::
-// liveSegments) so that erasing and selecting can test against simple lines.
+// One straight piece of a finished stroke. InkEngine::BuildHitTestSegments makes a list of them, so
+// that erasing and selecting can test against simple lines.
 // See core/stroke_collision.hpp.
 struct Segment1D {
   Point2D p0;

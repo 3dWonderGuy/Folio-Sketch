@@ -40,6 +40,11 @@ LayerManager::LayerManager() {
     m_pen.color       = Folio::ColorRgba(0, 115, 255, 255); // Electric Blue
     m_activeBrush.opacity   = 1.0f;
 
+    // The stroke graphs compare the line before and after the pen-up clean-up
+    auto config = m_liveEngine.GetConfig();
+    config.postProcessing.keepRawPoints = true;
+    m_liveEngine.SetConfig(config);
+
     InitInputRouting();
 }
 

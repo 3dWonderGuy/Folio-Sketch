@@ -184,6 +184,9 @@ struct InkingConfig {
     float simplificationToleranceMm = 0.015f;     // How far the line may move, mm
     float simplificationMaxTurnDeg = 4.0f;        // A point where it bends more than this is kept
     float simplificationRadiusTolerance = 0.08f;  // So is one where the width changes more (8%)
+    // Also hand back the line as it was before the pen-up clean-up (FinishedStrokeData::
+    // rawModeledPoints). Off, a stored stroke holds only its final line: about half the memory.
+    bool keepRawPoints = false;
   } postProcessing;
 
   // -------------------------------------------------------------------------------------------

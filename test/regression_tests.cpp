@@ -1,3 +1,6 @@
+// The checks below are asserts, which release builds (CI included) would otherwise compile out.
+#undef NDEBUG
+
 #include "pipelines/fill/ink_fill.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
@@ -484,6 +487,54 @@ int main() {
             }
         }
         std::cout << "  ✓ Paint bucket: several strokes, gaps, holes, unbounded and oversize areas." << std::endl;
+    }
+
+    // The predicted tail: available as points and as capsules, and gone when the stroke ends
+    {
+        Folio::InkEngine engine;
+        Folio::InkingConfig config = engine.GetConfig();
+        config.prediction.enable = true;
+        engine.SetConfig(config);
+        engine.BeginStroke(0, 0, 0.5f, 0.0, Folio::Brush{});
+        for (int i = 1; i <= 40; ++i) engine.AppendPoint(i * 0.5, 0, 0.5f, i / 240.0);
+        assert(engine.GetPredictedPoints().size() >= 2);
+        assert(!engine.PredictedCapsuleSpan().empty());
+        // The capsules follow the pen even when asked for before the points
+        const float before = engine.PredictedCapsuleSpan().back().pointB.x;
+        engine.AppendPoint(20.5, 0, 0.5f, 41 / 240.0);
+        assert(!engine.PredictedCapsuleSpan().empty());
+        const float after = engine.PredictedCapsuleSpan().back().pointB.x;
+        assert(after > before);
+        assert(std::abs(after - static_cast<float>(engine.GetPredictedPoints().back().x)) < 1e-3f);
+        engine.HidePrediction();
+        assert(engine.PredictedCapsuleSpan().empty());
+        engine.AppendPoint(21, 0, 0.5f, 42 / 240.0);
+        engine.FinishStroke();
+        assert(engine.PredictedCapsuleSpan().empty());
+        std::cout << "  ✓ Prediction: the tail is drawn while the pen is down and removed after." << std::endl;
+    }
+
+    // What a finished stroke keeps: only the final line, unless more is asked for
+    {
+        Folio::InkEngine engine;
+        const auto draw = [&engine] {
+            engine.BeginStroke(0, 0, 0.5f, 0.0, Folio::Brush{});
+            for (int i = 1; i <= 200; ++i) engine.AppendPoint(i * 0.3, 0, 0.5f, i / 240.0);
+            return engine.FinishStroke();
+        };
+        const auto plain = draw();
+        assert(plain.modeledPoints.size() > 2 && plain.rawModeledPoints.empty());
+        assert(Folio::InkEngine::BuildHitTestSegments(plain.modeledPoints).size() == plain.modeledPoints.size() - 1);
+
+        Folio::InkingConfig config = engine.GetConfig();
+        config.postProcessing.keepRawPoints = true;
+        config.postProcessing.enableSimplification = true;
+        engine.SetConfig(config);
+        const auto kept = draw();
+        assert(kept.rawModeledPoints.size() == plain.modeledPoints.size());
+        assert(kept.modeledPoints.size() < kept.rawModeledPoints.size() / 4);
+        assert(kept.modeledPoints.capacity() < kept.rawModeledPoints.size() / 2);  // The memory is released
+        std::cout << "  ✓ Stored strokes: only the final line unless asked, simplification frees memory." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

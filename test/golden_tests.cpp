@@ -45,7 +45,7 @@ void RecordPoints(const std::string& key, const std::vector<StrokePoint>& points
     Record(key, n);
 }
 
-void RecordCapsules(const std::string& key, const std::vector<Folio::CapsuleInstance>& capsules) {
+void RecordCapsules(const std::string& key, std::span<const Folio::CapsuleInstance> capsules) {
     std::vector<double> n;
     for (const auto& c : capsules) {
         n.insert(n.end(), {c.pointA.x, c.pointA.y, c.pointB.x, c.pointB.y, c.radii.x, c.radii.y});
@@ -112,12 +112,15 @@ std::vector<Sample> Loop(int corners) {
 
 Folio::FinishedStrokeData Draw(const std::vector<Sample>& path, const Folio::Brush& style) {
     Folio::InkEngine engine;
+    Folio::InkingConfig config = engine.GetConfig();
+    config.postProcessing.keepRawPoints = true;  // The line before the clean-up is recorded too
+    engine.SetConfig(config);
     engine.BeginStroke(path[0].x, path[0].y, path[0].pressure, 0.0, style);
     for (size_t i = 1; i < path.size(); ++i) {
         engine.AppendPoint(path[i].x, path[i].y, path[i].pressure, 0.004 * static_cast<double>(i));
         if (i == path.size() / 2) {
             RecordPoints("live.points." + std::to_string(path.size()), engine.GetLiveModeledPoints());
-            RecordCapsules("live.capsules." + std::to_string(path.size()), engine.GetLiveCapsules());
+            RecordCapsules("live.capsules." + std::to_string(path.size()), engine.LiveCapsuleSpan());
             RecordPoints("live.predicted." + std::to_string(path.size()), engine.GetPredictedPoints());
         }
     }

@@ -114,6 +114,10 @@ endif()
 set(FOLIO_SKETCH_SOURCES
     # Core Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_modeling.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_drawing.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_snapping.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_brushes.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
