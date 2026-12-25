@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <numbers>
 
+#include "core/segment_math.hpp"
 #include "core/shape_geometry.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 
@@ -151,7 +152,7 @@ void DescribeRectangle(ShapeRecognitionResult& result, const std::vector<StrokeP
   double height = 0.5 * (side(1) + side(3));
   if (result.type == RecognizedShapeType::Square) width = height = 0.5 * (width + height);
 
-  // The centre is the average of the four corners; the angle is that of the first side
+  // The center is the average of the four corners; the angle is that of the first side
   ShapeDefinition shape;
   shape.kind = ShapeKind::Rectangle;
   shape.center = {0.25 * (v[0].x + v[1].x + v[2].x + v[3].x),
@@ -173,7 +174,7 @@ void DescribeParallelogram(ShapeRecognitionResult& result, std::vector<StrokePoi
   const double uy = 0.5 * ((v[1].y - v[0].y) + (v[2].y - v[3].y));
   const double wx = 0.5 * ((v[3].x - v[0].x) + (v[2].x - v[1].x));
   const double wy = 0.5 * ((v[3].y - v[0].y) + (v[2].y - v[1].y));
-  // Rebuild the four corners from the centre: half of u and half of w, each way
+  // Rebuild the four corners from the center: half of u and half of w, each way
   const double su[4] = {-0.5, 0.5, 0.5, -0.5}, sw[4] = {-0.5, -0.5, 0.5, 0.5};
   for (int k = 0; k < 4; ++k) {
     v[k].x = cx + su[k] * ux + sw[k] * wx;
@@ -235,9 +236,7 @@ float PolygonMiss(const std::vector<Point2D>& drawing, const std::vector<StrokeP
       const double ey = b.y - a.y;
       const double lengthSq = ex * ex + ey * ey;
       // t is where the point falls along the side: 0 at one end, 1 at the other
-      double t = 0.0;
-      if (lengthSq > 1e-9)
-        t = std::clamp(((p.x - a.x) * ex + (p.y - a.y) * ey) / lengthSq, 0.0, 1.0);
+      const double t = NearestOnSegment(p.x - a.x, p.y - a.y, ex, ey, lengthSq);
       const double dx = p.x - (a.x + t * ex);
       const double dy = p.y - (a.y + t * ey);
       nearestSq = std::min(nearestSq, dx * dx + dy * dy);

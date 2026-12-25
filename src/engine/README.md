@@ -1,65 +1,41 @@
-# FolioSketch Engine Module
+# Engine (`src/engine`)
 
-The engine module is the physical modeling, orchestration, width dynamics, and procedural brush rendering core of Folio-Sketch.
-
----
-
-### Directory Architecture
+Turns pen samples into ink. `InkEngine` is the only class an app needs; everything else here is a
+part it uses.
 
 ```
-src/engine/
-├── ink_engine.hpp / .cpp           <-- Primary facade & state orchestrator
-├── stylus_dynamics.hpp             <-- Calibrated hardware stylus signals (pressure, velocity, tilt, slope)
-├── physics/                        <-- Spring-mass ODE modeling & trailing relaxation
-│   ├── ink_physics_bridge.hpp / .cpp
-│   └── ink_stroke_finisher.hpp / .cpp
-├── brush/                          <-- Multi-coat procedural brushes & signal modulators
-│   ├── brush.hpp
-│   ├── stamp_shape.hpp
-│   ├── brush_modulator.hpp / .cpp
-│   ├── brush_presets.hpp / .cpp
-│   └── brush_serialization.hpp / .cpp
-└── post_processing/                <-- Post-stroke optimization, decimation & shape snapping
-    ├── stroke_post_processor.hpp
-    └── shape_recognizer.hpp
+pen sample -> smoothing (physics/) -> width (stylus_dynamics.hpp) -> the line so far
+                                                                        |
+              pen up: clean-up (post_processing/) -> finished stroke <--+--> what to draw now
 ```
 
----
+## Files
 
-### 1. Root Facade (`ink_engine.hpp / .cpp`)
-* **Role:** The main public entry point and orchestrator for active stroke gestures.
-* **Key Components:**
-  - Manages the lifecycle of a stroke (`BeginStroke`, `AppendPoint`, `FinishStroke`, `CancelStroke`).
-  - Coordinates real-time physics smoothing, Kalman prediction, and calibrated signal evaluation.
-  - `FinishStroke()` returns the modeled centerline and collision segments (`FinishedStrokeData`), while rendering outputs (`BuildBrushCapsules`, `BuildBrushOutline`, `BuildStrokeRasterDabs`) are generated on demand.
+| File | What it does |
+|---|---|
+| `ink_engine.hpp` | Start here. The whole engine, with the order to call things in |
+| `ink_engine.cpp` | Settings, pen down, pen moves, pen up |
+| `ink_engine_modeling.cpp` | From a pen sample to a point of ink with a width |
+| `ink_engine_drawing.cpp` | What to draw while the pen is down, and the predicted tail |
+| `ink_engine_snapping.cpp` | Turning a held stroke into a shape, and reshaping it |
+| `ink_engine_brushes.cpp` | Drawing, measuring and outlining stored strokes |
+| `stylus_dynamics.hpp` | How pressure, tilt and speed change the width |
 
----
+## Folders
 
-### 2. Stylus Dynamics (`stylus_dynamics.hpp`)
-* **`StylusDynamics`**: Target-agnostic hardware telemetry calibrator:
-  - `CalibratePressure`: Deadzone, saturation, and power-law gamma curve $\to [0.0, 1.0]$.
-  - `MeasureTilt`: Extracts normalized tilt magnitude and barrel azimuth (`StylusTiltSignal`).
-  - `SmoothSpeedWidth`: Thins the line as the pen speeds up.
+| Folder | What it does |
+|---|---|
+| `physics/` | Talks to Google's ink stroke modeler, and finishes the end of a stroke |
+| `post_processing/` | Clean-up after pen up, and shape recognition |
+| `shapes/` | Turns a `ShapeDefinition` into points |
+| `brush/` | What a brush is, the built-in ones, saving and loading |
+| `effects/` | Falling snow for the Snow Cloud brush. Separate from the engine; the host runs it |
 
----
+## What the host does
 
-### 3. Physics Subsystem (`physics/`)
-* **`ink_physics_bridge.hpp / .cpp`**: Adapts raw hardware `StylusInputPoint` packets into Google's `ink::stroke_model::StrokeModeler` spring-mass-damper ODE simulator.
-* **`ink_stroke_finisher.hpp / .cpp`**: Flushes trailing spring-mass iterations upon stylus lift-off to guarantee smooth tail settling and single-tap edge-case resolution.
+- Call `UpdateHoldToSnap` and `DropStalePrediction` every frame while the pen is down.
+- Ask for `LiveCapsuleSpan` and `PredictedCapsuleSpan` once a frame, and draw both.
+- Store what `FinishStroke` returns: the brush, the points, and the shape if it is one. Everything
+  else (capsules, outlines, eraser pieces) is built from those when needed.
 
----
-
-### 4. Brush Subsystem (`brush/`)
-* **`brush.hpp` / `stamp_shape.hpp` / `brush_presets.hpp / .cpp`**: Universal multi-coat procedural brush composer inspired by Google Ink Cahier / BrushFamily:
-  - Built-in presets (Ballpoint, Fountain Pen, Highlighter, Pencil, Wet Paint, Graffiti, Holiday Lights, Twisted Yarn, Music Staff, Custom).
-  - Procedural signal modulators mapping physical inputs (pressure, tilt, velocity, arc length, age) through waveforms to geometric/color targets.
-  - Compiles directly into GPU-instanced `CapsuleInstance` streams for frontbuffer scanout.
-
----
-
-### 5. Post-Processing Subsystem (`post_processing/`)
-* **`stroke_post_processor.hpp`**:
-  - **Submerged Disk Culling**: Prunes occluded intermediate disks swallowed by overlapping neighbors.
-  - **RDP Curve Simplification**: Shape-preserving Ramer-Douglas-Peucker decimation for minimal memory footprint and fast vector export.
-* **`shape_recognizer.hpp`**:
-  - **QuickShape Recognition**: Real-time shape classification and primitive fitting ("draw-and-hold to snap" for straight lines, circles, ellipses, triangles, rectangles, and squares).
+An engine draws one stroke at a time. For two pens at once, use two engines.

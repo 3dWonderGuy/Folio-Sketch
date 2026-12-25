@@ -202,8 +202,7 @@ void RunAll() {
         Folio::InkEngine::BuildStrokeRasterDabs(strokes[0].modeledPoints, ink, config, dabs);
         std::vector<double> n;
         for (const auto& d : dabs) {
-            n.insert(n.end(), {d.center.x, d.center.y, d.radius, d.angleRad, d.hardness, d.grainDepth,
-                               d.smudgePull});
+            n.insert(n.end(), {d.center.x, d.center.y, d.radius, d.angleRad, d.hardness, d.grainDepth});
             Channels(n, d.colorRgba);
         }
         Record("raster" + std::to_string(p), n);

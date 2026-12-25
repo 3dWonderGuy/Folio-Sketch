@@ -62,7 +62,7 @@ bool GlRasterDabRenderer::Init() {
         "layout(location = 1) in vec2 aCenter;\n"
         "layout(location = 2) in vec2 aRadiusAngle;\n" // (radius, angleRad)
         "layout(location = 3) in vec4 aColor;\n"
-        "layout(location = 4) in vec3 aBrushAttrs;\n"  // (hardness, grainDepth, smudgePull)
+        "layout(location = 4) in vec3 aBrushAttrs;\n"  // (hardness, grainDepth, unused)
         "uniform vec4 uTransform; // (panX, panY, zoom, unused)\n"
         "uniform vec2 uViewport;\n"
         "uniform mat4 uSurfaceTransform;\n"
@@ -96,7 +96,7 @@ bool GlRasterDabRenderer::Init() {
         "in vec2 vWorldPos;\n"
         "in vec2 vLocalUv;\n"
         "flat in vec4 vColor;\n"
-        "flat in vec3 vAttrs; // (hardness, grainDepth, smudgePull)\n"
+        "flat in vec3 vAttrs; // (hardness, grainDepth, unused)\n"
         "flat in float vRadius;\n"
         "uniform vec4 uTransform;\n"
         "uniform vec4 uBrushParams;    // (tipShape, aspectRatio, 0, 0)\n"
@@ -173,7 +173,7 @@ bool GlRasterDabRenderer::Init() {
         "        float coreGrit = vnoise(vWorldPos * 3.5);\n"
         "        return roughMask * mix(0.55, 1.0, coreGrit);\n"
         "    }\n"
-        "    // RoundSoft (0), RoundHard (1), CustomMask fallback (5)\n"
+        "    // RoundSoft (0), RoundHard (1), and anything else\n"
         "    return baseRadial;\n"
         "}\n"
         "\n"
@@ -282,7 +282,7 @@ bool GlRasterDabRenderer::Init() {
                           reinterpret_cast<const void*>(offsetof(RasterDabInstance, colorRgba)));
     glVertexAttribDivisor(3, 1);
 
-    // Attribute 4: vec3 (hardness, grainDepth, smudgePull)
+    // Attribute 4: vec3 (hardness, grainDepth, unused)
     glEnableVertexAttribArray(4);
     glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(RasterDabInstance),
                           reinterpret_cast<const void*>(offsetof(RasterDabInstance, hardness)));

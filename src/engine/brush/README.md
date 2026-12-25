@@ -1,6 +1,15 @@
 # Folio Brush Engine
 
-A multi-coat, data-driven brush system inspired by Google Cahier. Brushes are pure brushes: they define layers, nib shapes, and dynamic signal bindings (pressure, tilt, speed) that map to visual outputs (width, opacity, color, offset).
+A brush is data: a list of coats painted on top of each other, and rules that change them along the
+way (thicker when pressed, lighter when fast). A new brush needs no new code in the library.
+
+| File | What it does |
+|---|---|
+| `brush.hpp` | `Brush`, its coats, nibs and rules |
+| `stamp_shape.hpp` | Small drawings a brush can stamp along the line |
+| `brush_presets.hpp`, `.cpp` | The built-in brushes |
+| `brush_modulator.hpp`, `.cpp` | Works out what the rules do at one point of a stroke |
+| `brush_serialization.hpp`, `.cpp` | Saves a brush as text and reads it back |
 
 ---
 
@@ -10,7 +19,7 @@ A brush consists of three parts:
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
-│                              Brush                               │
+│                                 Brush                                  │
 │  Global settings: opacity, paper grain depth, union overlap            │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
@@ -34,7 +43,7 @@ A brush consists of three parts:
 
 ## How to Create Brushes
 
-A `Brush` is everything about how a stroke looks: width, colour, line pattern, which pen inputs
+A `Brush` is everything about how a stroke looks: width, color, line pattern, which pen inputs
 change the width, and the coats that paint it. `Brush{}` is a plain solid pen. Change what you
 like, then pass it to `InkEngine::BeginStroke`:
 
@@ -138,7 +147,11 @@ default), `Oval`, `Square` or `Chisel`.
 - `.Bind(...)`: anything else.
 
 ### Full Signal Matrix (`.Bind(...)`)
-Connects any **Source** $\to$ **Waveform** $\to$ **Target**:
-- **Sources**: `Pressure`, `Tilt`, `Velocity`, `TravelAngle`, `ArcLength`, `StampIndex`, `TimeSinceInput`.
-- **Waveforms**: `Linear`, `SineWave`, `TriangleZigzag`, `MirrorCycle`, `AlternateSwap`, `ValueNoise1D`, `HashRandom`, `EaseOutClamped`.
-- **Targets**: `RadiusScale`, `OpacityScale`, `LateralOffset`, `WorldOffsetX/Y`, `HueShiftDeg`, `LightnessShift`, `StampLength`.
+Connects any **source** -> **waveform** -> **target**. What each one means is in `brush.hpp`.
+- **Sources**: `Pressure`, `Tilt`, `Velocity`, `TravelAngle`, `ArcLength`,
+  `StrokeProgress`, `DistanceRemaining`, `StampIndex`, `InkFlow`, `TimeSeconds`, `TimeSinceInput`,
+  `TimeSinceStrokeEnd`.
+- **Waveforms**: `Linear`, `SineWave`, `TriangleZigzag`, `MirrorCycle`, `AlternateSwap`, `ValueNoise1D`, `HashRandom`,
+  `EaseOutClamped`, `BlinkPulseClamped`, `TravelingWaveJelly`.
+- **Targets**: `RadiusScale`, `OpacityScale`, `LateralOffset`, `WorldOffsetX/Y`, `HueShiftDeg`, `LightnessShift`,
+  `StampLength`, `Depth`.

@@ -44,8 +44,8 @@ namespace Folio {
 // InkEngine::GetBuiltInBrushPresets.
 enum class BrushPreset : uint8_t {
   StandardSolid = 0,  // The plain solid line
-  Graffiti,           // A glow, a black outline and a core that changes colour
-  FlagBanner,         // Coloured flags on a string
+  Graffiti,           // A glow, a black outline and a core that changes color
+  FlagBanner,         // Colored flags on a string
   HolidayLights,      // Blinking bulbs on a twisted wire
   TwistedYarn,        // Two strands woven together
   WetPaint,           // Paint that drips
@@ -80,13 +80,14 @@ enum class StampDirection : uint8_t {
   NormalHangDown = 4           // Across the line, on whichever side is lower (flags on a string)
 };
 
+// Where a coat takes its color from.
 enum class CoatColorMode : uint8_t {
-  InheritBase = 0,  // The brush's colour
+  InheritBase = 0,  // The brush's color
   FixedColor = 1,   // The coat's own fixedColor
   InvertBase = 2    // The opposite hue: blue becomes yellow
 };
 
-// How the coat's colour mixes with what is already on the page.
+// How the coat's color mixes with what is already on the page.
 enum class CoatBlendMode : uint8_t {
   Normal = 0,    // Covers it
   Multiply = 1,  // Darkens it, like ink over ink
@@ -94,6 +95,7 @@ enum class CoatBlendMode : uint8_t {
   MaxUnion = 3   // Highlighter: crossing your own stroke does not make it darker
 };
 
+// The outline of the pen tip as it touches the paper.
 enum class NibShape : uint8_t {
   Round = 0,   // The same width in every direction
   Oval = 1,    // An ellipse
@@ -151,7 +153,7 @@ enum class ModulatorTarget : uint8_t {
   WorldOffsetX = 2,    // Across the page, mm. Adds.
   WorldOffsetY = 3,    // Down the page, mm. Adds.
   StampLength = 4,     // Length of a stamp, the way it points. Multiplies.
-  HueShiftDeg = 5,     // Round the colour wheel, degrees. Adds.
+  HueShiftDeg = 5,     // Round the color wheel, degrees. Adds.
   LightnessShift = 6,  // -1 black, 0 no change, 1 white. Adds.
   OpacityScale = 7,    // Multiplies.
   Depth = 8            // Which stamp is on top where woven coats cross. Adds.
@@ -176,6 +178,8 @@ struct BrushModulator {
 // One layer of paint
 // -------------------------------------------------------------------------------------------------
 
+// One coat: what it paints (a line or stamps), where, in which color, and the rules that change it
+// along the way. A brush paints its coats in order, the first at the bottom.
 struct BrushCoatSpec {
   std::string name = "Coat";
   CoatBlendMode blendMode = CoatBlendMode::Normal;
@@ -211,10 +215,10 @@ struct BrushCoatSpec {
   float worldOffsetY = 0.0f;  // Down the page
   float worldOffsetYRatio = 0.0f;
 
-  // Colour
+  // Color
   CoatColorMode colorMode = CoatColorMode::InheritBase;
   ColorRgba fixedColor = ColorRgba(0, 0, 0, 255);  // For CoatColorMode::FixedColor
-  float hueOffsetDeg = 0.0f;                       // Round the colour wheel
+  float hueOffsetDeg = 0.0f;                       // Round the color wheel
   float lightnessOffset = 0.0f;                    // -1 black, 0 no change, 1 white
   float opacityScale = 1.0f;
 

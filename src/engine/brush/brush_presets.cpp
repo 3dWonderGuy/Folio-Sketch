@@ -36,6 +36,7 @@ Brush NewPreset() {
 constexpr float kStaffGap = 0.35f;
 constexpr float kThin = 0.022f;  // Bar lines, and the short lines above the staff
 
+// Two small helpers, so the drawings below read as lists of lines and dots.
 StampPath Line(float x0, float y0, float x1, float y1, float radius) {
   return {{{x0, y0, radius}, {x1, y1, radius}}};
 }
@@ -64,19 +65,23 @@ StampShape TrebleClef() {
   return {{curl, Dot(-0.0725f, 0.90f, 0.085f)}};
 }
 
+// How long a note lasts, which decides how it is drawn: ring or filled, stem, dot, flag.
 enum class NoteLength { Eighth, Quarter, DottedQuarter, Half, Whole };
+// One note of the tune.
 struct Note {
   int step;  // Pitch, in steps above the middle line
   NoteLength length;
   bool barBefore = false;
 };
 
+// The tune that Music Staff writes, one stamp per note.
 constexpr Note kJingleBells[] = {
     {3, NoteLength::Quarter},       {3, NoteLength::Quarter},    {3, NoteLength::Half},
     {3, NoteLength::Quarter, true}, {3, NoteLength::Quarter},    {3, NoteLength::Half},
     {3, NoteLength::Quarter, true}, {5, NoteLength::Quarter},    {1, NoteLength::DottedQuarter},
     {2, NoteLength::Eighth},        {3, NoteLength::Whole, true}};
 
+// Draws one note, part by part: bar line, extra lines, head, dot, stem, flag.
 StampShape NoteShape(const Note& note) {
   StampShape shape;
   const float y = -0.5f * kStaffGap * static_cast<float>(note.step);
@@ -128,6 +133,7 @@ StampShape NoteShape(const Note& note) {
 // The brushes
 // -------------------------------------------------------------------------------------------------
 
+// One plain round coat. Also what an unknown preset falls back to.
 Brush MakeStandardSolid() {
   Brush brush = NewPreset();
   brush.name = "Standard Solid";
@@ -136,7 +142,7 @@ Brush MakeStandardSolid() {
   return brush;
 }
 
-// A glow of the pen's colour, a black outline, and a core whose hue drifts back and forth.
+// A glow of the pen's color, a black outline, and a core whose hue drifts back and forth.
 // Google Cahier: graffiti
 Brush MakeGraffiti() {
   Brush brush = NewPreset();
@@ -158,7 +164,7 @@ Brush MakeGraffiti() {
   return brush;
 }
 
-// Triangles hanging from a string, each a sixth of the colour wheel further than the last.
+// Triangles hanging from a string, each a sixth of the color wheel further than the last.
 // Google Cahier: flag_banner
 Brush MakeFlagBanner() {
   Brush brush = NewPreset();
@@ -235,7 +241,7 @@ Brush MakeTwistedYarn() {
     auto& strand = brush.AddStampCoat(second ? "Strand 2" : "Strand 1", 0.55f, 0.40f, 0.0f);
     strand.stamps = {StampShape::Dot()};
     strand.weaveWithNext = !second;
-    strand.hueOffsetDeg = second ? 180.0f : 0.0f;  // the opposite colour
+    strand.hueOffsetDeg = second ? 180.0f : 0.0f;  // the opposite color
 
     // Sways from side to side; the second strand is half a twist behind the first
     const float phase = second ? kPi : 0.0f;
@@ -334,6 +340,7 @@ Brush MakeCalligraphyChisel() {
   return brush;
 }
 
+// Thicker when pressed, thinner when fast, because less ink reaches the paper.
 Brush MakeFountainPen() {
   Brush brush = NewPreset();
   brush.name = "Fountain Pen";
@@ -346,6 +353,7 @@ Brush MakeFountainPen() {
   return brush;
 }
 
+// A wide see-through line that does not darken where it crosses itself.
 Brush MakeHighlighter() {
   Brush brush = NewPreset();
   brush.name = "Highlighter";
@@ -463,7 +471,7 @@ Brush MakeJellyWobble() {
   return brush;
 }
 
-// The line four times, each copy smaller, less shifted and another colour.
+// The line four times, each copy smaller, less shifted and another color.
 // Google Cahier: groovy
 Brush MakeGroovy() {
   Brush brush = NewPreset();
@@ -514,6 +522,8 @@ Brush MakeLaceRibbon() {
 
 }  // namespace
 
+// Finds the function for a preset. No `default`, so that the compiler warns about a preset that has
+// no brush.
 Brush BuiltInBrush(BrushPreset preset) {
   // clang-format off
   switch (preset) {
@@ -538,6 +548,7 @@ Brush BuiltInBrush(BrushPreset preset) {
   return MakeStandardSolid();
 }
 
+// For a brush menu. A preset added after LaceRibbon needs the loop's end changed.
 std::vector<Brush> BuiltInBrushes() {
   std::vector<Brush> brushes;
   // Every BrushPreset, in order

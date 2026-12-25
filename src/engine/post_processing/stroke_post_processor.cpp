@@ -8,6 +8,8 @@
 #include <numbers>
 #include <utility>
 
+#include "core/segment_math.hpp"
+
 namespace Folio {
 namespace {
 
@@ -37,7 +39,7 @@ double FitError(const Chord& chord, const StrokePoint& p, double toleranceMm,
   } else {
     const double px = p.x - chord.from.x, py = p.y - chord.from.y;
     distance = std::abs(px * chord.dy - py * chord.dx) / chord.length;
-    along = std::clamp((px * chord.dx + py * chord.dy) / chord.lengthSq, 0.0, 1.0);
+    along = NearestOnSegment(px, py, chord.dx, chord.dy, chord.lengthSq);
   }
 
   // Without this point, the width here would change evenly from one end to the other.

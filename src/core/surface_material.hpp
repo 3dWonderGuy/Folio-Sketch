@@ -27,6 +27,7 @@ struct SurfaceMaterial {
   float absorbency = 0.2f;    // How much liquid soaks in: 0 = none, 1 = blotting paper
   float surfaceDrag = 0.1f;   // Friction felt by dry media, 0 to 1
 
+  // Printer paper: no visible grain.
   [[nodiscard]] static constexpr SurfaceMaterial SmoothPaper() noexcept {
     return {.pattern = SurfaceTexturePattern::SmoothPaper,
             .toothDepth = 0.0f,
@@ -35,6 +36,7 @@ struct SurfaceMaterial {
             .surfaceDrag = 0.05f};
   }
 
+  // A sketchbook page: a light grain that shows under a pencil.
   [[nodiscard]] static constexpr SurfaceMaterial SketchbookFine() noexcept {
     return {.pattern = SurfaceTexturePattern::ColdPressPaper,
             .toothDepth = 0.25f,
@@ -43,6 +45,7 @@ struct SurfaceMaterial {
             .surfaceDrag = 0.15f};
   }
 
+  // Watercolor paper: dimpled, and soaks up a lot of liquid.
   [[nodiscard]] static constexpr SurfaceMaterial ColdPressWatercolor() noexcept {
     return {.pattern = SurfaceTexturePattern::ColdPressPaper,
             .toothDepth = 0.55f,
@@ -51,6 +54,7 @@ struct SurfaceMaterial {
             .surfaceDrag = 0.25f};
   }
 
+  // Pastel paper: strong grain that catches chalk on its high spots.
   [[nodiscard]] static constexpr SurfaceMaterial RoughPastel() noexcept {
     return {.pattern = SurfaceTexturePattern::RoughPastelTooth,
             .toothDepth = 0.75f,
@@ -59,6 +63,7 @@ struct SurfaceMaterial {
             .surfaceDrag = 0.45f};
   }
 
+  // Painter's canvas: woven threads, soaks up little.
   [[nodiscard]] static constexpr SurfaceMaterial OilCanvasWeave() noexcept {
     return {.pattern = SurfaceTexturePattern::WovenCanvas,
             .toothDepth = 0.65f,
@@ -67,6 +72,7 @@ struct SurfaceMaterial {
             .surfaceDrag = 0.35f};
   }
 
+  // A wall: coarse pits, for spray paint.
   [[nodiscard]] static constexpr SurfaceMaterial ConcreteWall() noexcept {
     return {.pattern = SurfaceTexturePattern::ConcreteWall,
             .toothDepth = 0.85f,

@@ -131,6 +131,8 @@ struct Spread {
   }
 };
 
+// The circle that fits best, and how badly it misses. The start value of miss is so large that a
+// failed fit is never accepted.
 struct CircleFit {
   float cx = 0.0f, cy = 0.0f, radius = 0.0f;
   float miss = 1e9f;  // Typical distance from the circle, as a share of its radius
@@ -144,14 +146,14 @@ CircleFit FitCircle(const std::vector<Point2D>& points, const Spread& s) {
   const double det = s.uu * s.vv - s.uv * s.uv;
   if (std::abs(det) <= 1e-9) return fit;  // All on one straight line
 
-  // Two equations with two unknowns: uc and vc, the circle's centre measured from the middle
+  // Two equations with two unknowns: uc and vc, the circle's center measured from the middle
   const double rhs1 = 0.5 * (s.uuu + s.uvv);
   const double rhs2 = 0.5 * (s.vvv + s.vuu);
   const double uc = (rhs1 * s.vv - rhs2 * s.uv) / det;
   const double vc = (s.uu * rhs2 - s.uv * rhs1) / det;
   fit.cx = static_cast<float>(s.meanX + uc);
   fit.cy = static_cast<float>(s.meanY + vc);
-  // The radius follows from the centre and how far the points spread
+  // The radius follows from the center and how far the points spread
   fit.radius = static_cast<float>(
       std::sqrt(uc * uc + vc * vc + (s.uu + s.vv) / static_cast<double>(points.size())));
 
@@ -169,6 +171,7 @@ CircleFit FitCircle(const std::vector<Point2D>& points, const Spread& s) {
   return fit;
 }
 
+// The same for an ellipse.
 struct EllipseFit {
   float longRadius = 0.0f, shortRadius = 0.0f;
   float angle = 0.0f;  // Of the long axis, radians
@@ -353,7 +356,7 @@ ShapeRecognitionResult ShapeRecognizer::ClassifyAndFit(const std::vector<StrokeP
   for (const auto& p : points) radius += p.r;
   radius /= static_cast<float>(points.size());
 
-  //
+  // The length, added up from point to point
   float length = 0.0f;  // Of the line as drawn, mm
   for (std::size_t i = 1; i < points.size(); ++i) {
     length += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);

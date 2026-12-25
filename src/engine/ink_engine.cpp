@@ -23,6 +23,7 @@
 
 namespace Folio {
 
+// Ready to draw with the default settings.
 InkEngine::InkEngine() : m_physicsBridge(std::make_unique<InkPhysicsBridge>()) {
   // Set memory aside now, so that the lists don't have to grow while the user draws. A longer
   // stroke still works: they grow then.
@@ -42,6 +43,7 @@ InkEngine::~InkEngine() = default;
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+// Two copies of the settings have to follow: the one combined with the brush, and the modeler's.
 void InkEngine::SetConfig(const InkingConfig& config) {
   // Settings are not meant to change while the pen is down: the modeler starts over with them and
   // would cut the stroke short. Should it happen anyway, drop the stroke cleanly.
@@ -51,6 +53,8 @@ void InkEngine::SetConfig(const InkingConfig& config) {
   UpdatePhysicsParams();
 }
 
+// Combines the settings with the brush's own switches. Runs at every pen down, as the brush may
+// differ.
 void InkEngine::UpdateEvalConfig() noexcept {
   m_evalConfig = m_config;
   auto& dynamics = m_evalConfig.dynamics;
@@ -60,12 +64,14 @@ void InkEngine::UpdateEvalConfig() noexcept {
   dynamics.useTilt = dynamics.useTilt || m_activeBrush.useTilt;
 }
 
+// Only when the settings change: it restarts the modeler. Each stroke just resets it.
 void InkEngine::UpdatePhysicsParams() { m_physicsBridge->UpdateConfig(m_config); }
 
 // ---------------------------------------------------------------------------------------------
 // Pen down, pen moves
 // ---------------------------------------------------------------------------------------------
 
+// Pen down: start clean, set the clocks, put down a dot, then start the modeler.
 void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double timeSec,
                             const Brush& brush, float zoomScale, float tiltX, float tiltY) {
   CancelStroke();  // Drops any unfinished stroke and clears what was left of the last one
@@ -101,6 +107,8 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
   MarkPredictionDirty();
 }
 
+// Pen moved. In order: is it still holding, keep the sample, smooth it, mark the guess as out of
+// date. Nothing is built for drawing here; that waits until the host asks.
 void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double timeSec,
                             float tiltX, float tiltY) {
   if (!m_isStrokeActive) return;
@@ -133,6 +141,7 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
   MarkPredictionDirty();
 }
 
+// The pen moved on, so the wait for a shape snap starts again from here.
 void InkEngine::RestartHold(double worldX, double worldY, double timeSec) noexcept {
   m_holdX = worldX;
   m_holdY = worldY;
@@ -140,6 +149,7 @@ void InkEngine::RestartHold(double worldX, double worldY, double timeSec) noexce
   m_holdSpent = false;
 }
 
+// Only marks it. The guess itself is made when the host asks what to draw.
 void InkEngine::MarkPredictionDirty() noexcept {
   if (!m_config.prediction.enable) return;
   m_predictionDirty = true;
@@ -151,6 +161,7 @@ void InkEngine::MarkPredictionDirty() noexcept {
 // Pen up
 // ---------------------------------------------------------------------------------------------
 
+// Pen up: let the ink catch up, handle a tap, copy the line out, clean up the copy.
 FinishedStrokeData InkEngine::FinishStroke() {
   if (!m_isStrokeActive) return {};
   // A shape needs none of the steps below
@@ -192,8 +203,10 @@ FinishedStrokeData InkEngine::FinishSnappedStroke() {
   return data;
 }
 
+// The order matters. The taper sets widths, the smoothing then evens them, and dropping points
+// comes last, when nothing changes any more.
 void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
-  // Thins the end of the stroke, if the brush asks for it
+  // Thins the end of the stroke, if the settings ask for it
   InkStrokeFinisher::ApplyTailTaper(m_config, m_activeBrush, points);
 
   // Rounds sharp bumps in the width
@@ -213,6 +226,7 @@ void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
   }
 }
 
+// Also the clean-up after a finished stroke, so it resets everything a stroke leaves behind.
 void InkEngine::CancelStroke() {
   m_isStrokeActive = false;
   m_activeStrokePoints.clear();
@@ -243,6 +257,8 @@ void InkEngine::CancelStroke() {
   m_snapShape = {};
 }
 
+// A pen that stops sends nothing, so the tail would hang ahead of it. This removes a tail that has
+// become too old.
 bool InkEngine::DropStalePrediction(double nowSec) noexcept {
   const float limitMs = m_config.prediction.staleAfterMs;
   if (!m_isStrokeActive || limitMs <= 0.0f) return false;
@@ -254,6 +270,7 @@ bool InkEngine::DropStalePrediction(double nowSec) noexcept {
   return true;
 }
 
+// Empties the guess and marks it as up to date, so that it stays empty until the next sample.
 void InkEngine::HidePrediction() noexcept {
   if (HasLiveEffects()) m_capsulesDirty = true;  // Rebuilt without the tail
   m_predictedPointsBuffer.clear();

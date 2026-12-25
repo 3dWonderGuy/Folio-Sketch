@@ -12,7 +12,8 @@
 //   capsules, outlines, raster dabs
 //
 // Each kind is built on the one before it, so x and y are declared only once.
-// InfillStyle says how a closed shape is filled. How a stroke looks is a Brush (engine/brush/brush.hpp).
+// InfillStyle says how a closed shape is filled. How a stroke looks is a Brush
+// (engine/brush/brush.hpp).
 // All positions and sizes are in world millimeters, independent of zoom and screen density.
 
 #ifndef FOLIO_CORE_INK_STROKE_DATA_HPP_
@@ -45,8 +46,10 @@ struct ColorRgba {
   uint8_t b = 0;
   uint8_t a = 255;
 
+  // Solid black.
   constexpr ColorRgba() noexcept = default;
 
+  // From four channels, 0 to 255. Without the last one the color is solid.
   constexpr ColorRgba(uint8_t r_, uint8_t g_, uint8_t b_, uint8_t a_ = 255) noexcept
       : r(r_), g(g_), b(b_), a(a_) {}
 
@@ -103,8 +106,10 @@ struct StrokePoint : public StylusInputPoint {
   // Half the stroke width here, mm.
   float r = 0.25f;
 
+  // At (0, 0), with the default width.
   constexpr StrokePoint() noexcept = default;
 
+  // A point with only the values you know; the rest get sensible defaults, and speed stays 0.
   constexpr StrokePoint(double x_, double y_, float r_ = 0.25f, float pressure_ = kDefaultPressure,
                         float tiltX_ = 0.0f, float tiltY_ = 0.0f,
                         double timestampSec_ = 0.0) noexcept {

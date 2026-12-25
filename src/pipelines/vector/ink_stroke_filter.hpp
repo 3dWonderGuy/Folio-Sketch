@@ -1,10 +1,6 @@
 #pragma once
-/**
- * =========================================================================================
- * @file ink_stroke_filter.hpp
- * @brief Discrete Stroke Conditioning, Point Decimation, and Radius Regularization
- * =========================================================================================
- */
+// Prepares a stroke's points before its outline is built: drops the ones that add nothing and
+// softens sudden width changes. Not for use outside the outline code.
 
 #include "core/ink_stroke_data.hpp"
 #include <vector>
@@ -14,25 +10,16 @@
 namespace Folio {
 namespace InkInternal {
 
+// Keeps no state, so every function is static
 class StrokeFilter {
 public:
-    /**
-     * @brief Pre-filters raw stroke points by eliminating submerged containment disks,
-     *        enforcing radius-proportional minimum step separation, and pruning micro-jitter stubs.
-     */
-    static std::vector<StrokePoint> PreFilterPoints(std::span<const StrokePoint> pts,
-                                                    bool stationaryEnvelopment = true);
+    // Drops points that are too close together to matter, compared to the stroke's width. Points that
+    // lie completely inside the first dot (the pen landing and pressing down) are merged into it.
+    static std::vector<StrokePoint> PreFilterPoints(std::span<const StrokePoint> pts);
 
-    /**
-     * @brief Regularizes radius rate-of-change across consecutive stroke points:
-     *        Enforces Lipschitz continuity |dr/ds| <= maxSlope in bidirectional passes.
-     */
+    // Limits how fast the width may change: the radius changes by at most maxSlope mm for every mm
+    // travelled. Without it a sudden jump in pressure makes a spike in the outline.
     static void RegularizeRadiusSlope(std::vector<StrokePoint>& pts, double maxSlope = 0.85);
-
-    /**
-     * @brief Identifies sharp reversal hairpin turn points (turn angle > ~150°, cosTheta < -0.866).
-     */
-    static std::vector<size_t> FindHairpinTurns(std::span<const StrokePoint> pts, double cosThreshold = -0.866);
 };
 
 } // namespace InkInternal

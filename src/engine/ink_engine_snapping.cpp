@@ -25,8 +25,7 @@ double Straighten(double angleRad, double toleranceRad) {
 
 // A line keeps its start and puts its end at the pen.
 ShapeDefinition StretchLine(const ShapeDefinition& line, Point2D pen, double toleranceRad) {
-  // A line is stored as centre, length and angle, so work its start point back out
-  // Known bug: after MoveSnappedShape the dragged end lands off the pen, by the distance moved
+  // A line is stored as center, length and angle, so work its start point back out
   const Point2D start{line.center.x - 0.5 * line.width * std::cos(line.rotationRad),
                       line.center.y - 0.5 * line.width * std::sin(line.rotationRad)};
   // From the start to the pen
@@ -36,17 +35,17 @@ ShapeDefinition StretchLine(const ShapeDefinition& line, Point2D pen, double tol
                        {start.x + length * std::cos(angle), start.y + length * std::sin(angle)});
 }
 
-// Any other shape grows and turns around its centre by as much as the pen has, going from `from`
-// to `to`. False if the pen started too close to the centre to tell which way it turned.
+// Any other shape grows and turns around its center by as much as the pen has, going from `from`
+// to `to`. False if the pen started too close to the center to tell which way it turned.
 bool ResizeAroundCenter(ShapeDefinition& shape, Point2D from, Point2D to, double toleranceRad) {
-  // a and b: from the centre to where the pen was, and to where it is
+  // a and b: from the center to where the pen was, and to where it is
   const double ax = from.x - shape.center.x, ay = from.y - shape.center.y;
   const double bx = to.x - shape.center.x, by = to.y - shape.center.y;
   const double before = std::hypot(ax, ay);
   const double now = std::hypot(bx, by);
   if (before < 1.0) return false;
 
-  // Twice as far from the centre makes the shape twice as big; it can't shrink to nothing
+  // Twice as far from the center makes the shape twice as big; it can't shrink to nothing
   const double scale = std::max(now / before, 0.05);
   ScaleShape(shape, scale, scale);
   if (now >= 1.0) {
@@ -59,6 +58,7 @@ bool ResizeAroundCenter(ShapeDefinition& shape, Point2D from, Point2D to, double
 
 }  // namespace
 
+// The automatic way: snaps once the pen has been still for holdDwellDurationSec.
 float InkEngine::UpdateHoldToSnap(double nowSec) {
   // Called by the host every frame. Returns 0 to 1: how far the hold has got, for a progress ring.
   if (!IsHoldPending()) return 0.0f;
@@ -85,6 +85,7 @@ float InkEngine::UpdateHoldToSnap(double nowSec) {
   return progress;
 }
 
+// The manual way: tries to snap now.
 ShapeRecognitionResult InkEngine::SnapStroke() {
   // Ask the recognizer what the line looks like, and snap only if it is sure of a shape
   if (!m_isStrokeActive) return {};
@@ -93,6 +94,8 @@ ShapeRecognitionResult InkEngine::SnapStroke() {
   return result;
 }
 
+// Swaps the drawing for the shape's outline, and remembers where the pen was, to reshape it from
+// there.
 bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
   if (!m_isStrokeActive || shape.kind == ShapeKind::None || m_liveModeledPoints.empty()) {
     return false;
@@ -100,9 +103,8 @@ bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
 
   // The outline takes the average width of the freehand ink
   // Swapping one snapped shape for another keeps the radius already worked out
-  // Known bug: after ReplaceStroke this radius was never set, so the outline has no width
   float radius = m_snapRadius;
-  if (!m_isSnapped) {
+  if (m_snapShape.kind == ShapeKind::None) {
     radius = 0.0f;
     for (const StrokePoint& p : m_liveModeledPoints) radius += p.r;
     radius /= static_cast<float>(m_liveModeledPoints.size());
@@ -121,6 +123,7 @@ bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
   return true;
 }
 
+// Swaps the points. The pen no longer draws after this.
 bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
   if (!m_isStrokeActive || points.size() < 2) return false;
   // The first swap saves the freehand stroke, if the finished stroke is to hand it back
@@ -137,6 +140,7 @@ bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
   return true;
 }
 
+// Called instead of drawing when the pen moves after a snap: resizes and turns the shape.
 void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
   if (m_snapShape.kind == ShapeKind::None) return;  // Replaced with raw points: nothing to reshape
 
@@ -150,11 +154,12 @@ void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
   // How close to a straight or 45 degree angle counts as meant
   const double toleranceRad = m_config.shapeSnapping.axisSnapAngleDeg * std::numbers::pi / 180.0;
   ShapeDefinition shape = m_snapBase;  // Always from the start, so errors don't pile up
+  // m_snapBase is where the shape was before any move, so take the move off the pen as well
+  const Point2D pen{worldX - m_snapOffset.x, worldY - m_snapOffset.y};
   if (shape.kind == ShapeKind::Line) {
-    shape = StretchLine(shape, {worldX, worldY}, toleranceRad);
-  } else {
-    const Point2D pen{worldX - m_snapOffset.x, worldY - m_snapOffset.y};
-    if (!ResizeAroundCenter(shape, m_snapAnchor, pen, toleranceRad)) return;
+    shape = StretchLine(shape, pen, toleranceRad);
+  } else if (!ResizeAroundCenter(shape, m_snapAnchor, pen, toleranceRad)) {
+    return;
   }
   // Put back any move made with MoveSnappedShape
   TranslateShape(shape, m_snapOffset.x, m_snapOffset.y);

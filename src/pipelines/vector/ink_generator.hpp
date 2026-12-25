@@ -1,20 +1,21 @@
 #pragma once
-/**
- * =========================================================================================
- * @file src/pipelines/vector/ink_generator.hpp
- * @brief Offline 2D Vector Outline & Ribbon Geometry Generator (PDF / SVG / Clipboard Export)
- * =========================================================================================
- *
- * Constructs continuous 2D closed polygon contours (`InkPath`) from finalized centerline
- * points (`StrokePoint`) for vector export (PDF, SVG, clipboard).
- *
- * Implementation files:
- *   - ink_generator_polygon.cpp  (Dispatcher & closed polygon generation)
- *   - ink_generator_stroke.cpp   (Open stroke & pattern dispatch)
- *   - ink_generator_ribbon.cpp   (Solid ribbon outline tessellation)
- *   - ink_generator_caps.cpp     (Round, Chisel, and Square endcap tracing)
- *   - ink_generator_patterns.cpp (Dashed, dotted, dash-dot, and pencil contours)
- */
+// Turns a stroke's centerline into its outline: the shape you would get by tracing around the ink.
+// Used for SVG and PDF export and wherever a 2D library fills shapes. Drawing on screen uses
+// capsules instead (pipelines/capsule/).
+//
+// How an outline is made:
+// 1. GenerateStroke decides between a closed shape and an open stroke.
+// 2. Points that add nothing are dropped and sudden width changes softened (ink_stroke_filter).
+// 3. Two edges are laid along the centerline, one on each side at the stroke's radius. Corners get
+//    special care (ink_ribbon_corner).
+// 4. Places where an edge crosses itself are cut out (ink_geometry_utils).
+// 5. The edges are joined into one loop, with a cap at each end.
+//
+// Dashes and dots cut the centerline into pieces first and do the same for each piece.
+//
+// The code is spread over ink_generator_polygon.cpp (step 1 and closed shapes), _stroke.cpp (open
+// strokes), _ribbon.cpp (steps 2 to 5), _caps.cpp (pen tips and ends) and _patterns.cpp (dashes and
+// dots).
 
 #include <vector>
 
@@ -23,51 +24,37 @@
 
 namespace Folio {
 
-/**
- * @enum CapType
- * @brief Terminal cap geometry for vector outline generation (SVG/PDF ribbons).
- */
+// The shape of the pen tip, which also shapes the ends of a stroke
 enum class CapType : uint8_t {
-    Round = 0,
-    Chisel,
-    Square,
-    Custom
+    Round = 0, // A circle, like a ballpoint
+    Chisel,    // A thin slanted blade, for calligraphy
+    Square     // A tall narrow block, like a highlighter
 };
 
+// Makes outlines. It keeps no state, so every function is static.
 class InkGenerator {
 public:
-    /**
-     * @brief Builds a continuous 2D closed ribbon polygon from an ordered list of points.
-     */
+    // The outline of an unbroken line. With isClosedPolygon the last point joins the first and
+    // there are no ends.
     static InkPath BuildSolidRibbon(const std::vector<StrokePoint>& pts,
                                     CapType capType = CapType::Round,
                                     bool isClosedPolygon = false);
 
-    /**
-     * @brief Builds a 2D closed ribbon polygon or patterned outline (solid, dashed, dotted) from an ordered list of points.
-     *
-     * @param centerline Input centerline vertices with radius (r).
-     * @param capType Endcap style for terminal segments (ink strokes only; polygons are always Round).
-     * @param pattern Stroke pattern (Solid, Dashed, Dotted, DashDot).
-     * @param isStandardShape When true (standard vector shape), closes the loop from the last point to the first point seamlessly.
-     */
+    // The outline of any stroke; start here. isStandardShape is for closed shapes such as
+    // rectangles: the line is joined into a ring, and the corners are always round whatever capType
+    // says.
     static InkPath GenerateStroke(const std::vector<StrokePoint>& centerline,
                                   CapType capType = CapType::Round,
                                   StrokePattern pattern = StrokePattern::Solid,
                                   bool isStandardShape = false);
 
-    /**
-     * @brief Universal cap tracer: generates a full closed cap polygon for a single-point tap.
-     *
-     * @param pt Centerline point with radius (r).
-     * @param capType Cap style (Round, Chisel, Square).
-     */
+    // The outline of a single tap: the shape of the pen tip itself
     static InkPath TraceCap(const StrokePoint& pt,
                             CapType capType = CapType::Round);
 
-    /**
-     * @brief Universal endcap tracer: connects ribbon edges across the terminal cap.
-     */
+    // Draws the end of a stroke, from one edge to the other, onto an outline being built. isTail is
+    // true at the end of the stroke and false at its start. (dirX, dirY) points away from the
+    // stroke, so the cap bulges outwards; leave it 0 to work it out from the edges.
     static void TraceCap(InkPath& path,
                          const StrokePoint& center,
                          const Point2D& leftPt,
@@ -78,34 +65,26 @@ public:
                          double dirY = 0.0);
 
 private:
-    // =========================================================================
-    // STEP 1: GENERATION TYPE (Polygon vs Stroke)
-    // =========================================================================
-
-    // Builds an open ink stroke. Continuous lines route directly to ribbon generation
+    // An open stroke, with two ends
     static InkPath BuildStroke(const std::vector<StrokePoint>& centerline,
                                CapType capType = CapType::Round,
                                StrokePattern pattern = StrokePattern::Solid);
 
-    // Builds a polygon from vertices, ensuring the loop is closed seamlessly
+    // A closed shape. Joins the last point to the first when they are not the same already.
     static InkPath BuildPolygon(const std::vector<StrokePoint>& centerline,
                                 StrokePattern pattern = StrokePattern::Solid);
 
-    // =========================================================================
-    // STEP 2: STROKE & RIBBON TESSELLATION
-    // =========================================================================
-
-    // Dispatches non-solid discontinuous patterns (Dotted, Dashed, DashDot)
+    // Chooses one of the three functions below
     static InkPath ApplyDiscontinuousPattern(const std::vector<StrokePoint>& pts,
                                              StrokePattern pattern);
 
-    // Generates a dotted stroke contour spaced proportionally to stroke thickness
+    // Dots, farther apart on thicker lines
     static InkPath BuildDottedPattern(const std::vector<StrokePoint>& pts);
 
-    // Generates an arc-length parameterized dashed stroke contour
+    // Dashes of even length, measured along the line
     static InkPath BuildDashedPattern(const std::vector<StrokePoint>& pts);
 
-    // Generates an arc-length parameterized dash-dot sequence contour
+    // Dash, gap, dot, gap, and so on
     static InkPath BuildDashDotPattern(const std::vector<StrokePoint>& pts);
 };
 

@@ -112,6 +112,7 @@ std::vector<Point2D> LocalEdge(const ShapeDefinition& s, double toleranceMm) {
 
 }  // namespace
 
+// The shapes that come from a formula. Any other kind gives an empty list.
 std::vector<Point2D> PerfectOutline(ShapeKind kind, int sides, double innerRatio) {
   std::vector<Point2D> points;
   sides = std::clamp(sides, 3, 64);
@@ -136,6 +137,7 @@ std::vector<Point2D> PerfectOutline(ShapeKind kind, int sides, double innerRatio
   return points;
 }
 
+// Steps 1 and 2 in LocalEdge, then step 3 here.
 std::vector<Point2D> BuildOutline(const ShapeDefinition& s, double toleranceMm) {
   std::vector<Point2D> points = LocalEdge(s, std::max(toleranceMm, 1e-3));
   const double cs = std::cos(s.rotationRad), sn = std::sin(s.rotationRad);
@@ -145,6 +147,7 @@ std::vector<Point2D> BuildOutline(const ShapeDefinition& s, double toleranceMm) 
   return points;
 }
 
+// A closed shape gets its first point again at the end, so that the line meets itself.
 std::vector<StrokePoint> BuildShapeStroke(const ShapeDefinition& shape, float radiusMm,
                                           double toleranceMm) {
   const std::vector<Point2D> outline = BuildOutline(shape, toleranceMm);
@@ -155,6 +158,7 @@ std::vector<StrokePoint> BuildShapeStroke(const ShapeDefinition& shape, float ra
   return points;
 }
 
+// The reverse of BuildOutline: from corners on the page to a definition.
 ShapeDefinition ShapeFromPolygon(ShapeKind kind, const std::vector<Point2D>& vertices,
                                  double rotationRad) {
   ShapeDefinition s;
@@ -180,6 +184,7 @@ ShapeDefinition ShapeFromPolygon(ShapeKind kind, const std::vector<Point2D>& ver
   return s;
 }
 
+// The empty areas, on the page like the outline.
 std::vector<std::vector<Point2D>> BuildHoles(const ShapeDefinition& s) {
   const double cs = std::cos(s.rotationRad), sn = std::sin(s.rotationRad);
   std::vector<std::vector<Point2D>> holes;
@@ -193,6 +198,7 @@ std::vector<std::vector<Point2D>> BuildHoles(const ShapeDefinition& s) {
   return holes;
 }
 
+// A line is stored by its middle, length and angle, like the other shapes.
 ShapeDefinition ShapeFromLine(Point2D a, Point2D b) {
   ShapeDefinition s;
   s.kind = ShapeKind::Line;
@@ -202,6 +208,7 @@ ShapeDefinition ShapeFromLine(Point2D a, Point2D b) {
   return s;
 }
 
+// The upright box around the turned shape.
 void ShapeBounds(const ShapeDefinition& shape, Point2D& outMin, Point2D& outMax) {
   outMin = outMax = shape.center;
   for (const auto& p : BuildOutline(shape)) {

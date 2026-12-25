@@ -1,14 +1,12 @@
 #pragma once
-/**
- * =========================================================================================
- * @file src/pipelines/raster/ink_raster.hpp
- * @brief Procreate-Style Raster Dab / Stamp & Smudge Instance Pipeline
- * =========================================================================================
- *
- * Converts physics-modeled centerline points into arc-length-parameterized 2D stamp dabs
- * (Shape x Grain) with continuous sub-segment carry-over spacing, pressure/tilt dynamics,
- * paint reservoir depletion, deterministic scatter/jitter, and wet smudge canvas pickup weights.
- */
+// Painting with stamps, for media like pencil, charcoal and oil paint. Experimental.
+//
+// Instead of drawing the stroke as lines, this presses a small image (a "dab") onto the canvas
+// again and again along the way, close enough together to look like one stroke. The dabs vary with
+// pressure, tilt and chance, run out of paint, and can smear what is already on the canvas. The GPU
+// draws each dab (folio_backends/common/gl_raster_dab_renderer).
+//
+// This is separate from the brushes in engine/brush/, which are drawn as capsules.
 
 #include <cstdint>
 #include <vector>
@@ -21,27 +19,16 @@
 
 namespace Folio {
 
-// =============================================================================
-// 1. RASTER STAMP SHAPE, PRESET & INSTANCE TYPES
-// =============================================================================
-
-/**
- * @enum RasterTipShape
- * @brief Built-in procedural or texture-backed stamp silhouettes.
- */
+// The picture that a dab stamps. The shader draws them; no image files are needed.
 enum class RasterTipShape : uint8_t {
-    RoundSoft = 0,   ///< Airbrush / radial falloff mask
-    RoundHard,       ///< Crisp circular ink / gouache dab
-    FlatBristle,     ///< Anisotropic flat paint / bristle cluster stamp
-    ChalkSpeckle,    ///< Rough dry-media tooth stamp
-    CharcoalGrain,   ///< High-contrast organic charcoal stamp
-    CustomMask       ///< Host-supplied 2D shape texture mask
+    RoundSoft = 0,   // Soft spot, like an airbrush
+    RoundHard,       // Crisp round spot
+    FlatBristle,     // Row of bristles, like a flat paint brush
+    ChalkSpeckle,    // Rough speckles
+    CharcoalGrain    // Coarse, uneven grain
 };
 
-/**
- * @enum ProBrushPreset
- * @brief Curated Procreate-style pro media presets using Shape x Material Grain x Paint Dynamics.
- */
+// The ready-made media. See GetProBrushPreset for their settings.
 enum class ProBrushPreset : uint8_t {
     HB_Pencil = 0,
     VineCharcoal,
@@ -57,67 +44,56 @@ enum class ProBrushPreset : uint8_t {
     Custom
 };
 
-/**
- * @struct RasterDabInstance
- * @brief Tightly packed 32-byte per-dab instance streamed to GPU Raster/Smudge FBO shaders.
- */
+// One dab, laid out exactly as the GPU reads it: 32 bytes, so do not reorder the fields
 struct RasterDabInstance {
-    CapsuleVec2 center{};                   ///< Stamp center in world coordinates (mm)
-    float       radius        = 0.5f;       ///< Stamp radius in world coordinates (mm)
-    float       angleRad      = 0.0f;       ///< Stamp rotation angle (radians)
-    uint32_t    colorRgba     = 0xFF000000u;///< Premultiplied RGBA8 pigment color
-    float       hardness      = 0.8f;       ///< Radial edge hardness [0.0 = soft airbrush, 1.0 = hard]
-    float       grainDepth    = 0.0f;       ///< Paper grain texture modulation depth [0.0, 1.0]
-    float       smudgePull    = 0.0f;       ///< Canvas color pickup / smear weight [0.0 = pure paint, 1.0 = pure smudge]
+    CapsuleVec2 center{};                   // Position, world mm
+    float       radius        = 0.5f;       // World mm
+    float       angleRad      = 0.0f;       // Rotation, radians
+    uint32_t    colorRgba     = 0xFF000000u;// Premultiplied, packed for the GPU
+    float       hardness      = 0.8f;       // Edge: 0 = soft, 1 = sharp
+    float       grainDepth    = 0.0f;       // How much paper grain shows, 0 to 1
+    float       unused        = 0.0f;       // Fills the dab up to 32 bytes
 };
 static_assert(sizeof(RasterDabInstance) == 32, "RasterDabInstance must stay a tightly packed 32-byte POD");
 static_assert(std::is_trivially_copyable_v<RasterDabInstance>, "RasterDabInstance must be trivially copyable");
 
-// =============================================================================
-// 2. RASTER BRUSH CONFIGURATION & INCREMENTAL CURSOR
-// =============================================================================
-
-/**
- * @struct RasterBrushConfig
- * @brief Procreate-style stamp spacing, anisotropy, tilt spread, reservoir depletion, grain, and smudge parameters.
- */
+// Everything that makes one medium look different from another. Fractions run from 0 to 1 unless
+// noted.
 struct RasterBrushConfig {
     RasterTipShape tipShape             = RasterTipShape::RoundSoft;
-    float          spacingRatio         = 0.12f; ///< Step distance as fraction of dab diameter (e.g. 0.12 = 12% spacing)
-    float          minSpacingMm         = 0.03f; ///< Hard floor on step spacing (mm) to prevent zero-step infinite loops
-    float          hardness             = 0.8f;  ///< Radial edge falloff [0.0, 1.0]
-    float          aspectRatio          = 1.0f;  ///< Minor/major axis ratio for flat bristles & chisel tips [0.1, 1.0]
-    float          scatterRatio         = 0.0f;  ///< Perpendicular jitter in multiples of radius
-    float          angleJitterRad       = 0.0f;  ///< Random angular jitter (radians)
-    float          sizeJitter           = 0.0f;  ///< Random per-dab radius variation [0.0, 1.0]
-    float          opacityJitter        = 0.0f;  ///< Random per-dab opacity variation [0.0, 1.0]
-    float          hueJitterDeg         = 0.0f;  ///< Random per-dab hue variation (degrees)
-    float          lightnessJitter      = 0.0f;  ///< Random per-dab lightness variation [0.0, 0.5]
-    bool           alignToTangent       = true;  ///< Rotate dab along stroke travel direction
-    bool           alignToTilt          = false; ///< Rotate dab along hardware stylus tilt azimuth
-    float          tiltSpreadMultiplier = 1.0f;  ///< How strongly stylus tilt widens dab & increases grain skimming [1.0, 3.5]
-    float          opacityPressure      = 1.0f;  ///< How strongly stylus pressure modulates dab flow/opacity [0.0, 1.0]
-    float          grainDepth           = 0.0f;  ///< Paper grain intensity [0.0, 1.0]
-    float          wetEdge              = 0.0f;  ///< Watercolor pigment pooling along outer dab rim [0.0, 1.0]
-    float          chargeDistanceMm     = 0.0f;  ///< 0.0 = infinite ink reservoir; >0 = distance (mm) over which paint depletes
-    float          minDepletedOpacity   = 0.05f; ///< Floor opacity when paint reservoir is depleted [0.0, 1.0]
-    float          velocityThinning     = 0.0f;  ///< Speed starvation factor [0.0, 1.0]
-    float          smudgePull           = 0.0f;  ///< Smudge canvas pickup ratio [0.0 = normal brush, >0 = wet smudge]
-    uint32_t       randomSeed           = 1337u; ///< Deterministic seed for scatter & rotation jitter
+    float          spacingRatio         = 0.12f; // Distance between dabs, as a part of their diameter
+    float          minSpacingMm         = 0.03f; // Never closer than this, mm, or a hairline would need endless dabs
+    float          hardness             = 0.8f;  // Edge: 0 = soft, 1 = sharp
+    float          aspectRatio          = 1.0f;  // Thickness divided by width: 1 = round, 0.2 = flat
+    float          scatterRatio         = 0.0f;  // Random shift sideways, in radii
+    float          angleJitterRad       = 0.0f;  // Random turn, radians
+    float          sizeJitter           = 0.0f;  // Random size change
+    float          opacityJitter        = 0.0f;  // Random fading
+    float          hueJitterDeg         = 0.0f;  // Random change of hue, degrees
+    float          lightnessJitter      = 0.0f;  // Random change of lightness, 0 to 0.5
+    bool           alignToTangent       = true;  // Turn the dab with the stroke
+    bool           alignToTilt          = false; // Turn the dab the way the pen leans; goes before alignToTangent
+    float          tiltSpreadMultiplier = 1.0f;  // How much wider a fully tilted pen paints: 1 = no change
+    float          opacityPressure      = 1.0f;  // How much pressing lightly fades the dab
+    float          grainDepth           = 0.0f;  // How much paper grain shows
+    float          wetEdge              = 0.0f;  // Darker rim, like drying watercolor. Applied by the shader.
+    float          chargeDistanceMm     = 0.0f;  // The brush runs dry over this distance, mm. 0 = never.
+    float          minDepletedOpacity   = 0.05f; // What is left when it has run dry
+    float          velocityThinning     = 0.0f;  // How much a fast stroke fades
+    uint32_t       randomSeed           = 1337u; // Same seed, same "random" dabs every time
 };
 
-/**
- * @struct RasterWalkCursor
- * @brief Stateful arc-length & paint reservoir accumulator for seamless O(1) incremental live dab emission.
- */
+// Remembers how far a stroke has been painted, so a stroke in progress only needs dabs for its new
+// part. Use one per stroke.
 struct RasterWalkCursor {
-    size_t   nextSegmentIndex   = 0;     ///< Index of next segment to process
-    float    distanceCarryMm    = 0.0f;  ///< Remaining arc-length distance before next dab stamp
-    uint32_t dabCounter         = 0;     ///< Monotonic dab index for deterministic hash jitter
-    bool     emittedFirstDab    = false; ///< True once the initial stroke-start dab has been stamped
-    float    remainingCharge    = 1.0f;  ///< Remaining paint load in reservoir [0.0 = dry, 1.0 = freshly loaded]
-    float    traveledDistanceMm = 0.0f;  ///< Total arc length traveled by this stroke (mm)
+    size_t   nextSegmentIndex   = 0;     // The next piece of the stroke to walk along
+    float    distanceCarryMm    = 0.0f;  // Distance into that piece where the next dab goes, mm
+    uint32_t dabCounter         = 0;     // Dabs so far; picks the random numbers for each one
+    bool     emittedFirstDab    = false; // Whether the dab at the very start is there yet
+    float    remainingCharge    = 1.0f;  // Paint left on the brush: 1 = full, 0 = dry
+    float    traveledDistanceMm = 0.0f;  // Length of the stroke so far, mm
 
+    // Ready for the next stroke
     constexpr void Reset() noexcept {
         nextSegmentIndex   = 0;
         distanceCarryMm    = 0.0f;
@@ -128,31 +104,21 @@ struct RasterWalkCursor {
     }
 };
 
-// =============================================================================
-// 3. RASTER DAB BUILDER
-// =============================================================================
-
-/**
- * @class RasterDabBuilder
- * @brief Generates GPU RasterDabInstance streams along modeled strokes via arc-length stepping.
- */
+// Turns strokes into dabs. It keeps no state, so every function is static.
 class RasterDabBuilder {
 public:
-    /**
-     * @brief Generates the complete sequence of raster dabs for a stroke over a surface material.
-     */
+    // All dabs of a finished stroke. Replaces outDabs. `material` is the paper or canvas, which
+    // adds grain and drag.
     static void BuildDabInstances(
         std::span<const StrokePoint> points,
         ColorRgba baseColor,
         const RasterBrushConfig& config,
         std::vector<RasterDabInstance>& outDabs,
         const SurfaceMaterial& material = SurfaceMaterial::SmoothPaper(),
-        const InkingConfig* tiltConfig = nullptr);  ///< Without settings the dabs ignore tilt
+        const InkingConfig* tiltConfig = nullptr);  // Null: dabs ignore tilt
 
-    /**
-     * @brief Incremental live-stroke emitter: processes only newly added segments while
-     *        carrying over sub-step arc-length remainder and paint reservoir charge across frames.
-     */
+    // Adds the dabs for the points that are new since the last call with the same cursor. Use it
+    // while drawing. Points already painted must not change.
     static void AppendDabInstances(
         std::span<const StrokePoint> points,
         ColorRgba baseColor,
@@ -160,16 +126,12 @@ public:
         RasterWalkCursor& inoutCursor,
         std::vector<RasterDabInstance>& outDabs,
         const SurfaceMaterial& material = SurfaceMaterial::SmoothPaper(),
-        const InkingConfig* tiltConfig = nullptr);  ///< Without settings the dabs ignore tilt
+        const InkingConfig* tiltConfig = nullptr);  // Null: dabs ignore tilt
 
-    /**
-     * @brief Returns a tuned RasterBrushConfig for the requested ProBrushPreset.
-     */
+    // The settings of a ready-made medium
     [[nodiscard]] static RasterBrushConfig GetProBrushPreset(ProBrushPreset preset) noexcept;
 
-    /**
-     * @brief Returns a human-readable UI name for a ProBrushPreset.
-     */
+    // Its name, for menus
     [[nodiscard]] static const char* GetProBrushPresetName(ProBrushPreset preset) noexcept;
 };
 

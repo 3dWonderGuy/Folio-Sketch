@@ -39,6 +39,8 @@ namespace Folio {
   return (a << 24) | (b << 16) | (g << 8) | r;
 }
 
+// Two small numbers for the GPU, which works in float, not double. Used for places, directions and
+// pairs of radii.
 struct CapsuleVec2 {
   float x = 0.0f;
   float y = 0.0f;

@@ -1,3 +1,6 @@
+// The start of the outline code (InkGenerator::GenerateStroke), and outlines of closed shapes such
+// as rectangles (InkGenerator::BuildPolygon).
+
 #include "pipelines/vector/ink_generator.hpp"
 
 #include <vector>
@@ -5,25 +8,7 @@
 
 namespace Folio {
 
-// =============================================================================
-// 1. TOP-LEVEL DISPATCHER
-// =============================================================================
-
-/**
- * @brief Universal entry point for generating 2D vector geometry from centerline points.
- *
- * Dispatches between:
- * - Standard closed geometric shapes (isStandardShape == true and >= 3 points):
- *   Creates a seamless closed boundary loop where the end wraps smoothly back to the start.
- * - Open strokes (handwritten ink, lines, curves):
- *   Honors the requested terminal CapType (Round, Chisel, Square).
- *
- * @param centerline Ordered list of centerline points with radii.
- * @param capType Endcap style for open stroke endpoints.
- * @param pattern Outline pattern style (Solid, Dashed, Dotted, DashDot).
- * @param isStandardShape When true, closes the loop seamlessly from the last point back to the first.
- * @return Closed InkPath geometry ready for rasterization.
- */
+// A closed shape needs three corners or more; anything less is drawn as an open stroke
 InkPath InkGenerator::GenerateStroke(const std::vector<StrokePoint>& centerline,
                                       CapType capType,
                                       StrokePattern pattern,
@@ -37,26 +22,12 @@ InkPath InkGenerator::GenerateStroke(const std::vector<StrokePoint>& centerline,
     }
 }
 
-// =============================================================================
-// 2. CLOSED POLYGON OUTLINE BUILDER
-// =============================================================================
-
-/**
- * @brief Constructs a closed polygon stroke outline loop.
- *
- * If the input vertex sequence is open (last point != first point), this method automatically
- * closes the loop by appending a duplicate of the first point.
- * Closed polygons always use round miter corner joins and have no terminal endcaps.
- *
- * @param centerline Polygon boundary vertices.
- * @param pattern Stroke pattern.
- * @return Continuous hollow boundary ring geometry.
- */
+// A closed shape is a ring: it has no ends, and its corners are always round
 InkPath InkGenerator::BuildPolygon(const std::vector<StrokePoint>& centerline,
                                     StrokePattern pattern) {
     if (centerline.empty()) return InkPath{};
 
-    // Check if the input points already form a closed loop (last point == first point)
+    // Copy the points only when the first one has to be added at the end to close the ring
     const std::vector<StrokePoint>* ptsPtr = &centerline;
     std::vector<StrokePoint> closed;
     double dx = centerline.back().x - centerline.front().x;
@@ -71,12 +42,10 @@ InkPath InkGenerator::BuildPolygon(const std::vector<StrokePoint>& centerline,
     const auto& pts = *ptsPtr;
     if (pts.size() == 1) return TraceCap(pts[0], CapType::Round);
 
-    // Continuous solid outline: fast-path directly to closed ribbon generator
     if (pattern == StrokePattern::Solid) {
         return BuildSolidRibbon(pts, CapType::Round, /*isClosedPolygon=*/true);
     }
 
-    // Discontinuous patterns (Dotted, Dashed, DashDot)
     return ApplyDiscontinuousPattern(pts, pattern);
 }
 

@@ -173,7 +173,6 @@ void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& nee
             brushModified |= ImGui::SliderFloat("Min Depleted Opacity", &brush.minDepletedOpacity, 0.0f, 0.8f, "%.2f");
         }
         brushModified |= ImGui::SliderFloat("Velocity Starvation", &brush.velocityThinning, 0.0f, 1.0f, "%.2f");
-        brushModified |= ImGui::SliderFloat("Wet Smudge Pull", &brush.smudgePull, 0.0f, 1.0f, "%.2f");
 
         ImGui::SeparatorText("Raster Telemetry");
         ImGui::Text("Last Stroke Dabs: %zu", layerManager.GetLastRasterDabCount());

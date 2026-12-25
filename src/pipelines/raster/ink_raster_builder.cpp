@@ -1,9 +1,8 @@
-/**
- * =========================================================================================
- * @file src/pipelines/raster/ink_raster_builder.cpp
- * @brief Procreate-Style Raster Dab / Stamp & Paint Depletion Builder Implementation
- * =========================================================================================
- */
+// Places dabs along a stroke (see ink_raster.hpp).
+//
+// AppendDabInstances walks along the centerline in even steps, and MakeDab works out how each dab
+// looks: its size, position, angle, opacity, color and grain. The settings of the ready-made media
+// are at the end.
 
 #include "pipelines/raster/ink_raster.hpp"
 #include "engine/stylus_dynamics.hpp"
@@ -15,9 +14,8 @@ namespace Folio {
 
 namespace {
 
-/**
- * @brief Fast deterministic 32-bit integer hash mapped to [-1.0f, +1.0f].
- */
+// A "random" number from -1 to 1 that is always the same for the same index and seed. A stroke must
+// look the same each time it is redrawn, so real chance is no use here.
 [[nodiscard]] constexpr float SignedHash(uint32_t index, uint32_t seed) noexcept {
     uint32_t h = index * 0x9E3779B9u ^ (seed + 0x85EBCA6Bu);
     h ^= h >> 16;
@@ -29,9 +27,9 @@ namespace {
     return unit * 2.0f - 1.0f;
 }
 
-/**
- * @brief Constructs a single RasterDabInstance with scatter, tilt spread, depletion, and material grain.
- */
+// Works out one dab. (x, y) and radius come from the stroke, and dabIdx picks its random numbers.
+// Each effect mixes a different constant into the seed, so that size, angle and color vary
+// independently.
 [[nodiscard]] RasterDabInstance MakeDab(
     float x, float y, float radius, float pressure,
     float tangentX, float tangentY, float tiltX, float tiltY,
@@ -41,7 +39,7 @@ namespace {
 {
     const float safeR = std::max(radius, 0.01f);
 
-    // 1. Evaluate stylus tilt magnitude & azimuth
+    // 1. Size: a tilted pen paints wider, then a random change
     const StylusTiltSignal tiltSig = StylusDynamics::MeasureTilt(tiltX, tiltY, tiltSettings);
     const float tiltScale = 1.0f + tiltSig.magnitude * std::max(0.0f, cfg.tiltSpreadMultiplier - 1.0f);
     float spreadR = safeR * tiltScale;
@@ -50,7 +48,7 @@ namespace {
         spreadR = std::max(0.05f, spreadR * sizeScale);
     }
 
-    // 2. Perpendicular scatter jitter
+    // 2. Position: a random shift to the side of the stroke
     if (cfg.scatterRatio > 0.0f) {
         const float normalX = -tangentY;
         const float normalY =  tangentX;
@@ -59,7 +57,7 @@ namespace {
         y += normalY * offset;
     }
 
-    // 3. Orientation angle (stylus tilt azimuth or stroke tangent + random angular jitter)
+    // 3. Angle: the way the pen leans or the stroke runs, then a random turn
     float angleRad = 0.0f;
     if (cfg.alignToTilt && tiltSig.magnitude > 0.0f) {
         angleRad = tiltSig.azimuthRad;
@@ -70,7 +68,7 @@ namespace {
         angleRad += SignedHash(dabIdx, cfg.randomSeed ^ 0xA5A5A5A5u) * cfg.angleJitterRad;
     }
 
-    // 4. Pressure, reservoir depletion, and speed starvation opacity
+    // 4. Opacity: less when pressing lightly, when running dry, and when moving fast
     const float clampedPressure = std::clamp(pressure, 0.0f, 1.0f);
     const float pressureGain = std::clamp(cfg.opacityPressure, 0.0f, 1.0f);
     const float pressureOpacity = (1.0f - pressureGain) + pressureGain * clampedPressure;
@@ -86,7 +84,7 @@ namespace {
         opacity = std::clamp(opacity * opNoise, 0.0f, 1.0f);
     }
 
-    // 4b. Per-dab organic pigment hue / lightness variation
+    // 5. Color: small random changes, like unevenly mixed paint
     ColorRgba dabColor = baseColor;
     if (cfg.hueJitterDeg > 0.0f || cfg.lightnessJitter > 0.0f) {
         float h = 0.0f, s = 0.0f, l = 0.0f;
@@ -100,7 +98,8 @@ namespace {
         dabColor = ModulatorEvaluator::HslToRgb(h, s, l, baseColor.a);
     }
 
-    // 5. Material grain depth: dry bristles & tilted pencil skim paper peaks more strongly
+    // 6. Grain: a dry brush, a tilted pencil or a light touch only reaches the high spots of the
+    // paper
     const float baseGrain = std::max(cfg.grainDepth, material.toothDepth * 0.85f);
     float effectiveGrain = baseGrain + (1.0f - remainingCharge) * 0.35f + tiltSig.magnitude * 0.15f;
     effectiveGrain *= std::lerp(1.25f, 0.85f, clampedPressure);
@@ -112,10 +111,11 @@ namespace {
     dab.colorRgba  = PackPremultipliedGpuColor(dabColor, opacity);
     dab.hardness   = std::clamp(cfg.hardness, 0.0f, 1.0f);
     dab.grainDepth = std::clamp(effectiveGrain, 0.0f, 1.0f);
-    dab.smudgePull = std::clamp(cfg.smudgePull, 0.0f, 1.0f);
     return dab;
 }
 
+// Paint left on the brush after a distance: 1 is full, 0 is dry. Rough paper takes the paint off up
+// to twice as fast.
 [[nodiscard]] constexpr float ComputeRemainingCharge(
     float traveledDistanceMm,
     const RasterBrushConfig& config,
@@ -131,6 +131,7 @@ namespace {
 
 } // namespace
 
+// A finished stroke is the same walk, from the start in one go
 void RasterDabBuilder::BuildDabInstances(
     std::span<const StrokePoint> points,
     ColorRgba baseColor,
@@ -144,6 +145,8 @@ void RasterDabBuilder::BuildDabInstances(
     AppendDabInstances(points, baseColor, config, cursor, outDabs, material, tiltConfig);
 }
 
+// The distance between dabs hardly ever fits a whole number of times into a piece of the stroke.
+// What is left over is carried into the next piece, or the next call, so the spacing stays even.
 void RasterDabBuilder::AppendDabInstances(
     std::span<const StrokePoint> points,
     ColorRgba baseColor,
@@ -153,8 +156,8 @@ void RasterDabBuilder::AppendDabInstances(
     const SurfaceMaterial& material,
     const InkingConfig* tiltConfig)
 {
-    // Tilt is measured against the caller's settings: without them there is none. The raster brush
-    // says for itself how much it reacts.
+    // Tilt is measured with the caller's settings; without them there is none. How much the dabs
+    // react to it is up to the raster brush.
     InkingConfig tilt = tiltConfig ? *tiltConfig : InkingConfig{};
     tilt.dynamics.useTilt = tiltConfig != nullptr;
     const size_t n = points.size();
@@ -163,7 +166,7 @@ void RasterDabBuilder::AppendDabInstances(
     const float spacingRatio = std::max(config.spacingRatio, 0.01f);
     const float minStepMm    = std::max(config.minSpacingMm, 1e-3f);
 
-    // Emit initial contact dab at the start of the stroke
+    // The first dab, where the pen touched down. It points along the stroke if there is one yet.
     if (!inoutCursor.emittedFirstDab) {
         const StrokePoint& p0 = points[0];
         float tx = 1.0f;
@@ -188,7 +191,7 @@ void RasterDabBuilder::AppendDabInstances(
         inoutCursor.emittedFirstDab = true;
     }
 
-    if (n < 2) return;
+    if (n < 2) return; // A tap: that was all
 
     const size_t segCount = n - 1;
     for (size_t i = inoutCursor.nextSegmentIndex; i < segCount; ++i) {
@@ -199,6 +202,7 @@ void RasterDabBuilder::AppendDabInstances(
         const float dy = static_cast<float>(pB.y - pA.y);
         const float segLen = std::hypot(dx, dy);
 
+        // Two points on the same spot: no direction, nothing to paint
         if (segLen < 1e-5f) {
             continue;
         }
@@ -211,6 +215,8 @@ void RasterDabBuilder::AppendDabInstances(
         const float baseTravel = inoutCursor.traveledDistanceMm;
         float distAlongSeg = inoutCursor.distanceCarryMm;
         while (distAlongSeg <= segLen) {
+            // t is how far along this piece the dab is, 0 to 1. Everything the pen reported is
+            // blended between the two points.
             const float t = distAlongSeg / segLen;
             const float x        = static_cast<float>(pA.x) + t * dx;
             const float y        = static_cast<float>(pA.y) + t * dy;
@@ -231,6 +237,8 @@ void RasterDabBuilder::AppendDabInstances(
             distAlongSeg += stepMm;
         }
 
+        // Remember where to go on. distAlongSeg is past the end of this piece by the part to carry
+        // over.
         inoutCursor.traveledDistanceMm = baseTravel + segLen;
         inoutCursor.remainingCharge = ComputeRemainingCharge(inoutCursor.traveledDistanceMm, config, material);
         inoutCursor.distanceCarryMm = distAlongSeg - segLen;
@@ -239,6 +247,7 @@ void RasterDabBuilder::AppendDabInstances(
     inoutCursor.nextSegmentIndex = segCount;
 }
 
+// The ready-made media. Settings not mentioned keep their default from RasterBrushConfig.
 RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noexcept {
     RasterBrushConfig cfg{};
     switch (preset) {
@@ -256,7 +265,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.opacityPressure      = 0.85f;
             cfg.grainDepth           = 0.65f;
             cfg.chargeDistanceMm     = 0.0f;
-            cfg.smudgePull           = 0.0f;
             break;
 
         case ProBrushPreset::VineCharcoal:
@@ -273,7 +281,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.opacityPressure      = 0.90f;
             cfg.grainDepth           = 0.82f;
             cfg.chargeDistanceMm     = 0.0f;
-            cfg.smudgePull           = 0.10f;
             break;
 
         case ProBrushPreset::SoftPastel:
@@ -291,7 +298,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.88f;
             cfg.chargeDistanceMm     = 450.0f;
             cfg.minDepletedOpacity   = 0.15f;
-            cfg.smudgePull           = 0.15f;
             break;
 
         case ProBrushPreset::OilFlatBristle:
@@ -309,7 +315,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.45f;
             cfg.chargeDistanceMm     = 280.0f;
             cfg.minDepletedOpacity   = 0.12f;
-            cfg.smudgePull           = 0.25f;
             break;
 
         case ProBrushPreset::AerosolSprayCan:
@@ -327,7 +332,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.25f;
             cfg.chargeDistanceMm     = 0.0f;
             cfg.velocityThinning     = 0.65f;
-            cfg.smudgePull           = 0.0f;
             break;
 
         case ProBrushPreset::WetGouacheMixer:
@@ -345,7 +349,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.25f;
             cfg.chargeDistanceMm     = 420.0f;
             cfg.minDepletedOpacity   = 0.22f;
-            cfg.smudgePull           = 0.65f;
             break;
 
         case ProBrushPreset::AcrylicImpasto:
@@ -362,7 +365,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.30f;
             cfg.chargeDistanceMm     = 360.0f;
             cfg.minDepletedOpacity   = 0.20f;
-            cfg.smudgePull           = 0.18f;
             break;
 
         case ProBrushPreset::WatercolorWash:
@@ -380,7 +382,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.55f;
             cfg.wetEdge              = 0.85f;
             cfg.chargeDistanceMm     = 0.0f;
-            cfg.smudgePull           = 0.30f;
             break;
 
         case ProBrushPreset::DryBrush:
@@ -428,7 +429,6 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
             cfg.grainDepth           = 0.22f;
             cfg.chargeDistanceMm     = 220.0f;
             cfg.minDepletedOpacity   = 0.10f;
-            cfg.smudgePull           = 0.85f;
             break;
 
         case ProBrushPreset::Custom:
@@ -438,6 +438,7 @@ RasterBrushConfig RasterDabBuilder::GetProBrushPreset(ProBrushPreset preset) noe
     return cfg;
 }
 
+// The name to show in a menu
 const char* RasterDabBuilder::GetProBrushPresetName(ProBrushPreset preset) noexcept {
     switch (preset) {
         case ProBrushPreset::HB_Pencil:       return "HB Pencil";

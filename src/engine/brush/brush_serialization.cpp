@@ -50,6 +50,7 @@ struct Ranged {  // A choice from a list, saved as its number. Numbers after `la
 // What is saved. Each function names every field of one struct and hands it to `field`.
 // -------------------------------------------------------------------------------------------------
 
+// The brush itself. Its coats follow in their own parts.
 template <typename F, typename R>
 void BrushFields(F&& field, R& r) {
   field("name", r.name);
@@ -69,6 +70,7 @@ void BrushFields(F&& field, R& r) {
   field("emitsSnow", r.emitsSnow);
 }
 
+// One coat, without its rules and stamps.
 template <typename F, typename C>
 void CoatFields(F&& field, C& c) {
   field("name", c.name);
@@ -105,6 +107,7 @@ void CoatFields(F&& field, C& c) {
   field("nib.roundness", c.nib.roundness);
 }
 
+// One rule.
 template <typename F, typename M>
 void ModulatorFields(F&& field, M& m) {
   field("source", Ranged{m.source, ModulatorSource::InkFlow});
@@ -119,6 +122,7 @@ void ModulatorFields(F&& field, M& m) {
   field("seed", m.seed);
 }
 
+// One line of a stamp shape.
 template <typename F, typename P>
 void PathFields(F&& field, P& p) {
   field("curved", p.curved);
@@ -129,6 +133,7 @@ void PathFields(F&& field, P& p) {
 // Saving: prints a field as "key=value". One function per kind of value.
 // -------------------------------------------------------------------------------------------------
 
+// Prints fields.
 struct Writer {
   std::ostringstream& out;
 
@@ -175,6 +180,7 @@ struct Writer {
 // a value that can't be read, are left as they were.
 // -------------------------------------------------------------------------------------------------
 
+// Fills in fields.
 struct Reader {
   std::string_view key;
   const std::string& value;
@@ -240,6 +246,7 @@ struct Reader {
 
 }  // namespace
 
+// Writes the parts in the order ParseBrush expects: each coat, then its rules, then its stamps.
 std::string SerializeBrush(const Brush& brush) {
   std::ostringstream out;
   // "1.5" and not "1,5", whatever language the computer is set to
@@ -266,6 +273,8 @@ std::string SerializeBrush(const Brush& brush) {
   return out.str();
 }
 
+// Reads line by line. Unknown fields are skipped, so a brush saved by a slightly newer version
+// still loads. A wrong header, or a part without the part it belongs to, gives nothing.
 std::optional<Brush> ParseBrush(std::string_view text) {
   Brush brush;
   // The part of the file we are in, so which struct the next field belongs to
@@ -304,8 +313,8 @@ std::optional<Brush> ParseBrush(std::string_view text) {
       if (paths.size() >= kMaxItems) return std::nullopt;
       paths.emplace_back();
       section = Section::Path;
-      // Anything else is a field of the current part
     } else if (const size_t equals = line.find('='); equals != std::string_view::npos) {
+      // Anything else is a field of the current part
       const std::string value(line.substr(equals + 1));
       const Reader read{line.substr(0, equals), value};
       if (section == Section::Brush)

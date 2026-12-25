@@ -3,7 +3,7 @@
 //
 //   ShapeDefinition (kind, place, size, angle) -> BuildOutline -> points in world mm
 //
-// Lengths are world millimetres, angles radians. x grows to the right and y downwards.
+// Lengths are world millimeters, angles radians. x grows to the right and y downwards.
 
 #ifndef FOLIO_CORE_SHAPE_GEOMETRY_HPP_
 #define FOLIO_CORE_SHAPE_GEOMETRY_HPP_
@@ -15,6 +15,8 @@
 
 namespace Folio {
 
+// The kinds of shape the library can draw. RecognizedShapeType (shape_types.hpp) is what the
+// recognizer answers with; each answer is drawn as one of these.
 enum class ShapeKind : uint8_t {
   None = 0,
   Line,
@@ -46,6 +48,7 @@ struct ShapeDefinition {
   std::vector<Point2D> unitPoints;
   std::vector<std::vector<Point2D>> unitHoles;  // Areas left empty, in the same box
 
+  // True if it has an inside that can be filled: everything except a line.
   [[nodiscard]] bool IsClosed() const noexcept {
     return kind != ShapeKind::Line && kind != ShapeKind::None;
   }
@@ -85,14 +88,14 @@ inline void TranslateShape(ShapeDefinition& s, double dx, double dy) noexcept {
   s.center.y += dy;
 }
 
-// Stretches the shape about its centre, along its own width and height
+// Stretches the shape about its center, along its own width and height
 inline void ScaleShape(ShapeDefinition& s, double sx, double sy) noexcept {
   s.width *= sx;
   s.height *= sy;
   s.cornerRadiusMm *= sx < sy ? sx : sy;
 }
 
-// Turns the shape about its centre
+// Turns the shape about its center
 inline void RotateShape(ShapeDefinition& s, double radians) noexcept { s.rotationRad += radians; }
 
 }  // namespace Folio

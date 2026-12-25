@@ -1,3 +1,9 @@
+// Fills a closed outline: with triangles for solid color and gradients, with lines for hatches,
+// with dots for the dotted pattern. Also finds the loop that a hand-drawn stroke makes.
+//
+// Turning an outline into triangles is done by the libtess2 library, which copes with outlines that
+// cross themselves.
+
 #include "pipelines/fill/ink_fill.hpp"
 
 #include <algorithm>
@@ -6,17 +12,22 @@
 
 #include <tesselator.h>
 
+#include "core/segment_math.hpp"
+
 namespace Folio {
 namespace {
 
+// Frees a libtess2 object when it goes out of scope, so none can leak
 struct TessDeleter {
     void operator()(TESStesselator* t) const noexcept { tessDeleteTess(t); }
 };
 using TessPtr = std::unique_ptr<TESStesselator, TessDeleter>;
 
-/// Runs libtess2 over a boundary and its holes. Coordinates are made relative to the first point,
-/// because libtess2 works in float and canvas coordinates can be large. Holes must wind against the
-/// loop for the non-zero rule, which is how FindFillRegion returns them.
+// Runs libtess2 over an outline and its holes. Returns null when there is nothing to fill.
+//
+// Points are made relative to the first one, because libtess2 uses 32-bit floats and those lose
+// precision far from the origin. With the NonZero rule a hole must run the other way round from the
+// outline; FindFillRegion returns them like that.
 TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType, FillHoles holes = {}) {
     if (loop.size() < 3) return nullptr;
     TessPtr tess(tessNewTess(nullptr));
@@ -40,7 +51,8 @@ TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType
     return tess;
 }
 
-/// A strip along each boundary, fading to transparent outwards
+// Adds a thin strip along every border that fades to transparent, which hides the jagged edge of
+// the triangles
 void AppendFeather(std::span<const Point2D> loop, FillRule rule, uint32_t color, double widthMm, FillMesh& out,
                    FillHoles holes = {}) {
     const TessPtr tess = Tessellate(loop, rule, TESS_BOUNDARY_CONTOURS, holes);
@@ -49,26 +61,32 @@ void AppendFeather(std::span<const Point2D> loop, FillRule rule, uint32_t color,
     const TESSindex* contours = tessGetElements(tess.get());
     for (int c = 0; c < tessGetElementCount(tess.get()); ++c) {
         const int first = contours[2 * c], count = contours[2 * c + 1];
+        // Fewer than three points enclose nothing
         if (count < 3) continue;
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
+        // Each border point becomes two: one on the edge in full color, one just outside,
+        // transparent
         for (int i = 0; i < count; ++i) {
             const TESSreal* prev = v + 2 * (first + (i + count - 1) % count);
             const TESSreal* cur = v + 2 * (first + i);
             const TESSreal* next = v + 2 * (first + (i + 1) % count);
-            // Outward is to the right of travel: outer contours run counter-clockwise, holes clockwise
+            // The direction pointing out of the shape: to the right of travel, because libtess2
+            // runs outer borders counter-clockwise and holes clockwise
             const auto normal = [](const TESSreal* a, const TESSreal* b) {
                 const double dx = b[0] - a[0], dy = b[1] - a[1];
                 const double len = std::max(1e-9, std::hypot(dx, dy));
                 return Point2D{dy / len, -dx / len};
             };
             const Point2D n0 = normal(prev, cur), n1 = normal(cur, next);
-            // Miter, limited so a sharp corner does not spike
+            // At a corner the strip must reach farther to stay equally wide. This is limited so a
+            // sharp corner does not grow a spike.
             const double scale = widthMm / std::max(0.5, 1.0 + n0.x * n1.x + n0.y * n1.y);
             const float x = static_cast<float>(cur[0] + loop[0].x), y = static_cast<float>(cur[1] + loop[0].y);
             out.vertices.push_back({x, y, color});
             out.vertices.push_back({x + static_cast<float>((n0.x + n1.x) * scale),
                                     y + static_cast<float>((n0.y + n1.y) * scale), 0u});
         }
+        // Two triangles join each pair of points to the next
         for (int i = 0; i < count; ++i) {
             const uint32_t a = base + 2 * i, b = base + 2 * ((i + 1) % count);
             out.indices.insert(out.indices.end(), {a, a + 1, b, b, a + 1, b + 1});
@@ -76,6 +94,7 @@ void AppendFeather(std::span<const Point2D> loop, FillRule rule, uint32_t color,
     }
 }
 
+// Blends two packed colors, t = 0 gives a and 1 gives b
 uint32_t MixPremultiplied(uint32_t a, uint32_t b, double t) {
     uint32_t out = 0;
     for (int shift = 0; shift < 32; shift += 8) {
@@ -85,7 +104,8 @@ uint32_t MixPremultiplied(uint32_t a, uint32_t b, double t) {
     return out;
 }
 
-/// Splits every triangle into n*n, so that a curved colour ramp has vertices to follow
+// Splits every triangle into n x n smaller ones. The GPU blends color evenly across a triangle, so
+// a round gradient needs many small ones to look round.
 void Subdivide(FillMesh& mesh, double maxEdgeMm) {
     double longest = 0.0;
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
@@ -95,7 +115,8 @@ void Subdivide(FillMesh& mesh, double maxEdgeMm) {
         }
     }
     const int triangles = static_cast<int>(mesh.indices.size() / 3);
-    // One count for all triangles, so neighbours share the same edge points and leave no cracks
+    // All triangles are split by the same number, so neighbours share their edge points and no
+    // cracks show. Limited to about 40,000 triangles in total.
     const int n = std::clamp(static_cast<int>(std::ceil(longest / std::max(maxEdgeMm, 1e-3))), 1,
                              std::max(1, static_cast<int>(std::sqrt(40000.0 / std::max(1, triangles)))));
     if (n == 1) return;
@@ -103,6 +124,7 @@ void Subdivide(FillMesh& mesh, double maxEdgeMm) {
     for (int t = 0; t < triangles; ++t) {
         const FillVertex a = mesh.vertices[mesh.indices[3 * t]], b = mesh.vertices[mesh.indices[3 * t + 1]],
                          c = mesh.vertices[mesh.indices[3 * t + 2]];
+        // Place points in rows across the triangle. Each is a mix of the corners a, b and c.
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
         for (int j = 0; j <= n; ++j) {
             for (int i = 0; i <= n - j; ++i) {
@@ -111,6 +133,7 @@ void Subdivide(FillMesh& mesh, double maxEdgeMm) {
                                         static_cast<float>((a.y * wa + b.y * wb + c.y * wc) / n), a.colorRgba});
             }
         }
+        // Index of point i in row j. Rows get one point shorter each time.
         const auto at = [&](int i, int j) { return base + static_cast<uint32_t>(j * (n + 1) - j * (j - 1) / 2 + i); };
         for (int j = 0; j < n; ++j) {
             for (int i = 0; i < n - j; ++i) {
@@ -122,12 +145,15 @@ void Subdivide(FillMesh& mesh, double maxEdgeMm) {
     mesh = std::move(out);
 }
 
-/// Calls span(u0, u1, row, place) for every stretch inside the loop, along parallel lines at angleRad
+// Draws parallel lines at angleRad across the outline and calls span(start, end, row, place) for
+// each stretch that is inside. start and end are distances along the line, and place(u) turns such
+// a distance into a canvas point.
 template <typename Span>
 void ScanFill(std::span<const Point2D> loop, FillHoles holes, FillRule rule, double angleRad, double spacingMm,
               Span&& span) {
     const double c = std::cos(angleRad), s = std::sin(angleRad);
-    std::vector<Point2D> r; // x along the lines, y across them
+    // Turn the outline so the lines run flat, which makes finding the crossings simple
+    std::vector<Point2D> r; // The turned outline: x along the lines, y across them
     double lo = 1e18, hi = -1e18;
     for (const auto& p : loop) {
         r.push_back({p.x * c + p.y * s, -p.x * s + p.y * c});
@@ -135,15 +161,17 @@ void ScanFill(std::span<const Point2D> loop, FillHoles holes, FillRule rule, dou
         hi = std::max(hi, r.back().y);
     }
     const double spacing = std::max(spacingMm, (hi - lo) / 2000.0); // bounds the work on huge shapes
-    const double middle = 0.5 * (lo + hi);                          // centred, so it moves with the shape
+    const double middle = 0.5 * (lo + hi);                          // centered, so it moves with the shape
     const int first = static_cast<int>(std::ceil((lo - middle) / spacing));
     const int last = static_cast<int>(std::floor((hi - middle) / spacing));
+    // Turns a point back to where it was on the canvas
     const auto place = [&](double u, double v) { return Point2D{u * c - v * s, u * s + v * c}; };
 
     std::vector<std::pair<double, int>> hits;
     for (int row = first; row <= last; ++row) {
         const double v = middle + row * spacing;
         if (std::min(v - lo, hi - v) < 0.2 * spacing) continue; // a line along the edge would stick out
+        // Collect where this line crosses the outline and the holes, and in which direction
         hits.clear();
         const auto cross = [&](Point2D a, Point2D b) {
             if ((a.y <= v) == (b.y <= v)) return;
@@ -155,6 +183,8 @@ void ScanFill(std::span<const Point2D> loop, FillHoles holes, FillRule rule, dou
             for (size_t i = 0; i < hole.size(); ++i) cross(turned(hole[i]), turned(hole[(i + 1) % hole.size()]));
         }
         std::sort(hits.begin(), hits.end());
+        // Go along the line from crossing to crossing. The fill rule says whether the stretch after
+        // each one is inside.
         int winding = 0, crossings = 0;
         double start = 0.0;
         bool inside = false;
@@ -170,11 +200,11 @@ void ScanFill(std::span<const Point2D> loop, FillHoles holes, FillRule rule, dou
     }
 }
 
-/// Where segments p1-p2 and p3-p4 cross
+// Whether the lines p1-p2 and p3-p4 cross. If they do, `at` is the spot.
 bool SegmentsCross(Point2D p1, Point2D p2, Point2D p3, Point2D p4, Point2D& at) {
     const double dx = p2.x - p1.x, dy = p2.y - p1.y, ex = p4.x - p3.x, ey = p4.y - p3.y;
     const double denom = dx * ey - dy * ex;
-    if (std::abs(denom) < 1e-12) return false;
+    if (std::abs(denom) < 1e-12) return false; // Parallel
     const double t = ((p3.x - p1.x) * ey - (p3.y - p1.y) * ex) / denom;
     const double u = ((p3.x - p1.x) * dy - (p3.y - p1.y) * dx) / denom;
     if (t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0) return false;
@@ -182,15 +212,17 @@ bool SegmentsCross(Point2D p1, Point2D p2, Point2D p3, Point2D p4, Point2D& at) 
     return true;
 }
 
+// Distance from p to the line a-b. `nearest` is the closest spot on the line.
 double DistanceToSegment(Point2D p, Point2D a, Point2D b, Point2D& nearest) {
     const double dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
-    const double t = len2 > 1e-12 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0, 1.0) : 0.0;
+    const double t = NearestOnSegment(p.x - a.x, p.y - a.y, dx, dy, len2);
     nearest = {a.x + t * dx, a.y + t * dy};
     return std::hypot(p.x - nearest.x, p.y - nearest.y);
 }
 
 } // namespace
 
+// Appends to `out`, so several outlines can share one mesh
 bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
                     double featherMm, FillHoles holes) {
     const TessPtr tess = Tessellate(loop, rule, TESS_POLYGONS, holes);
@@ -209,11 +241,7 @@ bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premu
     return true;
 }
 
-void AppendFillFeather(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, double widthMm,
-                       FillMesh& out, FillHoles holes) {
-    if (widthMm > 0.0) AppendFeather(loop, rule, premulColorRgba, widthMm, out, holes);
-}
-
+// Chooses the way to draw each infill type. A new infill type is added here.
 bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm,
                FillHoles holes) {
     out.Clear();
@@ -224,6 +252,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
 
     if (style.type == InfillType::Solid) return TessellateFill(loop, rule, color, out.mesh, featherMm, holes);
 
+    // The box around the outline; its middle is where a radial gradient starts
     Point2D lo{1e18, 1e18}, hi{-1e18, -1e18};
     for (const auto& p : loop) {
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
@@ -236,6 +265,8 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
         const bool radial = style.type == InfillType::RadialGradient;
         const Point2D middle{0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)};
         const double dx = std::cos(angle), dy = std::sin(angle);
+        // How far the outline reaches: along the gradient direction for linear, from the middle for
+        // radial
         double from = 1e18, to = -1e18, radius = 1e-6;
         for (const auto& p : loop) {
             from = std::min(from, p.x * dx + p.y * dy);
@@ -245,8 +276,9 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
         if (radial) Subdivide(out.mesh, radius / 10.0);
         if (featherMm > 0.0) AppendFeather(loop, rule, kInk, featherMm, out.mesh, holes);
         const uint32_t end = PackPremultipliedGpuColor(style.color2);
+        // Color every point by where it lies between the start and end color
         for (auto& v : out.mesh.vertices) {
-            if (v.colorRgba == 0u) continue;
+            if (v.colorRgba == 0u) continue; // The transparent side of the feather
             const double t = radial ? std::hypot(v.x - middle.x, v.y - middle.y) / radius
                                     : (v.x * dx + v.y * dy - from) / std::max(1e-9, to - from);
             v.colorRgba = MixPremultiplied(color, end, std::clamp(t, 0.0, 1.0));
@@ -254,14 +286,17 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
         return true;
     }
 
-    // Hatches and dots
+    // Hatches and dots. Sizes left at 0 are chosen from the outline width.
     const double width = style.lineWidthMm > 0.0 ? style.lineWidthMm : std::max(0.25, style.outlineWidthMm * 0.35);
     const double spacing = style.spacingMm > 0.0 ? style.spacingMm : std::max(2.5, width * 6.0);
     const float radius = static_cast<float>(0.5 * width);
+    // Lines are drawn opaque and made see-through as one layer (lineOpacity), so crossings do not
+    // get darker
     ColorRgba opaque = style.color;
     out.lineOpacity = static_cast<float>(opaque.a) / 255.0f;
     opaque.a = 255;
     const uint32_t ink = PackPremultipliedGpuColor(opaque);
+    // Adds one line with round ends. A line of no length is a dot.
     const auto emit = [&](Point2D a, Point2D b, float r) {
         out.lines.push_back(CapsuleInstance{CapsuleVec2(static_cast<float>(a.x), static_cast<float>(a.y)),
                                             CapsuleVec2(static_cast<float>(b.x), static_cast<float>(b.y)),
@@ -271,6 +306,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
     if (style.type == InfillType::HatchDots) {
         const float dot = static_cast<float>(width);
         ScanFill(loop, holes, rule, angle, spacing, [&](double u0, double u1, int row, const auto& place) {
+            // Every other row is moved half a step, so the dots do not form columns
             const double shift = (row & 1) ? 0.5 * spacing : 0.0;
             for (double u = std::ceil((u0 + dot - shift) / spacing) * spacing + shift; u <= u1 - dot; u += spacing) {
                 emit(place(u), place(u), dot);
@@ -292,6 +328,7 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
     return !out.lines.empty();
 }
 
+// Adds up the areas of the triangles, which gives the right answer for self-crossing outlines too
 double FillArea(std::span<const Point2D> loop, FillRule rule) {
     FillMesh mesh;
     if (!TessellateFill(loop, rule, 0u, mesh)) return 0.0;
@@ -304,6 +341,7 @@ double FillArea(std::span<const Point2D> loop, FillRule rule) {
     return area;
 }
 
+// Counts how often a line going right from the point crosses the outline
 bool PointInFill(std::span<const Point2D> loop, Point2D point, FillRule rule) {
     int winding = 0, crossings = 0;
     for (size_t i = 0; i < loop.size(); ++i) {
@@ -316,9 +354,12 @@ bool PointInFill(std::span<const Point2D> loop, Point2D point, FillRule rule) {
     return rule == FillRule::EvenOdd ? (crossings & 1) != 0 : winding != 0;
 }
 
+// Tries the three ways a stroke can close, in order: the ends meet, the stroke crosses itself, or
+// one end stops just short of another part. The longest loop found wins.
 bool FindFillLoop(std::span<const StrokePoint> stroke, double gapMm, std::vector<Point2D>& outLoop, double minAreaMm2) {
     std::vector<Point2D> p;
     std::vector<double> along; // arc length up to each point
+    // Copy the stroke without repeated points
     for (const auto& s : stroke) {
         if (!p.empty() && std::hypot(s.x - p.back().x, s.y - p.back().y) < 1e-4) continue;
         along.push_back(p.empty() ? 0.0 : along.back() + std::hypot(s.x - p.back().x, s.y - p.back().y));
@@ -328,17 +369,19 @@ bool FindFillLoop(std::span<const StrokePoint> stroke, double gapMm, std::vector
 
     std::vector<Point2D> best;
     double bestLength = 0.0;
+    // Keeps the loop when it is the longest so far and not too small
     const auto consider = [&](std::vector<Point2D> loop, double length) {
         if (length <= bestLength || FillArea(loop) < minAreaMm2) return;
         best = std::move(loop);
         bestLength = length;
     };
 
-    // The ends meet
+    // 1. The ends meet, so the whole stroke is the loop
     if (std::hypot(p.back().x - p.front().x, p.back().y - p.front().y) <= gapMm) {
         consider(p, along.back());
     } else {
-        // It crosses itself: keep what lies between the two passes, preferring the longest
+        // 2. It crosses itself: keep what lies between the two passes. i is the earlier piece and j
+        //    the later one, searched from the end so the longest loop is found first.
         size_t bi = 0, bj = 0;
         Point2D at, bestAt;
         double span = 0.0;
@@ -358,11 +401,13 @@ bool FindFillLoop(std::span<const StrokePoint> stroke, double gapMm, std::vector
             loop.insert(loop.end(), p.begin() + bi + 1, p.begin() + bj + 1);
             consider(std::move(loop), span);
         }
-        // An end stops just short of another part of the stroke (like the tail of a "6")
+        // 3. One end stops just short of another part of the stroke, like the tail of a "6"
         for (const bool fromEnd : {false, true}) {
             const Point2D tip = fromEnd ? p.back() : p.front();
             for (size_t i = 0; i + 1 < p.size(); ++i) {
-                const size_t k = fromEnd ? i : p.size() - 2 - i; // farthest along the stroke first
+                const size_t k = fromEnd ? i : p.size() - 2 - i; // Farthest along the stroke first
+                // How far along the stroke the two spots are. Close together, they are just the end
+                // of the stroke itself and not a loop.
                 const double away = fromEnd ? along.back() - along[k + 1] : along[k];
                 Point2D nearest;
                 if (away < 4.0 * gapMm || DistanceToSegment(tip, p[k], p[k + 1], nearest) > gapMm) continue;

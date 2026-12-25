@@ -13,6 +13,7 @@
 
 namespace Folio {
 
+// The fast path for ordinary pens.
 void CapsuleBuilder::BuildCapsuleInstances(std::span<const StrokePoint> points, uint32_t colorRgba,
                                            std::vector<CapsuleInstance>& outInstances,
                                            size_t fromSegment) {
@@ -43,6 +44,7 @@ void CapsuleBuilder::BuildCapsuleInstances(std::span<const StrokePoint> points, 
   for (size_t i = fromSegment; i < count; ++i) outInstances[i] = capsule(points[i], points[i + 1]);
 }
 
+// Cuts the line into dashes and dots.
 void CapsuleBuilder::BuildPatternedCapsules(std::span<const StrokePoint> points, uint32_t colorRgba,
                                             StrokePattern pattern,
                                             std::vector<CapsuleInstance>& outInstances,

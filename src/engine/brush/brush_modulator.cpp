@@ -41,6 +41,8 @@ float PartOfWave(float x) {
 // The rules
 // -------------------------------------------------------------------------------------------------
 
+// All the rules of one coat at one point. Called for every point of every frame, so it allocates
+// nothing.
 EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(const BrushCoatSpec& coat,
                                                          const PointContext& ctx) noexcept {
   // Start from the coat's own settings
@@ -74,7 +76,7 @@ EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(const BrushCoatSpec& co
     const float value = bias + amplitude * wave;
 
     // Scales multiply, offsets and shifts add. The limits keep a rule from producing a size below
-    // zero, or a colour that does not exist.
+    // zero, or a color that does not exist.
     switch (mod.target) {
       case ModulatorTarget::RadiusScale:
         res.radiusScale = std::max(0.01f, res.radiusScale * value);
@@ -108,6 +110,7 @@ EvaluatedMods ModulatorEvaluator::EvaluateCoatModulators(const BrushCoatSpec& co
   return res;
 }
 
+// Step 1: picks the measurement out of the context.
 float ModulatorEvaluator::GetSourceValue(ModulatorSource src, const PointContext& ctx) noexcept {
   // clang-format off
   switch (src) {
@@ -128,6 +131,7 @@ float ModulatorEvaluator::GetSourceValue(ModulatorSource src, const PointContext
   return 0.0f;
 }
 
+// Step 2: the curve. Each case says what shape it has; the ranges are listed at ModulatorWaveform.
 float ModulatorEvaluator::EvaluateWaveform(ModulatorWaveform wf, float angle, float waves,
                                            const PointContext& ctx, uint32_t seed) noexcept {
   switch (wf) {
@@ -193,14 +197,16 @@ float ModulatorEvaluator::EvaluateWaveform(ModulatorWaveform wf, float angle, fl
 }
 
 // -------------------------------------------------------------------------------------------------
-// Colour
+// Color
 // -------------------------------------------------------------------------------------------------
 
+// Hue and lightness cannot be changed in red, green and blue directly, so the color goes to HSL and
+// back.
 ColorRgba ModulatorEvaluator::ComputeCoatColor(const BrushCoatSpec& coat, ColorRgba baseColor,
                                                float hueShift, float lightnessShift,
                                                float& outAlpha) noexcept {
   ColorRgba color = coat.colorMode == CoatColorMode::FixedColor ? coat.fixedColor : baseColor;
-  // The opposite hue is half way round the colour wheel
+  // The opposite hue is half way round the color wheel
   if (coat.colorMode == CoatColorMode::InvertBase) hueShift += 180.0f;
 
   // Skip the conversion if nothing changes: this runs for every point
@@ -214,7 +220,7 @@ ColorRgba ModulatorEvaluator::ComputeCoatColor(const BrushCoatSpec& coat, ColorR
   return color;
 }
 
-// Hue is an angle on the colour wheel: 0 red, 120 green, 240 blue.
+// Hue is an angle on the color wheel: 0 red, 120 green, 240 blue.
 void ModulatorEvaluator::RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l) noexcept {
   const float r = static_cast<float>(rgb.r) / 255.0f;
   const float g = static_cast<float>(rgb.g) / 255.0f;
@@ -235,7 +241,7 @@ void ModulatorEvaluator::RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l
 
   s = l > 0.5f ? delta / (2.0f - maxVal - minVal) : delta / (maxVal + minVal);
 
-  // The strongest colour gives the third of the wheel, the other two the place within it
+  // The strongest color gives the third of the wheel, the other two the place within it
   if (maxVal == r) {
     hDeg = 60.0f * std::fmod((g - b) / delta, 6.0f);
   } else if (maxVal == g) {
@@ -246,6 +252,7 @@ void ModulatorEvaluator::RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l
   if (hDeg < 0.0f) hDeg += 360.0f;
 }
 
+// The way back. s and l outside 0 to 1 are clamped, so a rule cannot produce an impossible color.
 ColorRgba ModulatorEvaluator::HslToRgb(float hDeg, float s, float l, uint8_t a) noexcept {
   // Any angle is allowed: bring it back to 0 to 360
   hDeg = std::fmod(hDeg, 360.0f);
@@ -253,11 +260,11 @@ ColorRgba ModulatorEvaluator::HslToRgb(float hDeg, float s, float l, uint8_t a) 
   s = std::clamp(s, 0.0f, 1.0f);
   l = std::clamp(l, 0.0f, 1.0f);
 
-  const float c = (1.0f - std::abs(2.0f * l - 1.0f)) * s;  // The strongest colour
+  const float c = (1.0f - std::abs(2.0f * l - 1.0f)) * s;  // The strongest color
   const float x = c * (1.0f - std::abs(std::fmod(hDeg / 60.0f, 2.0f) - 1.0f));  // The second
   const float m = l - c * 0.5f;  // Added to all three to reach the lightness
 
-  // The wheel has six parts, each with its own strongest and second colour
+  // The wheel has six parts, each with its own strongest and second color
   float r = 0.0f, g = 0.0f, b = 0.0f;
   if (hDeg < 60.0f) {
     r = c, g = x;
@@ -285,6 +292,7 @@ ColorRgba ModulatorEvaluator::HslToRgb(float hDeg, float s, float l, uint8_t a) 
 // A stroke is drawn again every frame, so its "random" parts must come out the same each time.
 // -------------------------------------------------------------------------------------------------
 
+// Each whole number gets its own random value: used for single stamps, such as pencil specks.
 float ModulatorEvaluator::Hash1D(uint32_t index, uint32_t seed) noexcept {
   // Scramble the bits, with constants from MurmurHash3, so that neighbours come out unrelated
   uint32_t h = index * 0x85ebca6bu ^ seed;
@@ -294,6 +302,7 @@ float ModulatorEvaluator::Hash1D(uint32_t index, uint32_t seed) noexcept {
   return static_cast<float>(h & 0x00FFFFFFu) / static_cast<float>(0x00FFFFFFu);
 }
 
+// Values close together give results close together: used for uneven edges.
 float ModulatorEvaluator::Noise1D(float x, uint32_t seed) noexcept {
   // A random value at every whole number, and a smooth curve from one to the next
   const int i = static_cast<int>(std::floor(x));

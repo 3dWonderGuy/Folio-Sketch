@@ -16,6 +16,7 @@ double Distance(const StrokePoint& a, const StrokePoint& b) {
 
 }  // namespace
 
+// A tap gives the modeler too little to work with, so its dot is made here.
 void InkStrokeFinisher::ResolveSingleTapEdgeCase(const std::vector<StylusInputPoint>& rawInputs,
                                                  float tapWidth, std::vector<StrokePoint>& points) {
   if (rawInputs.empty()) return;
@@ -39,6 +40,7 @@ void InkStrokeFinisher::ResolveSingleTapEdgeCase(const std::vector<StylusInputPo
   if (length < kNoMovementMm) points.resize(1);
 }
 
+// Only ever makes the line thinner.
 void InkStrokeFinisher::ApplyTailTaper(const InkingConfig& config, const Brush& brush,
                                        std::vector<StrokePoint>& points) {
   const auto& dynamics = config.dynamics;
@@ -71,6 +73,7 @@ void InkStrokeFinisher::ApplyTailTaper(const InkingConfig& config, const Brush& 
   }
 }
 
+// Made when the host needs them, not stored with the stroke, to save memory.
 std::vector<Segment1D> InkStrokeFinisher::BuildCollisionSegments(
     const std::vector<StrokePoint>& points) {
   std::vector<Segment1D> segments;

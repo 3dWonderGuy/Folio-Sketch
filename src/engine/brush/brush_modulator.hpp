@@ -6,8 +6,7 @@
  * CapsuleBuilder::BuildBrushInstances measures each point into a PointContext, asks
  * EvaluateCoatModulators for the changes there, and draws the coat with them:
  *
- *   PointContext (pressure 0.8, speed 40, ...) -> the coat's rules -> EvaluatedMods (1.2x wider,
- * ...)
+ *   PointContext (pressure 0.8, speed 40) -> the coat's rules -> EvaluatedMods (1.2x wider)
  */
 
 #include <cstdint>
@@ -46,6 +45,7 @@ struct EvaluatedMods {
   float depth = 0.0f;
 };
 
+// Runs a coat's rules. Only static functions: nothing is remembered between points.
 class ModulatorEvaluator {
   // The measurement a rule asks for.
   [[nodiscard]] static float GetSourceValue(ModulatorSource src, const PointContext& ctx) noexcept;
@@ -60,19 +60,20 @@ class ModulatorEvaluator {
   [[nodiscard]] static EvaluatedMods EvaluateCoatModulators(const BrushCoatSpec& coat,
                                                             const PointContext& ctx) noexcept;
 
-  // The coat's colour with a hue and lightness change. outAlpha receives its opacity, 0 to 1.
+  // The coat's color with a hue and lightness change. outAlpha receives its opacity, 0 to 1.
   [[nodiscard]] static ColorRgba ComputeCoatColor(const BrushCoatSpec& coat, ColorRgba baseColor,
                                                   float hueShift, float lightnessShift,
                                                   float& outAlpha) noexcept;
 
-  // Colour as hue (degrees), saturation and lightness (both 0 to 1), and back.
+  // Color as hue (degrees), saturation and lightness (both 0 to 1), and back.
   static void RgbToHsl(ColorRgba rgb, float& hDeg, float& s, float& l) noexcept;
   static ColorRgba HslToRgb(float hDeg, float s, float l, uint8_t a = 255) noexcept;
 
   // Repeatable randomness: the same input and seed always give the same number.
   static float Noise1D(float x, uint32_t seed) noexcept;  // Smooth, -1 to 1
+  // Unrelated from one to the next, 0 to 1
   static float Hash1D(uint32_t index,
-                      uint32_t seed) noexcept;  // Unrelated from one to the next, 0 to 1
+                      uint32_t seed) noexcept;
 };
 
 }  // namespace Folio

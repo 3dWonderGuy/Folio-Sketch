@@ -131,10 +131,12 @@ bool Update(sm::StrokeModeler& modeler, sm::Input::EventType type, const StylusI
 
 }  // namespace
 
+// The modeler cannot be used until UpdateConfig has given it settings.
 InkPhysicsBridge::InkPhysicsBridge() : m_modeler(std::make_unique<sm::StrokeModeler>()) {}
 
 InkPhysicsBridge::~InkPhysicsBridge() = default;
 
+// Fills in the modeler's settings, one group per function above.
 void InkPhysicsBridge::UpdateConfig(const InkingConfig& config) {
   sm::StrokeModelParams params;
   SetSpring(config, params);
@@ -148,6 +150,7 @@ void InkPhysicsBridge::UpdateConfig(const InkingConfig& config) {
 
   // Reset with settings applies them
   if (!m_modeler->Reset(params).ok()) {
+    // Refused. The prediction has the most settings to get wrong, so try without it.
     params.prediction_params = sm::StrokeEndPredictorParams{};
     (void)m_modeler->Reset(params);
   }
@@ -156,6 +159,7 @@ void InkPhysicsBridge::UpdateConfig(const InkingConfig& config) {
 // Fails only before the first UpdateConfig, and then there is nothing to forget
 void InkPhysicsBridge::Reset() { (void)m_modeler->Reset(); }
 
+// Down, move and up differ only in the event type.
 bool InkPhysicsBridge::ProcessTouchDown(const StylusInputPoint& pt,
                                         std::vector<sm::Result>& outResults) {
   return Update(*m_modeler, sm::Input::EventType::kDown, pt, outResults);
@@ -171,6 +175,7 @@ bool InkPhysicsBridge::ProcessTouchUp(const StylusInputPoint& pt,
   return Update(*m_modeler, sm::Input::EventType::kUp, pt, outResults);
 }
 
+// The modeler works on a copy of its state, so asking does not disturb the stroke.
 bool InkPhysicsBridge::Predict(std::vector<sm::Result>& outPredictions) {
   outPredictions.clear();
   return m_modeler->Predict(outPredictions).ok() && !outPredictions.empty();

@@ -1,10 +1,6 @@
 #pragma once
-/**
- * =========================================================================================
- * @file ink_ribbon_corner.hpp
- * @brief Ribbon Rail Corner Evaluation, Miter Clamping, and Arc Sweeping
- * =========================================================================================
- */
+// Corners of a stroke outline: where the two edges go at each point where the stroke bends. Not for
+// use outside pipelines/vector/.
 
 #include "core/ink_stroke_data.hpp"
 #include "pipelines/vector/ink_generator.hpp"
@@ -14,20 +10,15 @@
 namespace Folio {
 namespace InkInternal {
 
-/**
- * @brief Appends pt to sidePts if Euclidean distance from previous vertex >= 1e-5 mm.
- */
+// Adds a point to an edge, unless it is on top of the last one
 void PushMonotonic(std::vector<Point2D>& sidePts, Point2D pt);
 
-/**
- * @brief Pops overshooting interior corner vertices before appending the terminal cap.
- */
+// Adds the last point of an edge, first removing points that reach past it. (tX, tY) is the
+// direction the stroke ends in.
 void PushTerminalCap(std::vector<Point2D>& sidePts, Point2D pt, double tX, double tY);
 
-/**
- * @brief Processes an interior stroke corner, evaluating bisector miters, circular arcs,
- *        or polygonal nib facets, and appends boundary vertices to leftPts and rightPts.
- */
+// Adds the edge points for one bend to leftPts and rightPts. sIn is the piece of centerline before
+// the point, sOut the piece after it.
 void ProcessCorner(const StrokePoint& pt,
                    CapType capType,
                    const SegmentInfo& sIn,

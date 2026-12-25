@@ -1,9 +1,9 @@
 #pragma once
-/**
- * @file src/pipelines/fill/ink_fill.hpp
- * @brief Filling closed outlines: finding the loop a stroke makes, and turning a loop into triangles.
- *        Renderer independent. All units are world millimetres.
- */
+// Fills a closed outline with color, a gradient, hatch lines or dots, and finds the closed loop
+// that a single stroke makes.
+//
+// The result is triangles and capsules that any renderer can draw. For an area closed off by
+// several strokes together, see region_fill.hpp. All units are world millimeters.
 
 #include <cstdint>
 #include <span>
@@ -13,45 +13,42 @@
 
 namespace Folio {
 
+// Which parts count as inside when an outline crosses itself
 enum class FillRule : uint8_t {
-    NonZero = 0, ///< Everything the outline winds around (a pentagram fills completely)
-    EvenOdd      ///< Alternates on each crossing (a pentagram has an empty middle)
+    NonZero = 0, // Everything the outline winds around (a pentagram fills completely)
+    EvenOdd      // Alternates on each crossing (a pentagram has an empty middle)
 };
 
+// One corner of a triangle
 struct FillVertex {
     float x = 0.0f, y = 0.0f;
-    uint32_t colorRgba = 0; ///< Premultiplied, packed like CapsuleInstance::colorRgba
+    uint32_t colorRgba = 0; // Premultiplied, packed like CapsuleInstance::colorRgba
 };
 
+// A list of triangles
 struct FillMesh {
     std::vector<FillVertex> vertices;
-    std::vector<uint32_t> indices; ///< Three per triangle; triangles never overlap
+    std::vector<uint32_t> indices; // Three per triangle; triangles never overlap
     void Clear() noexcept {
         vertices.clear();
         indices.clear();
     }
 };
 
-/**
- * @brief Appends the triangles of a closed outline to `out`.
- * @param loop       Boundary, concave or self-crossing; the closing point is implied.
- * @param featherMm  Width of a fading border for anti-aliasing. Use about one screen pixel when
- *                   the fill has no outline over its edge, 0 otherwise.
- * @return false when the loop encloses nothing.
- */
+// Appends the triangles of a closed outline to `out`. Returns false when it encloses nothing.
+//
+// `loop` may be hollow or cross itself; the last point joins the first by itself. `featherMm` is
+// the width of a soft fading border: use about one screen pixel when nothing is drawn over the
+// edge, and 0 when an outline covers it.
 bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, FillMesh& out,
                     double featherMm = 0.0, std::span<const std::vector<Point2D>> holes = {});
 
-/// Appends only the fading border that featherMm adds in TessellateFill
-void AppendFillFeather(std::span<const Point2D> loop, FillRule rule, uint32_t premulColorRgba, double widthMm,
-                       FillMesh& out, std::span<const std::vector<Point2D>> holes = {});
-
-/// Everything needed to draw one InfillStyle: triangles for solid and gradient fills,
-/// capsules for hatch lines and dots
+// Everything needed to draw one InfillStyle: triangles for solid and gradient fills, capsules for
+// hatch lines and dots
 struct FillGeometry {
     FillMesh mesh;
-    std::vector<CapsuleInstance> lines; ///< Opaque colour
-    float lineOpacity = 1.0f;           ///< Draw `lines` as one layer at this opacity, so crossings stay even
+    std::vector<CapsuleInstance> lines; // Opaque color
+    float lineOpacity = 1.0f;           // Draw `lines` as one layer at this opacity, so crossings stay even
     void Clear() noexcept {
         mesh.Clear();
         lines.clear();
@@ -59,29 +56,26 @@ struct FillGeometry {
     }
 };
 
-/// Further boundaries inside a loop that are left empty
+// Borders inside a loop whose insides stay empty
 using FillHoles = std::span<const std::vector<Point2D>>;
 
-/// Replaces `out`. featherMm softens the edge of a fill that has no outline (see TessellateFill).
+// Builds the fill for one outline and style. Replaces `out`. Returns false when there is nothing to
+// draw. featherMm softens the edge of a solid or gradient fill (see TessellateFill).
 bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0,
                FillHoles holes = {});
 
-/// Area the loop encloses under the fill rule
+// Area the loop encloses, mm2
 [[nodiscard]] double FillArea(std::span<const Point2D> loop, FillRule rule = FillRule::NonZero);
 
+// Whether a point is inside the loop, for example to select a shape by tapping its fill
 [[nodiscard]] bool PointInFill(std::span<const Point2D> loop, Point2D point, FillRule rule = FillRule::NonZero);
 
-/**
- * @brief The closed region a single stroke makes, if any.
- *
- * A stroke closes when its ends come within gapMm of each other, when one end comes that close to
- * an earlier part of the stroke, or when it crosses itself. Tails sticking out are trimmed. The result
- * is always bounded, so a fill cannot spill over the canvas.
- *
- * @param gapMm     Use about max(1, stroke width).
- * @param outLoop   The boundary, unchanged when nothing is found.
- * @param minAreaMm2 Smaller regions are ignored.
- */
+// The closed area a single stroke makes, if any. Returns false, leaving outLoop alone, when there
+// is none.
+//
+// A stroke closes when its ends come within gapMm of each other, when one end comes that close to
+// an earlier part, or when it crosses itself. Loose tails are cut off. Use about max(1, stroke
+// width) for gapMm. Loops smaller than minAreaMm2 are ignored.
 bool FindFillLoop(std::span<const StrokePoint> stroke, double gapMm, std::vector<Point2D>& outLoop,
                   double minAreaMm2 = 4.0);
 

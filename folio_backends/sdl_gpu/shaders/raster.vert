@@ -4,7 +4,7 @@ layout(location = 0) in vec2 aQuadPos;
 layout(location = 1) in vec2 aCenter;
 layout(location = 2) in vec2 aRadiusAngle; // (radius, angleRad)
 layout(location = 3) in vec4 aColor;
-layout(location = 4) in vec3 aBrushAttrs;  // (hardness, grainDepth, smudgePull)
+layout(location = 4) in vec3 aBrushAttrs;  // (hardness, grainDepth, unused)
 
 layout(set = 1, binding = 0) uniform Canvas {
     vec4 uTransform; // (panX, panY, zoom, unused)

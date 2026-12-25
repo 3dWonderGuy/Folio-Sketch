@@ -1,10 +1,6 @@
 #pragma once
-/**
- * =========================================================================================
- * @file src/pipelines/vector/ink_generator_internal.hpp
- * @brief Internal Nib Geometry, Support Offsets, and Cap Tracing Primitives
- * =========================================================================================
- */
+// The pen-tip helpers that the InkGenerator source files share. Not for use outside
+// pipelines/vector/. The code is in ink_generator_caps.cpp.
 
 #include "pipelines/vector/ink_generator.hpp"
 #include <vector>
@@ -18,29 +14,23 @@
 namespace Folio {
 namespace InkInternal {
 
-/**
- * @brief Constructs the 2D polygon vertices defining the physical shape of a pen nib.
- */
+// The corners of a pen tip around (0, 0), for a stroke of radius r
 std::vector<Point2D> GetNibVertices(CapType capType, double r);
 
-/**
- * @brief Computes extreme boundary offsets (outLeft, outRight) for a given nib and segment normal.
- */
+// Where the two edges of the stroke lie, measured from the centerline. (nx, ny) is the direction
+// straight across the stroke, length 1.
 void GetRibbonOffsets(CapType capType, double r, double nx, double ny,
                       Point2D& outLeft, Point2D& outRight);
 
-/**
- * @brief Traces a smooth rounded endcap arc between startPt and endPt bowing in direction (ux, uy).
- */
+// Draws a round end from startPt to endPt, bulging in the direction (ux, uy)
 void TraceRoundCap(InkPath& path,
                    const StrokePoint& center,
                    const Point2D& startPt,
                    const Point2D& endPt,
                    double ux, double uy);
 
-/**
- * @brief Traces oriented polygon endcap facets for Square and Chisel nibs.
- */
+// Draws a square or chisel end from startPt to endPt, following the corners of the pen tip on the
+// side of (ux, uy)
 void TracePolygonCap(InkPath& path,
                      const StrokePoint& center,
                      const Point2D& startPt,

@@ -2,7 +2,7 @@
 // The defaults are tuned for handwriting with a stylus, so most apps change very little.
 //
 // These settings belong to the pen hardware and the hand. How a particular line looks (width,
-// colour, coats) belongs to the Brush instead: engine/brush/brush.hpp.
+// color, coats) belongs to the Brush instead: engine/brush/brush.hpp.
 //
 // The parts follow a stroke from pen down to pen up:
 //   calibration    cleans up the raw pressure
@@ -21,6 +21,8 @@
 
 namespace Folio {
 
+// All the settings together. InkingConfig{} holds the defaults, so an app sets only what it wants
+// to change.
 struct InkingConfig {
   // -------------------------------------------------------------------------------------------
   // Raw pen pressure, 0 to 1

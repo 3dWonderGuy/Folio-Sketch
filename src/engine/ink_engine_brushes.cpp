@@ -118,6 +118,7 @@ std::vector<Segment1D> InkEngine::BuildHitTestSegments(const std::vector<StrokeP
   return InkStrokeFinisher::BuildCollisionSegments(points);
 }
 
+// Builds the stroke's capsules to measure them, so keep the result instead of asking every frame.
 BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points, const Brush& brush,
                                             const InkingConfig* tiltConfig) {
   // A box around both round ends of every capsule
@@ -135,6 +136,7 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
   return box;
 }
 
+// Two ways: the clean edge of the line where possible, else the outline of every capsule.
 InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, const Brush& brush,
                                      const InkingConfig* tiltConfig, CapType capType,
                                      bool isClosedShape) {

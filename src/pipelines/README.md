@@ -1,32 +1,21 @@
-# FolioSketch Output Pipelines (`src/pipelines`)
+# Pipelines (`src/pipelines`)
 
-After `src/engine` smooths raw stylus telemetry and evaluates dynamic stroke radii, the resulting `StrokePoint` stream can be fed into any of Folio-Sketch's three specialized output pipelines:
+A finished or live stroke is a list of points with a width. Each folder turns such a list into
+something that can be drawn or exported.
 
-```
-Modeled StrokePoint Stream (x, y, radius, pressure, tilt)
-                        │
-       ┌────────────────┼────────────────┐
-       ▼                ▼                ▼
-  [ capsule ]      [ vector ]       [ raster ]
-```
+| Folder | Gives | Used for |
+|---|---|---|
+| [`capsule/`](./capsule/) | Capsules: short lines with round ends | All ink on screen, live and stored |
+| [`fill/`](./fill/) | Triangles, or lines and dots | Filled shapes, and the paint bucket |
+| [`vector/`](./vector/) | An outline | SVG, PDF and the clipboard |
+| [`raster/`](./raster/) | Dabs: small stamps of paint | Experimental painting brushes |
 
----
+None of them keeps anything between calls. Apps normally reach capsules, outlines and dabs through
+`InkEngine`; the fill functions are called directly.
 
-### 1. [`capsule/`](./capsule/) — Real-Time GPU SDF Capsule Pipeline
-* **What it produces:** `std::vector<CapsuleInstance>` & `GpuShapeInstance` (32-byte instanced PODs).
-* **How it works:** Emits one analytical capsule per segment $(P_A, P_B, r_A, r_B)$. The GPU fragment shader evaluates the exact Signed Distance Field (SDF) with sub-pixel antialiasing.
-* **Best for:** Ultra-low-latency live inking (< 0.05 ms), note-taking, drafting, and infinite-zoom canvases.
+## Fill
 
----
-
-### 2. [`vector/`](./vector/) — 2D Vector Outline & Export Pipeline
-* **What it produces:** `InkPath` (watertight 2D polygon contours, patterns, and hatching infills).
-* **How it works:** Sweeps analytical nib profiles (Round, Chisel, Square) along the stroke centerline with miter/bevel/arc corner resolution.
-* **Best for:** Resolution-independent SVG, PDF, ThorVG, and Blend2D vector export.
-
----
-
-### 3. [`raster/`](./raster/) — Procreate-Style Dab & Smudge Pipeline
-* **What it produces:** `std::vector<RasterDabInstance>` (32-byte instanced stamp descriptors).
-* **How it works:** Walks the stroke curve by arc length ($\Delta s = \text{spacing} \times \text{diameter}$) with continuous cross-frame carry-over, emitting oriented stamps with scatter, paper grain modulation, and wet canvas smudge pickup weights.
-* **Best for:** Digital painting, chalk/charcoal/airbrush textures, and wet pixel smudging on FBO canvas layers.
+| File | What it does |
+|---|---|
+| `fill/ink_fill.hpp` | Fills an outline you already have: solid, gradient, hatched or dotted |
+| `fill/region_fill.hpp` | The paint bucket: finds the closed area around a tapped point |

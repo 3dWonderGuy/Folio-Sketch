@@ -123,6 +123,7 @@ using WovenStrand = std::vector<WovenStamp>;
 // other: the first stamp of every strand, lowest first, then the second of every strand, and so on.
 // The strands are the last thing in `pieces`. Empties `strands`.
 void WeaveStrands(std::vector<WovenStrand>& strands, std::vector<CapsuleInstance>& pieces) {
+  // The capsules of one stamp: from begin up to, not including, end.
   struct Range {
     size_t begin, end;
     float depth;
@@ -211,6 +212,8 @@ void EmitStamp(const StampShape& shape, CapsuleVec2 center, CapsuleVec2 dir, Cap
 // Painting
 // -------------------------------------------------------------------------------------------------
 
+// Draws one stroke with one brush: measures it once, then paints each coat. Lives only for that
+// call.
 class BrushPainter {
   // One place on the line, with everything measured there.
   struct Spot {
@@ -323,6 +326,7 @@ class BrushPainter {
     return spot;
   }
 
+  // Works out the look: the rules first, then thickness, place and color.
   Look LookAt(const BrushCoatSpec& coat, const Spot& spot) const {
     Look look;
     look.mods = ModulatorEvaluator::EvaluateCoatModulators(coat, spot.context);
@@ -526,6 +530,7 @@ class BrushPainter {
 
 }  // namespace
 
+// The way in. The steps are listed at the top of this file.
 void CapsuleBuilder::BuildBrushInstances(std::span<const StrokePoint> points, const Brush& brush,
                                          double currentTimeSec,
                                          std::vector<CapsuleInstance>& outInstances,

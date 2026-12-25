@@ -21,6 +21,7 @@ namespace Folio {
 
 namespace sm = ink::stroke_model;
 
+// Stops the modeler's clock while the pen rests, so that a pause does not draw a hook.
 bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out) {
   // A pen that stops mid-stroke lets the modeler's spring carry the tip back onto it, and leaving
   // again from there draws a hook. So the modeler only sees the first few milliseconds of a pause.
@@ -62,6 +63,7 @@ bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out)
   return feed;
 }
 
+// Turns the modeler's output into the line: speed, turn, width, then the point is added.
 void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
   // One pen sample can give several points: the modeler fills in between them
   for (const sm::Result& res : results) {
@@ -137,6 +139,7 @@ void InkEngine::UpdateTurnAngle(const sm::Result& res) {
   m_hasHeading = true;
 }
 
+// One modeler point as ink. Also used for predicted points, so both get their width the same way.
 StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
   // The modeler gives tilt as one angle and a direction; we keep it along x and y
   float tiltX = 0.0f;
@@ -170,6 +173,7 @@ StrokePoint InkEngine::ToStrokePoint(const sm::Result& res) const {
                      penTimeSec);
 }
 
+// Between minWidthMultiplier and maxWidthMultiplier times the brush width.
 float InkEngine::WidthForPressure(float pressure) const noexcept {
   const auto& dynamics = m_evalConfig.dynamics;
   // Without pressure the line is simply the brush width

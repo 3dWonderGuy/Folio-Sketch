@@ -1,3 +1,6 @@
+// Outlines of unbroken lines (InkGenerator::BuildSolidRibbon): prepares the points, lays an edge
+// along each side, and joins the edges into one closed loop.
+
 #include "pipelines/vector/ink_generator.hpp"
 #include "ink_generator_internal.hpp"
 #include "pipelines/vector/ink_stroke_filter.hpp"
@@ -13,44 +16,21 @@ using namespace Folio::InkInternal;
 
 namespace {
 
-// =============================================================================
-// CORE SINGLE RIBBON BUILDER (Open ribbon or closed polygon loop)
-// =============================================================================
-
-/**
- * @brief Constructs a continuous 2D closed polygon boundary enclosing a single unbroken stroke.
- *
- * Algorithm Workflow:
- * 1. Segments: Computes unit tangents (ux, uy), normals (nx, ny), and chord lengths between adjacent points.
- * 2. Corners: At each interior joint Pi, evaluates turn angle. Computes miter bevels or smooth arc joins
- *    connecting incoming and outgoing rail offsets.
- * 3. Self-Intersection Defense: When stroke radius R > turn radius of curvature, the inner rail
- *    crosses backward over itself creating a "swallowtail" loop defect. PruneSwallowtailLoops detects
- *    and removes these local self-intersections.
- * 4. Boundary Contours:
- *    - Closed Polygons: Emits an outer loop (CW) followed by an inner hole loop (CCW) for non-zero winding fill.
- *    - Open Strokes: Traces forward along the left rail, caps the tail (left -> right), traces backward
- *      along the right rail, and caps the head (right -> left), forming a single continuous closed boundary.
- *
- * @param cleanPts Filtered centerline vertices with radii.
- * @param capType Terminal cap style for open strokes.
- * @param isClosedPolygon True if generating a closed vector shape (e.g. rectangle, polygon).
- * @param outLeftPts Optional output container for left rail points (used by debugger).
- * @param outRightPts Optional output container for right rail points (used by debugger).
- * @param outRetrogradeIndices Optional output container for retrograde anomaly indices.
- * @return Closed InkPath ready for non-zero winding rasterization.
- */
+// Builds the outline from points that are already cleaned up.
+//
+// An open stroke becomes one loop: forwards along the left edge, around the end, back along the
+// right edge, and around the start. A closed shape becomes two loops running in opposite
+// directions, so a renderer that uses the non-zero rule leaves the middle empty.
 InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
                           CapType capType,
-                          bool isClosedPolygon,
-                          std::vector<Point2D>* outLeftPts = nullptr,
-                          std::vector<Point2D>* outRightPts = nullptr,
-                          std::vector<size_t>* outRetrogradeIndices = nullptr) {
+                          bool isClosedPolygon) {
     InkPath path;
     if (cleanPts.empty()) return path;
     if (cleanPts.size() == 1) return InkGenerator::TraceCap(cleanPts[0], capType);
 
     const size_t N = cleanPts.size();
+    // A ring needs at least three corners, plus the first one repeated at the end. M is the number
+    // of different corners.
     bool isClosed = isClosedPolygon && (N >= 4) &&
                     (std::hypot(cleanPts.back().x - cleanPts.front().x,
                                 cleanPts.back().y - cleanPts.front().y) < 1e-4);
@@ -65,9 +45,7 @@ InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
     rightPts.reserve(N * 2);
 
     if (isClosed) {
-        // ---------------------------------------------------------------------
-        // CLOSED POLYGON LOOP (Seamless ring without terminal endcaps)
-        // ---------------------------------------------------------------------
+        // Closed shape: every point is a bend, and the first one follows the last
         for (size_t i = 0; i < M; ++i) {
             const auto& sIn  = (i == 0) ? segs[M - 1] : segs[i - 1];
             const auto& sOut = segs[i];
@@ -79,34 +57,23 @@ InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
 
         if (leftPts.empty() || rightPts.empty()) return path;
 
-        // Outer contour (CW)
+        // The left edge forwards
         path.move_to(leftPts[0].x, leftPts[0].y);
         for (size_t i = 1; i < leftPts.size(); ++i) {
             path.line_to(leftPts[i].x, leftPts[i].y);
         }
         path.close();
 
-        // Inner contour in reverse winding direction (CCW)
+        // The right edge backwards
         path.move_to(rightPts.back().x, rightPts.back().y);
         for (size_t i = rightPts.size() - 1; i > 0; --i) {
             path.line_to(rightPts[i - 1].x, rightPts[i - 1].y);
         }
         path.close();
-
-        if (outRetrogradeIndices) {
-            outRetrogradeIndices->clear();
-        }
-
-        if (outLeftPts) *outLeftPts = leftPts;
-        if (outRightPts) *outRightPts = rightPts;
         return path;
     }
 
-    // -------------------------------------------------------------------------
-    // OPEN STROKE RIBBON (Honors endcaps at P0 and P_{N-1})
-    // -------------------------------------------------------------------------
-
-    // Start point P0
+    // Open stroke. The first point: one position on each side.
     {
         Point2D offL0, offR0;
         GetRibbonOffsets(capType, std::max(0.0f, cleanPts[0].r), segs[0].nx, segs[0].ny, offL0, offR0);
@@ -114,12 +81,12 @@ InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
         rightPts.push_back({ cleanPts[0].x + offR0.x, cleanPts[0].y + offR0.y });
     }
 
-    // Interior vertices Pi (i = 1 .. N - 2)
+    // Every point in between is a bend
     for (size_t i = 1; i < N - 1; ++i) {
         ProcessCorner(cleanPts[i], capType, segs[i - 1], segs[i], leftPts, rightPts);
     }
 
-    // End point P_{N-1}
+    // The last point
     {
         const auto& lastSeg = segs.back();
         Point2D offL_end, offR_end;
@@ -131,32 +98,19 @@ InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
         PushTerminalCap(rightPts, endR, lastSeg.ux, lastSeg.uy);
     }
 
-    // Prune local swallowtail self-intersection loops caused by turn radius R < r
+    // Cut out the loops that an edge makes in tight bends
     PruneSwallowtailLoops(leftPts);
     PruneSwallowtailLoops(rightPts);
 
-    if (outRetrogradeIndices) {
-        outRetrogradeIndices->clear();
-        auto leftRetro = DetectRetrogradeSteps(leftPts, segs, /*isRight=*/false);
-        auto rightRetro = DetectRetrogradeSteps(rightPts, segs, /*isRight=*/true);
-        outRetrogradeIndices->insert(outRetrogradeIndices->end(), leftRetro.begin(), leftRetro.end());
-        outRetrogradeIndices->insert(outRetrogradeIndices->end(), rightRetro.begin(), rightRetro.end());
-    }
+    if (leftPts.empty() || rightPts.empty()) return path;
 
-    if (leftPts.empty() || rightPts.empty()) {
-        if (outLeftPts) *outLeftPts = leftPts;
-        if (outRightPts) *outRightPts = rightPts;
-        return path;
-    }
-
-    // Extrude single continuous closed contour with head/tail endcaps
+    // Join it all into one loop: left edge, end cap, right edge backwards, start cap
     path.move_to(leftPts[0].x, leftPts[0].y);
 
     for (size_t i = 1; i < leftPts.size(); ++i) {
         path.line_to(leftPts[i].x, leftPts[i].y);
     }
 
-    // Tail Cap: leftPts.back() -> rightPts.back() around cleanPts.back()
     const auto& lastSeg = segs.back();
     InkGenerator::TraceCap(path, cleanPts.back(), leftPts.back(), rightPts.back(), capType, /*isTail=*/true, lastSeg.ux, lastSeg.uy);
 
@@ -166,38 +120,15 @@ InkPath BuildSingleRibbon(const std::vector<StrokePoint>& cleanPts,
         }
     }
 
-    // Head Cap: rightPts[0] -> leftPts[0] around cleanPts.front()
     InkGenerator::TraceCap(path, cleanPts.front(), leftPts[0], rightPts[0], capType, /*isTail=*/false, -segs[0].ux, -segs[0].uy);
 
     path.close();
-
-    if (outLeftPts) *outLeftPts = leftPts;
-    if (outRightPts) *outRightPts = rightPts;
     return path;
 }
 
 } // namespace
 
-// =============================================================================
-// CONTINUOUS SOLID RIBBON TESSELLATION (Public Entry Point)
-// =============================================================================
-
-/**
- * @brief Top-level ribbon generator for continuous solid strokes and closed vector shapes.
- *
- * Pipeline Stages:
- * 1. Filtering: Removes micro-jitter and sub-pixel duplicate vertices (< 1e-4 mm).
- * 2. Radius Regularization: Enforces maximum slope |dr/ds| <= 0.7 to avoid sharp discontinuous flares.
- * 3. Closed Shape Processing: If isClosedPolygon is requested, ensures the first and last vertices meet.
- * 4. Hairpin Turn Splitting: When a stroke executes an abrupt 180° reversal (acute angle < 40°),
- *    continuous ribbon miter solvers produce overlapping artifacts. The stroke is split into sub-ribbons
- *    at each hairpin vertex and combined seamlessly.
- *
- * @param pts Raw centerline points from the physics/smoothing engine.
- * @param capType Nib profile (Round, Chisel, Square).
- * @param isClosedPolygon True if generating a closed vector shape.
- * @return Closed InkPath geometry.
- */
+// Prepares the points and passes them to BuildSingleRibbon
 InkPath InkGenerator::BuildSolidRibbon(const std::vector<StrokePoint>& pts, CapType capType, bool isClosedPolygon) {
     if (pts.empty()) {
         return InkPath{};
@@ -207,17 +138,18 @@ InkPath InkGenerator::BuildSolidRibbon(const std::vector<StrokePoint>& pts, CapT
         return TraceCap(pts[0], capType);
     }
 
-    // 1. Point Pre-Filtering & Decimation
+    // 1. Drop the points that add nothing
     std::vector<StrokePoint> cleanPts = StrokeFilter::PreFilterPoints(pts);
 
+    // A stroke that hardly moved is a tap
     if (cleanPts.size() <= 1) {
         return TraceCap(cleanPts.empty() ? pts[0] : cleanPts[0], capType);
     }
 
-    // 2. Regularize radius rate-of-change: |dr/ds| <= maxSlope
+    // 2. Soften sudden width changes
     StrokeFilter::RegularizeRadiusSlope(cleanPts);
 
-    // 3. Closed Polygon Handling
+    // 3. A closed shape must end where it began. Dropping points can have removed that last one.
     if (isClosedPolygon) {
         if (cleanPts.size() >= 3) {
             if (std::hypot(cleanPts.back().x - cleanPts.front().x,
@@ -228,10 +160,8 @@ InkPath InkGenerator::BuildSolidRibbon(const std::vector<StrokePoint>& pts, CapT
         return BuildSingleRibbon(cleanPts, capType, true);
     }
 
-    // 4. Open Stroke Ribbon Generation
-    // We rely on ProcessCorner (clamped miter + adaptive outer arc) and
-    // PruneSwallowtailLoops to cleanly sweep turns of any angle without cutting
-    // the stroke into separate overlapping sub-ribbons.
+    // An open stroke is one piece, whatever its bends: ProcessCorner and PruneSwallowtailLoops
+    // handle even a line that turns straight back
     return BuildSingleRibbon(cleanPts, capType, false);
 }
 

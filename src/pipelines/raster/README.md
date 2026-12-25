@@ -1,16 +1,17 @@
-# Raster Dab & Paint Simulation Pipeline (`src/pipelines/raster`)
+# Raster dabs (`src/pipelines/raster`)
 
-This pipeline implements a Procreate-style stamp/dab emitter (`RasterDabBuilder`) that walks modeled stroke curves by arc length ($\Delta s = \text{spacingRatio} \times \text{diameter}$) and outputs tightly packed 32-byte `RasterDabInstance` descriptors for GPU FBO painting, bristle anisotropy, paint depletion, and canvas smudging.
+Experimental. Paints a stroke as many small stamps ("dabs") close together, the way painting apps
+do, for media with texture: charcoal, pastel, oil, watercolor. Ordinary pens do not use it.
 
----
+| File | What it does |
+|---|---|
+| `ink_raster.hpp` | One dab (`RasterDabInstance`, 32 bytes), the brush settings, and `RasterDabBuilder` |
+| `ink_raster_builder.cpp` | Walks along the stroke and puts down the dabs; the built-in media |
 
-### Files
+- `BuildDabInstances` makes the dabs of a whole stroke.
+- `AppendDabInstances` adds only the new ones while drawing. A `RasterWalkCursor` remembers where the
+  last call stopped.
+- `GetProBrushPreset` gives the settings of a built-in medium.
 
-* **`ink_raster.hpp`**:
-  - `RasterDabInstance` (32-byte POD): Stamp center $(x, y)$, radius, rotation angle, premultiplied RGBA8 color, edge hardness, paper grain depth, and canvas smudge pull weight.
-  - `ProBrushPreset`: 11 built-in pro media presets (`HB_Pencil`, `VineCharcoal`, `SoftPastel`, `OilFlatBristle`, `AcrylicImpasto`, `WatercolorWash`, `DryBrush`, `AerosolSprayCan`, `PaintSplatter`, `WetGouacheMixer`, `PaletteKnife`).
-  - `RasterBrushConfig`: Controls tip silhouette (`RasterTipShape`), spacing ratio, anisotropy (`aspectRatio`), tilt spread (`tiltSpreadMultiplier`), paint reservoir charge (`chargeDistanceMm`, `minDepletedOpacity`), per-dab jitters (`sizeJitter`, `opacityJitter`, `hueJitterDeg`, `lightnessJitter`), watercolor `wetEdge`, and `smudgePull`.
-  - `RasterWalkCursor`: Carries sub-segment arc-length remainder and `remainingCharge` across frames for seamless $O(1)$ live drawing.
-* **`ink_raster_builder.cpp`**:
-  - Implements full-stroke (`BuildDabInstances`) and incremental live-stroke (`AppendDabInstances`) dab generation coupled with `SurfaceMaterial` tooth/drag and `StylusDynamics::MeasureTilt`.
-  - Implements `GetProBrushPreset` and `GetProBrushPresetName`.
+How the paper feels comes from `SurfaceMaterial` (`core/surface_material.hpp`). A renderer for the
+dabs is in `folio_backends/`.

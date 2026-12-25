@@ -55,6 +55,7 @@ struct FinishedStrokeData {
   std::vector<StrokePoint> modeledPoints;  // The final centerline
 };
 
+// See the top of this file for how a stroke goes through it.
 class InkEngine {
  private:
   // -------------------------------------------------------------------------------------------
@@ -158,11 +159,12 @@ class InkEngine {
   // pause does not draw a hook. Returns false if the modeler should not get it at all.
   bool ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out);
 
-  // Pen down and pen moves.
+  // Pen down and pen moves: restart the wait for a shape snap, and note that the guess is out of
+  // date.
   void RestartHold(double worldX, double worldY, double timeSec) noexcept;
   void MarkPredictionDirty() noexcept;
 
-  // Pen up.
+  // Pen up: hands over a shape as it is, or tidies a freehand line.
   FinishedStrokeData FinishSnappedStroke();
   void CleanUpFinishedPoints(std::vector<StrokePoint>& points) const;
 
@@ -179,7 +181,8 @@ class InkEngine {
   // The line width in mm for this pressure, before tilt and speed.
   [[nodiscard]] float WidthForPressure(float pressure) const noexcept;
 
-  // Applies the pen's movement since the snap to the shape.
+  // Applies the pen's movement since the snap to the shape, then builds its outline and capsules
+  // again.
   void AdjustSnappedShape(double worldX, double worldY);
   void RedrawSnappedShape();
   void RebuildLiveCapsules() noexcept;
@@ -189,7 +192,7 @@ class InkEngine {
   // 0 to 1: how much of the predicted tail the bend of the line leaves.
   [[nodiscard]] float TailShareForTurn() const noexcept;
 
-  // Bring the cached data above up to date.
+  // Bring the cached data above up to date: the ink, the guessed points, and the guess as capsules.
   void SyncLiveCapsules() const;
   void ComputePredictedPoints() const;
   void BuildPredictedCapsules() const;
@@ -229,6 +232,7 @@ class InkEngine {
   //   zoomScale  how far the view is zoomed in
   void BeginStroke(double worldX, double worldY, float pressure, double timeSec, const Brush& brush,
                    float zoomScale = 1.0f, float tiltX = 0.0f, float tiltY = 0.0f);
+  // The same, from a pen sample.
   void BeginStroke(const StylusInputPoint& sample, const Brush& brush, float zoomScale = 1.0f) {
     BeginStroke(sample.x, sample.y, sample.pressure, sample.timestampSec, brush, zoomScale,
                 sample.tiltX, sample.tiltY);
@@ -264,6 +268,7 @@ class InkEngine {
   // a pen that stops sends no events. True if a tail was removed, so the screen needs redrawing.
   bool DropStalePrediction(double nowSec) noexcept;
 
+  // True from BeginStroke until the stroke is finished or cancelled.
   [[nodiscard]] bool IsStrokeActive() const noexcept { return m_isStrokeActive; }
   [[nodiscard]] const Brush& GetActiveBrush() const noexcept { return m_activeBrush; }
 
@@ -312,7 +317,7 @@ class InkEngine {
   // Recognizes the stroke and snaps it if it is a shape. The result's type is None if not.
   ShapeRecognitionResult SnapStroke();
 
-  // Snaps to a shape you choose. Further pen movement resizes and rotates it around its centre
+  // Snaps to a shape you choose. Further pen movement resizes and rotates it around its center
   // (for a line, the end follows the pen).
   bool SnapToShape(const ShapeDefinition& shape);
 
@@ -322,6 +327,7 @@ class InkEngine {
   // Moves the snapped shape, for example with a second finger.
   void MoveSnappedShape(double dxMm, double dyMm);
 
+  // True once the freehand ink was replaced, by a shape or by your own points.
   [[nodiscard]] bool IsStrokeSnapped() const noexcept { return m_isSnapped; }
   // kind is None unless the stroke was snapped to a shape.
   [[nodiscard]] const ShapeDefinition& GetSnappedShape() const noexcept { return m_snapShape; }
@@ -332,6 +338,7 @@ class InkEngine {
 
   // With this engine's settings.
   [[nodiscard]] ShapeRecognitionResult RecognizeShape(const std::vector<StrokePoint>& points) const;
+  // With settings you pass in; needs no engine.
   [[nodiscard]] static ShapeRecognitionResult RecognizeShape(const std::vector<StrokePoint>& points,
                                                              const InkingConfig& config);
 
@@ -339,6 +346,7 @@ class InkEngine {
   // Brushes
   // -------------------------------------------------------------------------------------------
 
+  // The brushes that come with the library: all of them, for a menu, or one.
   [[nodiscard]] static std::vector<Brush> GetBuiltInBrushPresets();
   [[nodiscard]] static Brush GetBrushPreset(BrushPreset preset);
 
@@ -391,7 +399,7 @@ class InkEngine {
                                                  CapType capType = CapType::Round,
                                                  bool isClosedShape = false);
 
-  // A colour in the form capsules carry: premultiplied alpha, packed into 32 bits.
+  // A color in the form capsules carry: premultiplied alpha, packed into 32 bits.
   [[nodiscard]] static uint32_t PackGpuColor(ColorRgba color) noexcept {
     return PackPremultipliedGpuColor(color);
   }

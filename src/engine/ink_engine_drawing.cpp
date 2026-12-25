@@ -76,7 +76,9 @@ void FadeTail(std::vector<CapsuleInstance>& capsules, ColorRgba color, float fad
 
 }  // namespace
 
-// These three build on demand. They are const for the caller; the cached lists are mutable.
+// The getters build on demand. They are const for the caller; the cached lists are mutable.
+//
+// The ink so far. Costs almost nothing if nothing changed since the last call.
 std::span<const CapsuleInstance> InkEngine::LiveCapsuleSpan(double nowSec) const noexcept {
   // An animated brush changes as time passes, even when no sample arrives
   if (m_activeBrush.isAnimated || m_activeBrush.settlingDurationSec > 0.0f) {
@@ -90,16 +92,19 @@ std::span<const CapsuleInstance> InkEngine::LiveCapsuleSpan(double nowSec) const
   return m_liveCapsules;
 }
 
+// The guessed tail. Empty for a brush with effects, which has it in the live capsules.
 std::span<const CapsuleInstance> InkEngine::PredictedCapsuleSpan() const noexcept {
   BuildPredictedCapsules();
   return m_predictedCapsules;
 }
 
+// Built together with the live capsules, so bring those up to date first.
 std::span<const uint32_t> InkEngine::LiveCoatEnds() const noexcept {
   SyncLiveCapsules();
   return m_liveCoatEnds;
 }
 
+// Decides between the cheap way (a plain line that only grows) and rebuilding the whole stroke.
 bool InkEngine::HasLiveEffects() const noexcept {
   // Dashes and dots are drawn plain, as is a brush with no coats
   const Brush& brush = m_activeBrush;
@@ -114,11 +119,14 @@ bool InkEngine::HasLiveEffects() const noexcept {
          coat.opacityScale != 1.0f || coat.hueOffsetDeg != 0.0f || coat.lightnessOffset != 0.0f;
 }
 
+// The guess as points, for hosts that draw it themselves.
 const std::vector<StrokePoint>& InkEngine::GetPredictedPoints() const noexcept {
   ComputePredictedPoints();
   return m_predictedPointsBuffer;
 }
 
+// Four ways to build, by brush: with effects, a dot, a pattern, or a plain line. Only the last can
+// keep the capsules it already has.
 void InkEngine::SyncLiveCapsules() const {
   // Nothing changed since the last call: what is cached is still right
   if (!m_capsulesDirty) return;
@@ -147,7 +155,7 @@ void InkEngine::SyncLiveCapsules() const {
     return;
   }
 
-  // The GPU wants one packed number, with the colour already multiplied by its alpha
+  // The GPU wants one packed number, with the color already multiplied by its alpha
   const uint32_t color = PackPremultipliedGpuColor(m_activeBrush.color);
   if (m_liveModeledPoints.size() == 1) {  // A dot
     CapsuleBuilder::BuildCapsuleInstances(m_liveModeledPoints, color, m_liveCapsules);
@@ -221,6 +229,8 @@ float InkEngine::TailShareForTurn() const noexcept {
   return static_cast<float>(std::clamp(1.0 - bend / threshold, 0.0, 1.0));
 }
 
+// Makes the guess. In order: reasons not to guess, ask the modeler, cut the tail to a sensible
+// length, narrow its tip.
 void InkEngine::ComputePredictedPoints() const {
   // Work the tail out once per change, however often it is asked for. Every early return below
   // leaves it empty.
@@ -284,6 +294,7 @@ void InkEngine::ComputePredictedPoints() const {
   }
 }
 
+// The guess, ready to draw.
 void InkEngine::BuildPredictedCapsules() const {
   // Same idea as above, for the capsules of the tail
   if (!m_predictedCapsulesDirty) return;

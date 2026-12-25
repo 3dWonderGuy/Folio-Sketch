@@ -19,6 +19,7 @@
 
 namespace Folio {
 
+// Only static functions: it remembers nothing between drawings.
 class ShapeRecognizer {
  public:
   // The shape the points look like. type is None if the recognizer is not sure enough, and the

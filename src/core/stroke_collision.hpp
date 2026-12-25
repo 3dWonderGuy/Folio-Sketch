@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/ink_stroke_data.hpp"
+#include "core/segment_math.hpp"
 
 namespace Folio {
 
@@ -39,7 +40,9 @@ struct Vec2 {
   }
   [[nodiscard]] constexpr Vec2 operator*(double s) const noexcept { return {x * s, y * s}; }
 
+  // Above 0 if both point roughly the same way, 0 at a right angle, below 0 if they are opposed.
   [[nodiscard]] constexpr double Dot(const Vec2& o) const noexcept { return x * o.x + y * o.y; }
+  // The length squared. Comparing squares avoids a slow square root.
   [[nodiscard]] constexpr double LengthSq() const noexcept { return x * x + y * y; }
 };
 
@@ -68,8 +71,7 @@ class StrokeCollisionEngine {
     const detail::Vec2 along = detail::Vec2(p1) - detail::Vec2(p0);
     const detail::Vec2 to_q = detail::Vec2(q) - detail::Vec2(p0);
     const double length_sq = along.LengthSq();
-    double t = 0.0;  // Stays 0 for a segment of no length
-    if (length_sq > 1e-9) t = std::clamp(to_q.Dot(along) / length_sq, 0.0, 1.0);
+    const double t = NearestOnSegment(to_q.x, to_q.y, along.x, along.y, length_sq);
 
     const detail::Vec2 nearest = detail::Vec2(p0) + along * t;
     const double dist_sq = (detail::Vec2(q) - nearest).LengthSq();
@@ -143,14 +145,6 @@ class StrokeCollisionEngine {
     double distSq = 0.0;      // Squared distance from the circle's center to it, mm^2
   };
 
-  // For a stroke that is a single dot (a period, a tap). width is its diameter.
-  // The dot counts as at least 0.2 mm in reach, so a tiny one can still be picked.
-  [[nodiscard]] static bool HitTestPoint(const Point2D& p, float width, double qx, double qy,
-                                         double query_radius) noexcept {
-    const double reach = std::max(0.2, width * 0.5 + query_radius);
-    return (detail::Vec2(p) - detail::Vec2(qx, qy)).LengthSq() <= reach * reach;
-  }
-
   // Circle at (qx, qy) against a whole stroke. For a tap, or an eraser that has just touched down.
   [[nodiscard]] static SegmentHit HitTestStroke(const std::vector<Segment1D>& segments, double qx,
                                                 double qy, double query_radius) noexcept {
@@ -210,6 +204,8 @@ class StrokeSlicer {
     double t2 = -1.0;
   };
 
+  // Solves where the line enters and leaves the circle. `crosses` is false if it misses, or if the
+  // segment has no length.
   [[nodiscard]] static CircleCrossing FindCircleCrossing(const Point2D& p0, const Point2D& p1,
                                                          const detail::Vec2& center,
                                                          double radius) noexcept {

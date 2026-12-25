@@ -618,6 +618,56 @@ int main() {
         std::cout << "  ✓ Snapped shapes: the brush is kept, the freehand line only if asked." << std::endl;
     }
 
+    // Reshaping after a snap: a moved line still ends at the pen, and a shape snapped after your own
+    // points has the width of those points
+    {
+        Folio::InkEngine engine;
+        const auto draw = [&engine] {
+            engine.BeginStroke(10, 10, 0.5f, 0.0, Folio::Brush{});
+            for (int i = 1; i <= 60; ++i) engine.AppendPoint(10 + i, 10, 0.5f, i / 240.0);
+        };
+        draw();
+        assert(engine.SnapToShape(Folio::ShapeFromLine({10, 10}, {70, 10})));
+        engine.MoveSnappedShape(0, 20);
+        engine.AppendPoint(90, 30, 0.5f, 0.5);
+        const Folio::StrokePoint first = engine.GetLiveModeledPoints().front();
+        const Folio::StrokePoint last = engine.GetLiveModeledPoints().back();
+        assert(std::hypot(first.x - 10, first.y - 30) < 1e-6);
+        assert(std::hypot(last.x - 90, last.y - 30) < 1e-6);
+
+        draw();
+        assert(engine.ReplaceStroke({{0, 0, 1.0f}, {20, 0, 1.0f}}));
+        Folio::ShapeDefinition circle;
+        circle.kind = Folio::ShapeKind::Ellipse;
+        circle.width = circle.height = 20;
+        assert(engine.SnapToShape(circle));
+        assert(engine.GetLiveModeledPoints().front().r == 1.0f);
+        std::cout << "  ✓ Reshaping: a moved line ends at the pen, a snapped shape is never invisible." << std::endl;
+    }
+
+    // Snow keeps falling when the document changes all the time
+    {
+        const std::vector<Folio::StrokePoint> cloud{{0, 0, 3.0f}, {30, 0, 3.0f}};
+        const auto snowfall = [&cloud](bool rebuildEveryFrame) {
+            Folio::SnowSimulation snow;
+            snow.BeginScene();
+            snow.AddCloud(cloud, 3.0f);
+            for (int frame = 0; frame < 600; ++frame) {
+                if (rebuildEveryFrame) {
+                    snow.BeginScene();
+                    snow.AddCloud(cloud, 3.0f);
+                    snow.EndScene();
+                }
+                snow.Step(1.0 / 60.0);
+            }
+            return static_cast<double>(snow.FallingCount() + snow.SettledCount());
+        };
+        const double steady = snowfall(false);
+        const double busy = snowfall(true);
+        assert(steady > 50.0 && busy > 0.6 * steady && busy < 1.4 * steady);
+        std::cout << "  ✓ Snow: falls as fast when the document keeps changing." << std::endl;
+    }
+
     // A stored stroke looks like the one drawn live: the plain pen, dashes and a tapped dot
     {
         Folio::InkEngine engine;

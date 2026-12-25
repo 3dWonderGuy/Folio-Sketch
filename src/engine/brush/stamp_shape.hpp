@@ -19,6 +19,7 @@
 
 namespace Folio {
 
+// One corner of the drawing, in line widths.
 struct StampPoint {
   float x = 0.0f;
   float y = 0.0f;
@@ -31,6 +32,7 @@ struct StampPath {
   bool curved = false;  // Bend smoothly through the points instead of joining them straight
 };
 
+// A whole drawing: any number of lines and dots.
 struct StampShape {
   std::vector<StampPath> paths;  // Drawn in order. None: this stamp is an empty space.
 

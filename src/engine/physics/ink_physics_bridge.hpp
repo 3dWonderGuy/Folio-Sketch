@@ -22,6 +22,7 @@ struct Result;
 
 namespace Folio {
 
+// Wraps one stroke modeler. InkEngine owns one and calls it for every pen sample.
 class InkPhysicsBridge {
  private:
   std::unique_ptr<ink::stroke_model::StrokeModeler> m_modeler;  // Google's modeler, never null
