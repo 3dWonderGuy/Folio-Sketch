@@ -152,6 +152,7 @@ Connects any **source** -> **waveform** -> **target**. What each one means is in
   `StrokeProgress`, `DistanceRemaining`, `StampIndex`, `InkFlow`, `TimeSeconds`, `TimeSinceInput`,
   `TimeSinceStrokeEnd`.
 - **Waveforms**: `Linear`, `SineWave`, `TriangleZigzag`, `MirrorCycle`, `AlternateSwap`, `ValueNoise1D`, `HashRandom`,
-  `EaseOutClamped`, `BlinkPulseClamped`, `TravelingWaveJelly`.
+  `EaseOutClamped`, `BlinkPulseClamped`, `TravelingWaveJelly`,
+  `SpringSettle`.
 - **Targets**: `RadiusScale`, `OpacityScale`, `LateralOffset`, `WorldOffsetX/Y`, `HueShiftDeg`, `LightnessShift`,
   `StampLength`, `Depth`.

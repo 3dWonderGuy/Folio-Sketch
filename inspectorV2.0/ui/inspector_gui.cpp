@@ -21,7 +21,8 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
     // Brushes (5) and Materials (6) respect funBrushMultiStroke, Shapes (7) respects keepShapes.
     bool isArtworkTab = ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
                         (currentWorkspaceTab == 7 && keepShapes) ||
-                        (currentWorkspaceTab == 9 && vectorKeepStrokes);
+                        (currentWorkspaceTab == 9 && vectorKeepStrokes) ||
+                        currentWorkspaceTab == 10;
     if (currentWorkspaceTab != 7) fillTool = moveTool = false; // their switches are only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
@@ -96,6 +97,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         static constexpr struct { const char* label; int tab; } kWorkspaces[] = {
             {"Modeler", 0}, {"Width", 1}, {"Post-process", 2}, {"Shapes", 7}, {"Recognizer", 3},
             {"Brushes", 5}, {"AdvanceInk", 6}, {"Stroke Data", 8}, {"Vector", 9},
+            {"Writing Test", 10},
         };
         constexpr int kPerRow = 5;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -123,6 +125,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         RenderTabProStudio(*this, layerManager, needsRedraw);
         RenderTabStrokeData(*this, layerManager);
         RenderTabVector(*this, layerManager, needsRedraw);
+        RenderTabWritingTest(*this, layerManager, needsRedraw);
 
         ImGui::End();
     }

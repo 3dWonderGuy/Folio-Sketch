@@ -28,6 +28,7 @@
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
 #include "folio_backends/common/gl_fill_renderer.hpp"
+#include "inspectorV2.0/writing_test.hpp"
 #include "inspectorV2.0/input_manager.hpp"
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 
@@ -250,6 +251,7 @@ public:
 
     [[nodiscard]] const StylusTelemetry& GetStylusTelemetry() const noexcept { return m_telemetry; }
     [[nodiscard]] StylusTelemetry& GetMutableStylusTelemetry() noexcept { return m_telemetry; }
+    [[nodiscard]] WritingTest& GetWritingTest() noexcept { return m_writingTest; }
 
 private:
     InputManager                        m_inputManager;
@@ -278,6 +280,7 @@ private:
     std::vector<Folio::StrokePoint>     m_lastFinishedPoints;
 
     StylusTelemetry                     m_telemetry{};
+    WritingTest                         m_writingTest;
     double                              m_lastPacketTimeSec = 0.0;
     std::chrono::steady_clock::time_point m_lastPacketWall{};
 

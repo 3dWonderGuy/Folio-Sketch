@@ -1,0 +1,343 @@
+// Tests the library the way an app uses it, through folio_sketch.hpp. The engine is included only
+// to compare with: the API has to give exactly the same ink.
+
+// The checks below are asserts, which release builds would otherwise compile out.
+#undef NDEBUG
+
+#include "folio_sketch.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+
+namespace {
+
+using Folio::StylusInputPoint;
+
+// A wavy line, one sample every 4 ms, with changing pressure and tilt
+std::vector<StylusInputPoint> Wave() {
+  std::vector<StylusInputPoint> samples;
+  for (int i = 0; i < 150; ++i) {
+    StylusInputPoint s;
+    s.x = 20.0 + 0.5 * i;
+    s.y = 30.0 + 6.0 * std::sin(i * 0.12);
+    s.pressure = 0.5f + 0.3f * std::sin(i * 0.05f);
+    s.tiltX = 0.6f;
+    s.timestampSec = 5.0 + 0.004 * i;
+    samples.push_back(s);
+  }
+  return samples;
+}
+
+bool Same(std::span<const Folio::CapsuleInstance> a, std::span<const Folio::CapsuleInstance> b) {
+  return a.size() == b.size() &&
+         (a.empty() || std::memcmp(a.data(), b.data(), a.size_bytes()) == 0);
+}
+
+// Every built-in brush gives the same ink through the API as through the engine: while drawing,
+// just after the pen lifts, and at rest.
+void SameInkAsTheEngine() {
+  const auto samples = Wave();
+  auto brushes = Folio::GetAllBrushes();
+  brushes.push_back(Folio::Brush{});
+  brushes.emplace_back().pattern = Folio::StrokePattern::Dashed;
+
+  for (const Folio::Brush& brush : brushes) {
+    Folio::Pen pen;
+    Folio::InkEngine engine;
+    pen.Down(samples[0], brush, 2.0f);
+    engine.BeginStroke(samples[0], brush, 2.0f);
+    assert(pen.IsDown());
+
+    for (size_t i = 1; i < samples.size(); ++i) {
+      pen.Move(samples[i]);
+      const StylusInputPoint& s = samples[i];
+      engine.AppendPoint(s.x, s.y, s.pressure, s.timestampSec, s.tiltX, s.tiltY);
+      if (i % 4 != 0) continue;  // The screen refreshes less often than the pen reports
+
+      const Folio::Ink& ink = pen.Frame(s.timestampSec);
+      const auto live = engine.LiveCapsuleSpan(s.timestampSec);
+      const auto guess = engine.PredictedCapsuleSpan();
+      assert(!ink.capsules.empty() && ink.capsules.size() == live.size() + guess.size());
+      assert(Same(std::span(ink.capsules).first(live.size()), live));
+      assert(Same(std::span(ink.capsules).subspan(live.size()), guess));
+      assert(ink.coatEnds.size() == engine.LiveCoatEnds().size());
+    }
+
+    const Folio::Stroke stroke = pen.Up();
+    const Folio::FinishedStrokeData finished = engine.FinishStroke();
+    const double end = samples.back().timestampSec;
+    assert(!pen.IsDown() && pen.Frame(end).capsules.empty());
+    assert(stroke.endTimeSec == end && stroke.brush.name == brush.name);
+    assert(stroke.points.size() == finished.modeledPoints.size());
+
+    const Folio::InkingConfig settings;
+    std::vector<Folio::CapsuleInstance> expected;
+    Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush, end + 0.2, expected, end,
+                                         nullptr, &settings);
+    assert(Same(Folio::Draw(stroke, end + 0.2).capsules, expected) || !brush.isAnimated);
+    Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush, end + 3600.0, expected, end,
+                                         nullptr, &settings);
+    assert(!expected.empty() && Same(Folio::Draw(stroke).capsules, expected));
+
+    // When IsMoving says it has stopped, it really looks as it does at rest
+    assert(Folio::IsMoving(stroke, end + 0.2) == brush.isAnimated);
+    assert(!Folio::IsMoving(stroke, end + 10.0));
+    if (brush.settlingDurationSec > 0.0f) {
+      Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush,
+                                           end + brush.settlingDurationSec, expected, end, nullptr,
+                                           &settings);
+      const Folio::Ink rest = Folio::Draw(stroke);
+      assert(rest.capsules.size() == expected.size());
+      for (size_t i = 0; i < expected.size(); ++i) {
+        assert(std::hypot(rest.capsules[i].pointB.x - expected[i].pointB.x,
+                          rest.capsules[i].pointB.y - expected[i].pointB.y) < 0.1f);
+      }
+    }
+    assert(!Folio::GetBounds(stroke).empty());
+
+    // As outlines: in color, and in the same place as the ink
+    Folio::BoundingBox2D box(1e9, 1e9, -1e9, -1e9);
+    for (const Folio::OutlineLayer& layer : Folio::DrawVector(stroke)) {
+      for (const Folio::OutlinePart& part : layer.parts) {
+        assert(!part.path.empty() && !part.path.toSvgPath().empty());
+        Folio::BoundingBox2D b;
+        part.path.get_bounding_box(&b);
+        box = {std::min(box.x0, b.x0), std::min(box.y0, b.y0), std::max(box.x1, b.x1),
+               std::max(box.y1, b.y1)};
+      }
+    }
+    const Folio::BoundingBox2D bounds = Folio::GetBounds(stroke);
+    assert(!box.empty() && box.x0 > bounds.x0 - 0.1 && box.x1 < bounds.x1 + 0.1);
+    assert(box.y0 > bounds.y0 - 0.1 && box.y1 < bounds.y1 + 0.1);
+
+    // Text and back
+    const auto loaded = Folio::LoadBrush(Folio::SaveBrush(brush));
+    assert(loaded && Folio::SaveBrush(*loaded) == Folio::SaveBrush(brush));
+  }
+  std::cout << "  ✓ API: every brush gives the same ink as the engine." << std::endl;
+}
+
+// Holding the pen still at the end of a circle snaps it, with nothing to call but Frame
+void HoldingSnapsToAShape() {
+  Folio::Pen pen;
+  Folio::InkingConfig settings = pen.GetSettings();
+  settings.shapeSnapping.enableHoldToSnap = true;
+  pen.SetSettings(settings);
+
+  StylusInputPoint s;
+  s.pressure = 0.6f;
+  for (int i = 0; i <= 200; ++i) {
+    const double angle = 2.0 * 3.14159265 * i / 200.0;
+    s.x = 50.0 + 20.0 * std::cos(angle);
+    s.y = 50.0 + 20.0 * std::sin(angle);
+    s.timestampSec = 1.0 + 0.004 * i;
+    if (i == 0)
+      pen.Down(s, Folio::Brush{});
+    else
+      pen.Move(s);
+  }
+
+  // The pen rests and sends nothing; only the screen goes on refreshing
+  float highest = 0.0f;
+  double now = s.timestampSec;
+  for (int i = 0; i < 240; ++i) {
+    now += 1.0 / 120.0;
+    pen.Frame(now);
+    highest = std::max(highest, pen.GetHoldProgress());
+  }
+  assert(highest > 0.5f);
+
+  const Folio::Stroke stroke = pen.Up();
+  assert(stroke.shape.kind == Folio::ShapeKind::Ellipse);
+  assert(std::abs(stroke.shape.width - 40.0) < 3.0);
+  assert(stroke.endTimeSec == now);
+  std::cout << "  ✓ API: holding the pen still snaps to a shape." << std::endl;
+}
+
+// After a snap the pen can resize the shape, or not, as the settings say
+void KeepingTheSnappedShape() {
+  for (const bool resize : {true, false}) {
+    Folio::Pen pen;
+    Folio::InkingConfig settings = pen.GetSettings();
+    settings.shapeSnapping.resizeAfterSnap = resize;
+    pen.SetSettings(settings);
+
+    StylusInputPoint s;
+    for (int i = 0; i <= 200; ++i) {
+      const double angle = 2.0 * 3.14159265 * i / 200.0;
+      s.x = 50.0 + 20.0 * std::cos(angle);
+      s.y = 50.0 + 20.0 * std::sin(angle);
+      s.timestampSec = 1.0 + 0.004 * i;
+      if (i == 0)
+        pen.Down(s, Folio::Brush{});
+      else
+        pen.Move(s);
+    }
+    double now = s.timestampSec;
+    for (int i = 0; i < 120; ++i) pen.Frame(now += 1.0 / 120.0);
+    assert(pen.GetEngine().IsStrokeSnapped());
+
+    // 20 mm further out
+    for (int i = 0; i < 40; ++i) {
+      s.x += 0.5;
+      s.timestampSec = now += 0.004;
+      pen.Move(s);
+    }
+    const Folio::Stroke stroke = pen.Up();
+    assert(resize ? stroke.shape.width > 70.0 : std::abs(stroke.shape.width - 40.0) < 3.0);
+
+    // Round, without flat edges: the middle of every step is on the circle too
+    const Folio::Point2D c = stroke.shape.center;
+    for (size_t i = 1; i < stroke.points.size(); ++i) {
+      const double x = (stroke.points[i].x + stroke.points[i - 1].x) / 2.0 - c.x;
+      const double y = (stroke.points[i].y + stroke.points[i - 1].y) / 2.0 - c.y;
+      assert(std::abs(std::hypot(x, y) - stroke.shape.width / 2.0) < 0.01);
+    }
+  }
+  std::cout << "  ✓ API: a snapped shape is round, and can be kept as it is." << std::endl;
+}
+
+// The eraser: tapping, cutting a stroke in two, and erasing it whole
+void Erasing() {
+  const auto samples = Wave();
+  Folio::Pen pen;
+  pen.Down(samples[0], Folio::GetBrush(Folio::BrushPreset::FountainPen));
+  pen.Move(std::span(samples).subspan(1));
+  const Folio::Stroke stroke = pen.Up();
+  const Folio::StrokePoint middle = stroke.points[stroke.points.size() / 2];
+
+  // Far away: nothing happens, and the stroke comes back as it was
+  const Folio::Point2D far(500.0, 500.0);
+  assert(!Folio::Touches(stroke, far, far, 2.0));
+  assert(Folio::Erase(stroke, far, far, 2.0).size() == 1);
+  assert(Folio::Erase(stroke, far, far, 2.0)[0].points.size() == stroke.points.size());
+
+  // Across the middle, in one fast swipe: two pieces, nothing left inside, pen data kept
+  const Folio::Point2D above(middle.x, middle.y - 40.0), below(middle.x, middle.y + 40.0);
+  assert(Folio::Touches(stroke, above, below, 1.0));
+  const std::vector<Folio::Stroke> pieces = Folio::Erase(stroke, above, below, 1.0);
+  assert(pieces.size() == 2);
+  for (const Folio::Stroke& piece : pieces) {
+    assert(piece.brush.name == stroke.brush.name && !Folio::Draw(piece).capsules.empty());
+    for (size_t i = 0; i < piece.points.size(); ++i) {
+      const Folio::StrokePoint& p = piece.points[i];
+      assert(std::abs(p.x - middle.x) > 0.95 + p.r * 0.9);
+      assert(p.pressure > 0.1f && p.tiltX > 0.5f && p.timestampSec > 4.9);
+      if (i > 0) assert(p.timestampSec >= piece.points[i - 1].timestampSec);
+    }
+  }
+  assert(pieces[0].points.front().x == stroke.points.front().x);
+  assert(pieces[1].points.back().x == stroke.points.back().x);
+
+  // All of it, and a dot
+  assert(Folio::Erase(stroke, middle, middle, 200.0).empty());
+  pen.Down(samples[0], Folio::Brush{});
+  const Folio::Stroke dot = pen.Up();
+  assert(Folio::Touches(dot, samples[0], samples[0], 0.5));
+  assert(Folio::Erase(dot, samples[0], samples[0], 0.5).empty());
+  assert(Folio::Erase(dot, far, far, 0.5).size() == 1);
+  std::cout << "  ✓ API: the eraser cuts strokes and keeps the pen data." << std::endl;
+}
+
+// Shapes from a menu, recognizing one, and filling
+void ShapesAndFill() {
+  Folio::ShapeDefinition circle;
+  circle.kind = Folio::ShapeKind::Ellipse;
+  circle.center = {50.0, 50.0};
+  circle.width = circle.height = 40.0;
+  const Folio::Stroke outline = Folio::MakeStroke(circle, Folio::Brush{});
+  assert(outline.points.size() > 100 && !Folio::Draw(outline).capsules.empty());
+  for (const Folio::StrokePoint& p : outline.points) {
+    assert(std::abs(std::hypot(p.x - 50.0, p.y - 50.0) - 20.0) < 0.01);
+  }
+  assert(Folio::FindShape(outline).kind == Folio::ShapeKind::Ellipse);
+  assert(std::abs(Folio::FindShape(outline).width - 40.0) < 1.0);
+
+  // A line of the app's own: a sine wave
+  std::vector<Folio::Point2D> wave;
+  for (int i = 0; i <= 200; ++i) wave.emplace_back(10.0 + 0.4 * i, 50.0 + 8.0 * std::sin(i * 0.1));
+  const Folio::Stroke sine = Folio::MakeStroke(wave, Folio::Brush{});
+  assert(sine.points.size() == wave.size() && sine.shape.kind == Folio::ShapeKind::None);
+  const Folio::BoundingBox2D box = Folio::GetBounds(sine);
+  assert(std::abs(box.width() - 82.5) < 0.1 && std::abs(box.height() - 18.5) < 0.1);
+  assert(!Folio::DrawVector(sine).empty());
+
+  // Color inside, hatch lines inside, nothing inside a line
+  Folio::InfillStyle style;
+  style.type = Folio::InfillType::Solid;
+  assert(!Folio::Fill(circle, style).mesh.indices.empty());
+  style.type = Folio::InfillType::HatchDiagonal;
+  assert(!Folio::Fill(circle, style).lines.empty());
+  assert(Folio::Fill(Folio::ShapeFromLine({0, 0}, {10, 0}), style).lines.empty());
+
+  // The paint bucket, in a box that two strokes close off together
+  const auto line = [](std::vector<Folio::Point2D> corners) {
+    Folio::Stroke s;
+    for (const Folio::Point2D& c : corners) s.points.emplace_back(c.x, c.y, 0.5f);
+    return s;
+  };
+  const Folio::Stroke left = line({{30, 10}, {10, 10}, {10, 30}, {30, 30}});
+  const Folio::Stroke right = line({{30, 10}, {30, 30}});
+  const Folio::Stroke elsewhere = line({{100, 100}, {120, 100}});
+  const Folio::Stroke* page[] = {&elsewhere, &left, &right};
+  const Folio::FillRegion area = Folio::FindArea(page, {20.0, 20.0});
+  assert(area.status == Folio::RegionStatus::Ok);
+  assert(area.areaMm2 > 340.0 && area.areaMm2 < 420.0);
+  assert((area.sources == std::vector<uint32_t>{1, 2}));
+  style.type = Folio::InfillType::Solid;
+  assert(!Folio::Fill(Folio::ShapeFromRegion(area), style).mesh.indices.empty());
+  assert(Folio::FindArea(page, {60.0, 60.0}).status == Folio::RegionStatus::Unbounded);
+  std::cout << "  ✓ API: shapes can be placed, recognized and filled." << std::endl;
+}
+
+// Calls in an unusual order do nothing, instead of crashing
+void UnusualOrder() {
+  Folio::Pen pen;
+  StylusInputPoint s;
+  s.timestampSec = 1.0;
+  pen.Move(s);
+  assert(pen.Frame(1.0).capsules.empty());
+  assert(pen.Up().points.empty());
+
+  // A tap is a dot
+  pen.Down(s, Folio::Brush{});
+  const Folio::Stroke dot = pen.Up();
+  assert(Folio::Draw(dot).capsules.size() == 1);
+
+  // Cancelled: nothing is left
+  pen.Down(s, Folio::Brush{});
+  pen.Cancel();
+  assert(!pen.IsDown() && pen.Up().points.empty());
+
+  // The engine behind a Pen is the one that draws
+  pen.Down(s, Folio::Brush{});
+  assert(pen.GetEngine().IsStrokeActive());
+  pen.GetEngine().CancelStroke();
+  assert(!pen.IsDown());
+
+  // A stroke without points draws nothing
+  assert(Folio::Draw(Folio::Stroke{}).capsules.empty());
+  assert(Folio::DrawVector(Folio::Stroke{}).empty());
+
+  // Pens can live in a list, one for each finger
+  std::vector<Folio::Pen> pens(2);
+  pens.emplace_back();
+  pens[0].Down(s, Folio::Brush{});
+  assert(pens[0].IsDown() && !pens[1].IsDown());
+  std::cout << "  ✓ API: unusual calls are harmless." << std::endl;
+}
+
+}  // namespace
+
+int main() {
+  SameInkAsTheEngine();
+  HoldingSnapsToAShape();
+  KeepingTheSnappedShape();
+  Erasing();
+  ShapesAndFill();
+  UnusualOrder();
+  std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
+}

@@ -194,6 +194,7 @@ void LayerManager::InitInputRouting() {
         EndMove();
 
         if (m_isStrokeActive) {
+            m_writingTest.AddStroke(m_lastRawSamples);
             Folio::FinishedStrokeData fin = m_liveEngine.FinishStroke();
             // rawModeledPoints is empty when keepRawPoints is off
             if (fin.modeledPoints.size() >= 2 && m_lastRawSamples.size() >= 2) {

@@ -11,6 +11,7 @@
 //   6. accept           only if the model is clearly better than "it is just a circle" or
 //                       "it is just its corners"
 //   7. Place            put the winning model where the drawing was, at its size
+//   8. FindStarCorners  an uneven star keeps the corners it was drawn with
 
 #include "engine/post_processing/shape_recognizer_parts.hpp"
 
@@ -198,6 +199,76 @@ std::vector<Point2D> Place(const Match& match, double angle) {
   return out;
 }
 
+// The point between two others that is furthest from the straight line through them. `from` and
+// `to` are positions in `points`, which start again after the last.
+std::size_t FurthestFromLine(const std::vector<Point2D>& points, std::size_t from, std::size_t to) {
+  const std::size_t count = points.size();
+  const Point2D a = points[from], b = points[to];
+  std::size_t furthest = from;
+  double most = -1.0;
+  for (std::size_t i = (from + 1) % count; i != to; i = (i + 1) % count) {
+    // Twice the area of the triangle with a and b, so the largest is the furthest away
+    const double area =
+        std::abs((b.x - a.x) * (points[i].y - a.y) - (b.y - a.y) * (points[i].x - a.x));
+    if (area > most) {
+      most = area;
+      furthest = i;
+    }
+  }
+  return furthest;
+}
+
+// 8. The corners a star was drawn with, in the order they were drawn: only the five tips if its
+// lines cross, otherwise tips and dips in turn. Empty if there are not exactly five tips.
+std::vector<Point2D> FindStarCorners(const std::vector<Point2D>& stroke, const Match& match) {
+  constexpr std::size_t kCount = 240;
+  const std::vector<Point2D> points = ResampleClosed(stroke, kCount);
+  if (points.size() != kCount) return {};
+  const auto radius = [&](std::size_t i) {
+    return std::hypot(points[i].x - match.stroke.cx, points[i].y - match.stroke.cy);
+  };
+
+  // A tip is further from the middle than everything near it. Tips are about 48 points apart, so
+  // looking 12 points each way finds each only once.
+  constexpr std::size_t kNear = 12;
+  std::vector<std::size_t> tips;
+  for (std::size_t i = 0; i < kCount; ++i) {
+    bool isTip = true;
+    for (std::size_t k = 1; k <= kNear && isTip; ++k) {
+      isTip =
+          radius(i) > radius((i + k) % kCount) && radius(i) >= radius((i + kCount - k) % kCount);
+    }
+    if (isTip) tips.push_back(i);
+  }
+  if (tips.size() != 5) return {};
+
+  const bool hasDips = match.shape->vertices.size() == 10;
+  std::vector<Point2D> corners;
+  for (std::size_t i = 0; i < tips.size(); ++i) {
+    corners.push_back(points[tips[i]]);
+    if (hasDips) corners.push_back(points[FurthestFromLine(points, tips[i], tips[(i + 1) % 5])]);
+  }
+  return corners;
+}
+
+// How far the worst corner is from the nearest one of the perfect star, as a share of its radius
+double Unevenness(const std::vector<Point2D>& corners, const std::vector<Point2D>& perfect,
+                  const Match& match) {
+  double worst = 0.0;
+  for (const Point2D& corner : corners) {
+    double nearest = 1e18;
+    for (const Point2D& p : perfect) {
+      nearest = std::min(nearest, std::hypot(corner.x - p.x, corner.y - p.y));
+    }
+    worst = std::max(worst, nearest);
+  }
+  double radius = 1e-6;  // Of the perfect star, to its tips
+  for (const Point2D& p : perfect) {
+    radius = std::max(radius, std::hypot(p.x - match.stroke.cx, p.y - match.stroke.cy));
+  }
+  return worst / radius;
+}
+
 }  // namespace
 
 // START HERE. See the order at the top of this file.
@@ -239,6 +310,18 @@ bool MatchTemplates(const std::vector<Point2D>& stroke, const std::vector<Point2
     confidence = std::clamp(1.0f - static_cast<float>(best.mismatch) / tolerance, 0.0f, 1.0f);
   }
   if (type == RecognizedShapeType::None) return false;
+
+  // An uneven star stays the way it was drawn, with straight sides
+  if (type == RecognizedShapeType::Star) {
+    const std::vector<Point2D> corners = FindStarCorners(stroke, best);
+    if (!corners.empty() && Unevenness(corners, Place(best, best.angle), best) >
+                                static_cast<double>(snap.starEvennessTolerance)) {
+      result.type = type;
+      result.confidence = confidence;
+      Describe(result, ShapeFromPolygon(ShapeKind::Star, corners, best.angle), radius);
+      return true;
+    }
+  }
 
   // Straighten. A pentagon or star may rest on any of its five sides (every 36 degrees), a heart
   // only stands upright.

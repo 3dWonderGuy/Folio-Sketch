@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+// SDL's Java files and the icon still come from the old inspector. Move them here when that goes.
+def oldApp = "../../../inspectorV2.0/android/app/src/main"
+
+android {
+    namespace "org.foliosketch.inspector"
+    compileSdk 35
+    ndkVersion "27.2.12479018"
+
+    defaultConfig {
+        applicationId "org.foliosketch.inspector3" // Can be installed next to the old one
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "3.0"
+
+        externalNativeBuild {
+            cmake {
+                // Optimized, also in a debug app, so that the timings mean something
+                arguments "-DANDROID_STL=c++_shared",
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DFOLIO_SKETCH_BUILD_INSPECTOR=ON",
+                        "-DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF",
+                        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384"
+                abiFilters 'arm64-v8a'
+                targets 'main'
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += "$oldApp/java"
+            res.srcDirs += "$oldApp/res"
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file("../../../CMakeLists.txt")
+            version "3.22.1"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // Needed by the old inspector's Java files
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.graphics:graphics-core:1.0.2'
+}

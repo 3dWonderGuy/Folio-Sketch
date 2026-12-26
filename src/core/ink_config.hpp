@@ -214,7 +214,10 @@ struct InkingConfig {
     float holdDwellDurationSec = 0.5f;  // How long the pen must hold still, seconds
     float movementThresholdMm = 1.5f;   // Movement up to this is still "still", on-screen mm
     float minShapeLengthMm = 5.0f;      // A shorter line never snaps: a tap or a tiny mark, mm
-    float axisSnapAngleDeg = 6.0f;      // Straightens to 0, 45 or 90 degrees if this close. 0 = off
+    // After the snap, with the pen still down: true lets the pen resize and turn the shape, false
+    // keeps it exactly as it snapped.
+    bool resizeAfterSnap = true;
+    float axisSnapAngleDeg = 6.0f;  // Straightens to 0, 45 or 90 degrees if this close. 0 = off
 
     // A stroke whose ends are this close is treated as closed, mm.
     float loopClosureGapMm = 5.0f;
@@ -233,6 +236,11 @@ struct InkingConfig {
     float pentagonFitTolerance = 0.12f;   // 0 disables
     float starFitTolerance = 0.14f;       // 0 disables
     float heartFitTolerance = 0.14f;      // 0 disables
+
+    // A star whose corners are all this close to those of a perfect star becomes perfect, as a
+    // share of its radius. A more uneven one keeps its own corners, joined by straight lines. 0
+    // always keeps them, 1 always makes it perfect.
+    float starEvennessTolerance = 0.25f;
 
     float rightTriangleToleranceDeg = 12.0f;       // A corner this close to 90 becomes exactly 90
     float rectAngleToleranceDeg = 18.0f;           // Corners this close to 90 make it a rectangle

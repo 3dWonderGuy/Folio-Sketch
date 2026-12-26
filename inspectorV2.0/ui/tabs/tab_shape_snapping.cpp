@@ -73,6 +73,8 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
                                               &config.shapeSnapping.minShapeLengthMm,
                                               0.0f, 30.0f, "%.1f mm");
             HelpTooltip("A line shorter than this never snaps when held.");
+            configDirty |= ImGui::Checkbox("Resize After Snap", &config.shapeSnapping.resizeAfterSnap);
+            HelpTooltip("On: keep the pen down to resize and turn the snapped shape. Off: it stays as it snapped.");
         }
 
         ImGui::SeparatorText("Classification Geometry Thresholds");

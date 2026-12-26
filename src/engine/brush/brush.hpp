@@ -134,16 +134,17 @@ enum class ModulatorSource : uint8_t {
 
 // The curve that turns the measurement into a number.
 enum class ModulatorWaveform : uint8_t {
-  Linear = 0,             // The measurement itself, times `frequency`
-  SineWave = 1,           // A smooth wave, -1 to 1
-  TriangleZigzag = 2,     // A zigzag, -1 to 1
-  MirrorCycle = 3,        // 0 up to 1 and back again
-  AlternateSwap = 4,      // Jumps between 1 and -1
-  ValueNoise1D = 5,       // Smooth and random
-  HashRandom = 6,         // Random for every stamp, 0 to 1
-  EaseOutClamped = 7,     // 0 to 1, fast and then slowing; takes 1 / `frequency`
-  BlinkPulseClamped = 8,  // A few flashes; twinkles until the pen is lifted
-  TravelingWaveJelly = 9  // A wave that runs along the line
+  Linear = 0,              // The measurement itself, times `frequency`
+  SineWave = 1,            // A smooth wave, -1 to 1
+  TriangleZigzag = 2,      // A zigzag, -1 to 1
+  MirrorCycle = 3,         // 0 up to 1 and back again
+  AlternateSwap = 4,       // Jumps between 1 and -1
+  ValueNoise1D = 5,        // Smooth and random
+  HashRandom = 6,          // Random for every stamp, 0 to 1
+  EaseOutClamped = 7,      // 0 to 1, fast and then slowing; takes 1 / `frequency`
+  BlinkPulseClamped = 8,   // A few flashes; twinkles until the pen is lifted
+  TravelingWaveJelly = 9,  // A wave that runs along the line
+  SpringSettle = 10        // 0 to 1 like a weight on a spring: too far, back again, and to rest
 };
 
 // The part of the coat that changes.

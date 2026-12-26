@@ -4,6 +4,7 @@
 #include "pipelines/fill/ink_fill.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "core/stroke_collision.hpp"
+#include "engine/brush/brush_modulator.hpp"
 #include "engine/ink_engine.hpp"
 #include "engine/brush/brush_presets.hpp"
 #include "engine/effects/snow_simulation.hpp"
@@ -356,6 +357,21 @@ int main() {
                     assert(near(drawn[3].pointA.x, 18.0f));
                 }
                 assert(!Folio::InkEngine::LoadBrush("folio-brush 1\n[path]\n"));
+            }
+            // The spring curve starts at 0, goes past 1 and comes to rest there. Saving keeps it.
+            {
+                Folio::BrushCoatSpec coat;
+                coat.Bind(Folio::ModulatorSource::TimeSinceInput, Folio::ModulatorTarget::StampLength, Folio::ModulatorWaveform::SpringSettle);
+                const auto at = [&](float sec) {
+                    Folio::PointContext ctx;
+                    ctx.timeSinceInput = sec;
+                    return Folio::ModulatorEvaluator::EvaluateCoatModulators(coat, ctx).stampLength;
+                };
+                assert(at(0.0f) < 0.06f && at(0.31f) > 1.2f && std::abs(at(3.0f) - 1.0f) < 0.01f);
+                Folio::Brush brush;
+                brush.coats.push_back(coat);
+                const auto loaded = Folio::InkEngine::LoadBrush(Folio::InkEngine::SaveBrush(brush));
+                assert(loaded && loaded->coats[0].modulators[0].waveform == Folio::ModulatorWaveform::SpringSettle);
             }
             // Woven coats: at each place the stamp with the larger depth is drawn last, on top
             {
@@ -909,6 +925,49 @@ int main() {
         };
         for (const double x : {5.0, 30.0, 55.0, 95.0}) assert(std::abs(opacityAt(x) - (0.2 + 0.006 * x)) < 0.07);
         std::cout << "  ✓ Export: brushes keep their colors and opacity." << std::endl;
+    }
+
+    // A nearly even star becomes perfect, an uneven one keeps its own corners
+    {
+        const auto snap = [](const std::vector<Folio::Point2D>& corners, float evenness) {
+            std::vector<Folio::StrokePoint> line;
+            for (size_t i = 0; i < corners.size(); ++i) {
+                const auto a = corners[i], b = corners[(i + 1) % corners.size()];
+                for (int k = 0; k < 20; ++k) line.emplace_back(a.x + (b.x - a.x) * k / 20.0, a.y + (b.y - a.y) * k / 20.0, 0.4f);
+            }
+            line.emplace_back(corners[0].x, corners[0].y, 0.4f);
+            Folio::InkingConfig config;
+            config.shapeSnapping.starFitTolerance = 0.3f;
+            config.shapeSnapping.starEvennessTolerance = evenness;
+            const auto result = Folio::InkEngine::RecognizeShape(line, config);
+            assert(result.type == Folio::RecognizedShapeType::Star);
+            return Folio::BuildOutline(result.shape);
+        };
+        // The furthest any corner is from the snapped star
+        const auto moved = [](const std::vector<Folio::Point2D>& corners, const std::vector<Folio::Point2D>& star) {
+            double worst = 0.0;
+            for (const auto& c : corners) {
+                double nearest = 1e9;
+                for (const auto& p : star) nearest = std::min(nearest, std::hypot(c.x - p.x, c.y - p.y));
+                worst = std::max(worst, nearest);
+            }
+            return worst;
+        };
+        const std::vector<Folio::Point2D> uneven{{109, 9}, {107, 25.2}, {124.4, 16.6}, {112.4, 33.4}, {111, 49.6},
+                                                 {105.8, 38}, {88.2, 43}, {95.6, 35.4}, {83.4, 28.6}, {97, 27.8}};
+        const auto own = snap(uneven, 0.25f);
+        assert(own.size() == 10 && moved(uneven, own) < 0.6);
+        assert(moved(uneven, snap(uneven, 1.0f)) > 5.0);  // Always perfect
+
+        // Drawn in one go, with lines that cross: only tips
+        std::vector<Folio::Point2D> crossing;
+        for (int i = 0; i < 5; ++i) {
+            const double turn = (i * 144.0 + (i == 2 ? 24.0 : 0.0) - 90.0) * std::numbers::pi / 180.0;
+            crossing.emplace_back(50.0 + 20.0 * std::cos(turn), 50.0 + 20.0 * std::sin(turn));
+        }
+        const auto ownCrossing = snap(crossing, 0.25f);
+        assert(ownCrossing.size() == 5 && moved(crossing, ownCrossing) < 0.8);
+        std::cout << "  ✓ Stars: even ones become perfect, uneven ones keep their corners." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

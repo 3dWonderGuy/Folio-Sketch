@@ -262,55 +262,96 @@ Brush MakeTwistedYarn() {
   return brush;
 }
 
-// Drops running down from the lower edge, behind a line of paint with a shine on it.
+// Drops that run down from the lower edge, bounce and come to rest, behind a line of paint with a
+// shine on it. Everything has a darker rim, which makes it look round.
 // Google Cahier: wet_paint
 Brush MakeWetPaint() {
   Brush brush = NewPreset();
   brush.name = "Wet Paint (Gravity Drips)";
   brush.description =
-      "Wet paint that runs: drips form on the lower edge, longer where the pen moved slowly.";
+      "Wet paint that runs: drops form on the lower edge, longer where the pen moved slowly, and "
+      "wobble before they come to rest.";
   brush.isAnimated = true;
-  brush.settlingDurationSec = 2.3f;
+  brush.settlingDurationSec = 3.2f;  // The big drops need 2 seconds for one wave, and then some
 
-  // A drop hanging down: thick at the top, a thin neck, and a bead at the bottom
-  const StampShape drop{
-      {{{{0.0f, 0.0f, 0.50f}, {0.35f, 0.0f, 0.22f}, {0.75f, 0.0f, 0.18f}, {1.0f, 0.0f, 0.34f}}}}};
-  // A small shine on the left of the bead
-  const StampShape glint{{{{{0.98f, 0.12f, 0.06f}}}}};
+  // A hanging drop: a wide top that melts into the line, a thin neck, and a heavy round end
+  const StampShape rim{{{{{0.0f, 0.0f, 0.62f},
+                          {0.12f, 0.0f, 0.34f},
+                          {0.35f, 0.0f, 0.20f},
+                          {0.72f, 0.0f, 0.18f},
+                          {1.0f, 0.0f, 0.42f}}}}};
+  // The same, a little smaller, so that the rim shows around it
+  const StampShape paint{{{{{0.0f, 0.03f, 0.50f},
+                            {0.12f, 0.03f, 0.25f},
+                            {0.35f, 0.03f, 0.13f},
+                            {0.72f, 0.03f, 0.12f},
+                            {0.985f, 0.05f, 0.31f}}}}};
+  // A shine on the left of the round end
+  const StampShape glint{{{{{0.93f, 0.17f, 0.075f}, {0.99f, 0.18f, 0.06f}}}}};
 
-  for (const bool shiny : {false, true}) {
-    auto& drips = brush.AddStampCoat(shiny ? "Drip Shine" : "Drips", 0.40f, 0.62f, 0.0f,
-                                     StampDirection::GravityDown);
-    drips.stamps = {shiny ? glint : drop};
-    drips.lightnessOffset = shiny ? 0.30f : 0.0f;
-    drips.worldOffsetYRatio = 0.07f;
+  struct Part {
+    const char* name;
+    const StampShape& shape;
+    float lightness;
+  };
+  const Part parts[] = {
+      {"Drop Rims", rim, -0.09f}, {"Drops", paint, 0.0f}, {"Drop Shines", glint, 0.42f}};
 
-    // Both coats use the same rules and seeds, so each shine lands on its drop.
-    // Not evenly spaced, and not all as thick
-    drips.BindPeriodic(ModulatorSource::StampIndex, ModulatorTarget::WorldOffsetX,
-                       ModulatorWaveform::HashRandom, 1.0f, 0.37f, -0.185f, 0.0f, 53u);
-    drips.Bind(ModulatorSource::StampIndex, ModulatorTarget::RadiusScale,
-               ModulatorWaveform::HashRandom, 0.55f, 0.5f, 1.0f, 0.0f, 41u);
-    // Length: a few long, many too short to show under the paint. Two rules with the same
-    // random number multiply, which makes long ones rarer.
-    drips.Bind(ModulatorSource::StampIndex, ModulatorTarget::StampLength,
-               ModulatorWaveform::HashRandom, -8.8f, 22.0f, 1.0f, 0.0f, 37u);
-    drips.Bind(ModulatorSource::StampIndex, ModulatorTarget::StampLength,
-               ModulatorWaveform::HashRandom, 0.0f, 1.0f, 1.0f, 0.0f, 37u);
-    // Paint pools where the pen is slow; above 250 mm/s nothing runs
-    drips.Bind(ModulatorSource::Velocity, ModulatorTarget::StampLength, ModulatorWaveform::Linear,
-               1.15f, -1.0f, 1.0f / 220.0f);
-    // Runs down over 1.6 seconds
-    drips.Bind(ModulatorSource::TimeSinceInput, ModulatorTarget::StampLength,
-               ModulatorWaveform::EaseOutClamped, 0.0f, 1.0f, 1.0f / 1.6f);
+  // Small quick drops, and big slow ones in front of them
+  for (const bool big : {false, true}) {
+    const uint32_t seed = big ? 37u : 71u;
+    const float longest = big ? 17.0f : 15.0f;  // In drop widths, before chance shortens it
+    const float runSec = big ? 2.0f : 1.1f;
+
+    // All three parts use the same rules and seeds, so they stay together
+    for (const Part& part : parts) {
+      auto& drops = brush.AddStampCoat((big ? "Big " : "Small ") + std::string(part.name),
+                                       big ? 0.46f : 0.26f, big ? 1.15f : 0.55f, 0.0f,
+                                       StampDirection::GravityDown);
+      drops.stamps = {part.shape};
+      drops.lightnessOffset = part.lightness;
+      drops.worldOffsetYRatio = 0.10f;
+      drops.startSkipBrushSizes = 0.3f;
+      drops.endSkipBrushSizes = 0.3f;
+
+      // Not evenly spaced, and not all as thick
+      drops.BindPeriodic(ModulatorSource::StampIndex, ModulatorTarget::WorldOffsetX,
+                         ModulatorWaveform::HashRandom, 1.0f, 0.5f, -0.25f, 0.0f, seed + 16u);
+      drops.Bind(ModulatorSource::StampIndex, ModulatorTarget::RadiusScale,
+                 ModulatorWaveform::HashRandom, 0.7f, 0.5f, 1.0f, 0.0f, seed + 4u);
+
+      // Length: a few long, many too short to show under the paint. Two rules with the same
+      // random number multiply, which makes long ones rarer.
+      drops.Bind(ModulatorSource::StampIndex, ModulatorTarget::StampLength,
+                 ModulatorWaveform::HashRandom, -0.3f * longest, longest, 1.0f, 0.0f, seed);
+      drops.Bind(ModulatorSource::StampIndex, ModulatorTarget::StampLength,
+                 ModulatorWaveform::HashRandom, 0.0f, 1.0f, 1.0f, 0.0f, seed);
+
+      // Paint pools where the pen is slow; above 250 mm/s nothing runs
+      drops.Bind(ModulatorSource::Velocity, ModulatorTarget::StampLength, ModulatorWaveform::Linear,
+                 1.15f, -1.0f, 1.0f / 220.0f);
+
+      // Runs down, a little too far, and bounces to rest
+      drops.Bind(ModulatorSource::TimeSinceInput, ModulatorTarget::StampLength,
+                 ModulatorWaveform::SpringSettle, 0.0f, 1.0f, 1.0f / runSec);
+    }
   }
 
-  brush.AddCoat("Paint", 1.0f).BindNoiseToWidth(0.88f, 1.18f, 0.22f, 9u);
+  // The line: its rim, and the paint a little higher so that the rim shows below. Both have the
+  // same uneven edge, and wobble softly until the pen has been up for a moment.
+  for (const bool isRim : {true, false}) {
+    auto& line = brush.AddCoat(isRim ? "Rim" : "Paint", isRim ? 1.0f : 0.84f);
+    line.lightnessOffset = isRim ? -0.09f : 0.0f;
+    line.worldOffsetYRatio = isRim ? 0.0f : -0.045f;
+    line.BindNoiseToWidth(0.90f, 1.14f, 0.22f, 9u);
+    line.Bind(ModulatorSource::ArcLength, ModulatorTarget::RadiusScale,
+              ModulatorWaveform::TravelingWaveJelly, 1.0f, 0.07f);
+  }
 
-  auto& shine = brush.AddCoat("Wet Shine", 0.14f);
-  shine.lightnessOffset = 0.28f;
-  shine.BindNoiseToWidth(-0.5f, 1.6f, 0.11f, 21u);  // broken into glints
-  shine.worldOffsetYRatio = -0.22f;
+  auto& shine = brush.AddCoat("Wet Shine", 0.11f);
+  shine.lightnessOffset = 0.38f;
+  shine.BindNoiseToWidth(-0.7f, 1.6f, 0.11f, 21u);  // broken into glints
+  shine.worldOffsetYRatio = -0.24f;
   return brush;
 }
 

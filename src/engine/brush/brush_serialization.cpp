@@ -142,7 +142,7 @@ template <typename F, typename M>
 void ModulatorFields(F&& field, M& m) {
   // What is measured, the curve it goes through, and what it changes
   field("source", Ranged{m.source, ModulatorSource::InkFlow});
-  field("waveform", Ranged{m.waveform, ModulatorWaveform::TravelingWaveJelly});
+  field("waveform", Ranged{m.waveform, ModulatorWaveform::SpringSettle});
   field("target", Ranged{m.target, ModulatorTarget::Depth});
 
   // The wave: how long, and where it starts

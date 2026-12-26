@@ -328,7 +328,8 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
                         const char* waveforms[] = {
                             "Linear", "Sine Wave", "Triangle Zigzag", "Mirror Cycle",
                             "Alternate Swap (+/-1)", "1D Value Noise", "Hash Random",
-                            "Ease Out Clamped", "Blink Pulse", "Traveling Wave (Jelly)"
+                            "Ease Out Clamped", "Blink Pulse", "Traveling Wave (Jelly)",
+                            "Spring Settle"
                         };
                         int curWf = static_cast<int>(mod.waveform);
                         if (ImGui::Combo("Waveform", &curWf, waveforms, IM_ARRAYSIZE(waveforms))) {

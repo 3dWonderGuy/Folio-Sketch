@@ -167,6 +167,16 @@ float ModulatorEvaluator::EvaluateWaveform(ModulatorWaveform wf, float angle, fl
     case ModulatorWaveform::EaseOutClamped:
       return EaseOut(waves);
 
+    case ModulatorWaveform::SpringSettle: {
+      // A weight let go on a spring. After one wave it is nearly at rest.
+      constexpr float kDamping = 4.0f;         // How soon the swinging dies out
+      constexpr float kSwing = kTwoPi * 1.6f;  // How often it swings: 1.6 times in one wave
+      if (waves <= 0.0f) return 0.0f;
+      const float swing = kSwing * waves;
+      return 1.0f -
+             std::exp(-kDamping * waves) * (std::cos(swing) + kDamping / kSwing * std::sin(swing));
+    }
+
     case ModulatorWaveform::BlinkPulseClamped: {
       // During the first wave: a flash, dark, and a second flash
       if (waves >= 0.0f && waves < 1.0f) return std::max(0.0f, std::sin(waves * kPi * 3.0f));

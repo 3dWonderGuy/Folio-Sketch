@@ -80,7 +80,7 @@ struct InspectorGui {
     Folio::InkPath vectorOutline;                                ///< Of the last stroke; rebuilt while the tab is open
 
     // Workspace & theme selection
-    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials), 7: Shapes & Fill, 8: Stroke Data, 9: Vector export
+    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials), 7: Shapes & Fill, 8: Stroke Data, 9: Vector export, 10: Writing Test
     bool funBrushMultiStroke      = true; // Allow multi-stroke drawing while in Brush Studio / Pro Studio tabs
 
     std::vector<float> arcLengthPlotSamples;
@@ -112,6 +112,7 @@ void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& ne
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabStrokeData(InspectorGui& gui, LayerManager& layerManager);
 void RenderTabVector(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
+void RenderTabWritingTest(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw);
 
 // Canvas overlay rendering (implemented in inspectorV2.0/ui/diagnostics_overlay.cpp)

@@ -109,7 +109,7 @@ bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
     for (const StrokePoint& p : m_liveModeledPoints) radius += p.r;
     radius /= static_cast<float>(m_liveModeledPoints.size());
   }
-  if (!ReplaceStroke(BuildShapeStroke(shape, radius))) return false;
+  if (!ReplaceStroke(BuildShapeStroke(shape, radius, kDefaultOutlineToleranceMm))) return false;
 
   // m_snapShape changes while dragging; m_snapBase stays as it was snapped. The anchor is where
   // the pen was at that moment, and the offset is how far the shape has been moved since.
@@ -143,6 +143,7 @@ bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
 // Called instead of drawing when the pen moves after a snap: resizes and turns the shape.
 void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
   if (m_snapShape.kind == ShapeKind::None) return;  // Replaced with raw points: nothing to reshape
+  if (!m_config.shapeSnapping.resizeAfterSnap) return;
 
   // Ignore the wobble of a resting or lifting pen
   if (!m_snapAdjusting) {
@@ -177,7 +178,8 @@ void InkEngine::MoveSnappedShape(double dxMm, double dyMm) {
 
 // Rebuilds the outline after the shape changed
 void InkEngine::RedrawSnappedShape() {
-  const std::vector<StrokePoint> outline = BuildShapeStroke(m_snapShape, m_snapRadius);
+  const std::vector<StrokePoint> outline =
+      BuildShapeStroke(m_snapShape, m_snapRadius, kDefaultOutlineToleranceMm);
   m_liveModeledPoints.assign(outline.begin(), outline.end());
   for (StrokePoint& p : m_liveModeledPoints) p.timestampSec = m_lastPointTimeSec;
   RebuildLiveCapsules();

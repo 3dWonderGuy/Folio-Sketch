@@ -314,26 +314,26 @@
 127724.328089 brush.Twisted Yarn1.order
 235778.109939 brush.Twisted Yarn1.sum
 4 brush.Wet Paint (Gravity Drips).bounds.count
-154.275436401 brush.Wet Paint (Gravity Drips).bounds.order
-209.95300293 brush.Wet Paint (Gravity Drips).bounds.sum
-49113 brush.Wet Paint (Gravity Drips).outline.count
-1247058.2716 brush.Wet Paint (Gravity Drips).outline.order
-2482090 brush.Wet Paint (Gravity Drips).outline.sum
-4749 brush.Wet Paint (Gravity Drips).saved.count
-205355.883976 brush.Wet Paint (Gravity Drips).saved.order
-410721 brush.Wet Paint (Gravity Drips).saved.sum
-4 brush.Wet Paint (Gravity Drips)0.coats.count
-1982.25 brush.Wet Paint (Gravity Drips)0.coats.order
-2433 brush.Wet Paint (Gravity Drips)0.coats.sum
-17500 brush.Wet Paint (Gravity Drips)0.count
-733545.622018 brush.Wet Paint (Gravity Drips)0.order
-1347278.83401 brush.Wet Paint (Gravity Drips)0.sum
-4 brush.Wet Paint (Gravity Drips)1.coats.count
-2492.75 brush.Wet Paint (Gravity Drips)1.coats.order
-3099 brush.Wet Paint (Gravity Drips)1.coats.sum
-21616 brush.Wet Paint (Gravity Drips)1.count
-933480.811444 brush.Wet Paint (Gravity Drips)1.order
-1701910.83283 brush.Wet Paint (Gravity Drips)1.sum
+155.685538292 brush.Wet Paint (Gravity Drips).bounds.order
+211.318000793 brush.Wet Paint (Gravity Drips).bounds.sum
+97122 brush.Wet Paint (Gravity Drips).outline.count
+2461889.90202 brush.Wet Paint (Gravity Drips).outline.order
+4905070 brush.Wet Paint (Gravity Drips).outline.sum
+12213 brush.Wet Paint (Gravity Drips).saved.count
+519791.093834 brush.Wet Paint (Gravity Drips).saved.order
+1037041 brush.Wet Paint (Gravity Drips).saved.sum
+9 brush.Wet Paint (Gravity Drips)0.coats.count
+6985.77777778 brush.Wet Paint (Gravity Drips)0.coats.order
+9690 brush.Wet Paint (Gravity Drips)0.coats.sum
+33768 brush.Wet Paint (Gravity Drips)0.count
+1308563.96017 brush.Wet Paint (Gravity Drips)0.order
+2364911.00449 brush.Wet Paint (Gravity Drips)0.sum
+9 brush.Wet Paint (Gravity Drips)1.coats.count
+9314.22222222 brush.Wet Paint (Gravity Drips)1.coats.order
+13119 brush.Wet Paint (Gravity Drips)1.coats.sum
+43260 brush.Wet Paint (Gravity Drips)1.count
+1711260.04075 brush.Wet Paint (Gravity Drips)1.order
+3098959.26732 brush.Wet Paint (Gravity Drips)1.sum
 84 fill1.indices.count
 829.142857143 fill1.indices.order
 1279 fill1.indices.sum

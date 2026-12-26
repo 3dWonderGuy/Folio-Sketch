@@ -15,7 +15,22 @@
 #include <string>
 #include <vector>
 
-#include "folio_sketch.hpp"
+#include "core/ink_config.hpp"
+#include "core/ink_stroke_data.hpp"
+#include "core/shape_geometry.hpp"
+#include "core/stroke_collision.hpp"
+#include "engine/brush/brush_presets.hpp"
+#include "engine/brush/brush_serialization.hpp"
+#include "engine/effects/snow_simulation.hpp"
+#include "engine/ink_engine.hpp"
+#include "engine/post_processing/shape_recognizer.hpp"
+#include "engine/post_processing/stroke_post_processor.hpp"
+#include "engine/stylus_dynamics.hpp"
+#include "pipelines/capsule/ink_capsule.hpp"
+#include "pipelines/fill/ink_fill.hpp"
+#include "pipelines/fill/region_fill.hpp"
+#include "pipelines/raster/ink_raster.hpp"
+#include "pipelines/vector/ink_generator.hpp"
 
 namespace {
 
