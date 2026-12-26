@@ -21,7 +21,6 @@
 #include <cmath>
 #include <vector>
 
-#include "core/damaged_points.hpp"
 #include "engine/brush/brush_modulator.hpp"
 #include "engine/stylus_dynamics.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
@@ -445,10 +444,8 @@ class BrushPainter {
   // Separate marks. If the coat is woven, `strand` receives where each of them starts.
   void PaintStamps(const BrushCoatSpec& coat, WovenStrand* strand) {
     const float width = m_brush.widthMm;
-    float gap =
+    const float gap =
         std::max(coat.stampGapRatio > 0.0f ? coat.stampGapRatio * width : coat.stampGapMm, 0.4f);
-    // Only a damaged point makes a line so long that this matters
-    gap = std::max(gap, m_length / static_cast<float>(kMaxMarksPerLine));
 
     size_t i = 0;  // The stamp lies between spots i and i + 1
     uint32_t stampIndex = 0;
@@ -541,13 +538,6 @@ void CapsuleBuilder::BuildBrushInstances(std::span<const StrokePoint> points, co
                                          const InkingConfig* tiltConfig) {
   outInstances.clear();
   if (coatEnds) coatEnds->clear();
-
-  // Leave out damaged points, which would spoil everything measured along the line
-  std::vector<StrokePoint> usable;
-  if (!AllUsable(points)) {
-    usable = KeepUsable(points);
-    points = usable;
-  }
   if (points.empty()) return;
 
   // Step 1. A tapped dot, a brush without coats and a dashed or dotted line have no coats to

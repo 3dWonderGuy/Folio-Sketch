@@ -844,40 +844,16 @@ int main() {
                 assert(outside < 0.15);
             }
         }
-
-        // A damaged file with a point 100 km away must not dash or dot forever
-        for (const auto pattern : {Folio::StrokePattern::Dashed, Folio::StrokePattern::Dotted, Folio::StrokePattern::DashDot}) {
-            Folio::Brush pen;
-            pen.pattern = pattern;
-            for (const double far : {1e8, static_cast<double>(INFINITY), static_cast<double>(NAN)}) {
-                const std::vector<StrokePoint> damaged = {{0, 0, 1.0f}, {far, 0, 1.0f}, {5, 5, 1.0f}};
-                const auto outline = Folio::InkEngine::BuildBrushOutline(damaged, pen);
-                assert(!outline.empty() && outline.points().size() < 1000);
-            }
-        }
         std::cout << "  ✓ Outline: covers all the ink and nothing else, even in loops and corners." << std::endl;
     }
 
-    // Fills survive damaged files: a bad corner is skipped, wherever it is. This once crashed.
+    // Every type of fill works, and tiny spacing cannot make millions of dots
     {
         const std::vector<Folio::Point2D> square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
         for (int type = 1; type <= static_cast<int>(Folio::InfillType::RadialGradient); ++type) {
             const Folio::InfillStyle style{.type = static_cast<Folio::InfillType>(type)};
-            Folio::FillGeometry whole, fill;
-            assert(Folio::BuildFill(square, style, whole, 0.1));
-            for (const double bad : {static_cast<double>(NAN), static_cast<double>(INFINITY), 1e300}) {
-                for (const size_t at : {0, 2, 4}) {
-                    auto damaged = square;
-                    damaged.insert(damaged.begin() + static_cast<std::ptrdiff_t>(at), {bad, 5});
-                    assert(Folio::BuildFill(damaged, style, fill, 0.1));
-                    assert(fill.mesh.indices == whole.mesh.indices && fill.lines.size() == whole.lines.size());
-                    const std::vector<std::vector<Folio::Point2D>> holes = {damaged};
-                    Folio::BuildFill(square, style, fill, 0.1, holes);  // Must not crash either
-                    assert(Folio::FillArea(damaged) == 0.0);
-                }
-            }
-            assert(!Folio::BuildFill(std::vector<Folio::Point2D>(5, {NAN, NAN}), style, fill));
-
+            Folio::FillGeometry fill;
+            assert(Folio::BuildFill(square, style, fill, 0.1));
             // Tiny spacing or a huge shape gives a limited amount of dots and lines
             Folio::InfillStyle dense = style;
             dense.spacingMm = 0.0001;
@@ -890,51 +866,7 @@ int main() {
         assert(std::abs(across.start.x) < 1e-9 && std::abs(across.end.x - 40.0) < 1e-9);
         const auto round = Folio::GetGradientLine(square, {.type = Folio::InfillType::RadialGradient});
         assert(round.start.x == 20.0 && round.start.y == 20.0 && std::abs(round.end.x - 20.0 - 20.0 * std::sqrt(2.0)) < 1e-9);
-        std::cout << "  ✓ Fills: damaged corners are skipped, and dots cannot run away." << std::endl;
-    }
-
-    // No brush freezes or draws nonsense when a stored stroke has a damaged point. Several once did.
-    {
-        std::vector<Folio::StrokePoint> line;
-        for (int i = 0; i < 50; ++i) line.emplace_back(i, 3.0 * std::sin(i * 0.3), 1.25f, 0.6f, 0.0f, 0.0f, 1.0 + 0.004 * i);
-        for (const double bad : {static_cast<double>(NAN), static_cast<double>(INFINITY), 1e7, 1e8, 1e300}) {
-            for (const size_t at : {0, 25, 49}) {
-                auto damaged = line;
-                damaged[at].x = bad;
-
-                std::vector<Folio::Brush> brushes = Folio::InkEngine::GetBuiltInBrushPresets();
-                for (const auto pattern : {Folio::StrokePattern::Dashed, Folio::StrokePattern::Dotted, Folio::StrokePattern::DashDot}) {
-                    brushes.emplace_back().pattern = pattern;
-                }
-                std::vector<Folio::CapsuleInstance> capsules;
-                for (const auto& brush : brushes) {
-                    Folio::InkEngine::BuildBrushCapsules(damaged, brush, 100.0, capsules, 2.0);
-                    assert(!capsules.empty() && capsules.size() < 3000000);
-                    for (const auto& c : capsules) {
-                        assert(std::isfinite(c.pointA.x + c.pointA.y + c.pointB.x + c.pointB.y + c.radii.x + c.radii.y));
-                    }
-                }
-
-                std::vector<Folio::RasterDabInstance> dabs;
-                for (const auto preset : {Folio::ProBrushPreset::HB_Pencil, Folio::ProBrushPreset::WatercolorWash}) {
-                    Folio::RasterDabBuilder::BuildDabInstances(damaged, Folio::ColorRgba(0, 0, 0, 255),
-                                                               Folio::RasterDabBuilder::GetProBrushPreset(preset), dabs);
-                    assert(!dabs.empty() && dabs.size() < 200000);
-                    for (const auto& d : dabs) assert(std::isfinite(d.center.x + d.center.y + d.radius + d.angleRad));
-                }
-
-                Folio::SnowSimulation snow;
-                snow.BeginScene();
-                snow.AddCloud(damaged, 3.0f);
-                for (size_t i = 1; i < damaged.size(); ++i) {
-                    snow.AddSolid({damaged[i - 1].x, damaged[i - 1].y + 20.0}, {damaged[i].x, damaged[i].y + 20.0}, 0.5f);
-                }
-                snow.AddSolid({0, 0}, {50000, 50000}, 1.0f);  // A real line of 70 meters, slanted
-                snow.EndScene();
-                for (int i = 0; i < 60; ++i) snow.Step(1.0 / 60.0);
-            }
-        }
-        std::cout << "  ✓ Damaged strokes: every brush, dab and cloud copes with them." << std::endl;
+        std::cout << "  ✓ Fills: every type draws, and dots cannot run away." << std::endl;
     }
 
     // Exported brushes keep their colors and opacity

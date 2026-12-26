@@ -16,7 +16,6 @@
 #include <numbers>
 #include <vector>
 
-#include "core/damaged_points.hpp"
 #include "pipelines/vector/ink_pen_tip.hpp"
 
 namespace Folio {
@@ -56,15 +55,13 @@ bool IsHidden(const StrokePoint& inner, const StrokePoint& outer, CapType tip) {
   return std::hypot(inner.x - outer.x, inner.y - outer.y) <= extraRadius + kSameSpotMm;
 }
 
-// Leaves out the points that cannot be seen: damaged ones, and dots inside a neighbouring dot, such
-// as the first light touch before the pen presses down. What remains always has a direction from
-// one point to the next.
+// Leaves out the points that cannot be seen: dots inside a neighbouring dot, such as the first light
+// touch before the pen presses down. What remains always has a direction from one point to the next.
 std::vector<StrokePoint> KeepVisiblePoints(const std::vector<StrokePoint>& points, CapType tip,
                                            bool isRing) {
   std::vector<StrokePoint> kept;
   kept.reserve(points.size());
   for (StrokePoint p : points) {
-    if (!IsUsable(p)) continue;
     p.r = std::max(0.0f, p.r);
     if (!kept.empty() && IsHidden(p, kept.back(), tip)) continue;
     while (!kept.empty() && IsHidden(kept.back(), p, tip)) kept.pop_back();

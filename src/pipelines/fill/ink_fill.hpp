@@ -60,8 +60,7 @@ struct FillGeometry {
 using FillHoles = std::span<const std::vector<Point2D>>;
 
 // Builds the fill for one outline and style. Replaces `out`. Returns false when there is nothing to
-// draw. featherMm softens the edge of a solid or gradient fill (see TessellateFill). Damaged corners,
-// such as NaN in a broken file, are skipped.
+// draw. featherMm softens the edge of a solid or gradient fill (see TessellateFill).
 bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0,
                FillHoles holes = {});
 

@@ -5,7 +5,6 @@
 // line has long dashes and wide gaps.
 
 #include "pipelines/vector/ink_generator.hpp"
-#include "core/damaged_points.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,12 +73,6 @@ class MeasuredLine {
 
 constexpr double kNoDot = -1.0;
 
-// Whether a pattern that repeats every cycleLength mm can be laid along the line. False for a line
-// that a damaged point makes absurdly long, or whose length is not a number.
-bool CanRepeat(const MeasuredLine& line, double cycleLength) {
-  return line.Length() / cycleLength <= kMaxMarksPerLine;
-}
-
 // Draws dashes of dashLength, one every cycleLength, each with round ends. dotAt is where in the
 // cycle a dot goes, or kNoDot.
 InkPath BuildDashes(const MeasuredLine& line, double dashLength, double cycleLength, double dotAt,
@@ -127,7 +120,6 @@ InkPath InkGenerator::BuildDottedPattern(const std::vector<StrokePoint>& pts) {
   if (pts.empty()) return {};
   constexpr double kMinSpacingMm = 0.6;
   const MeasuredLine line(pts);
-  if (!CanRepeat(line, kMinSpacingMm)) return BuildSolidRibbon(pts);
 
   InkPath path;
   for (double at = 0.0; at <= line.Length();) {
@@ -144,8 +136,6 @@ InkPath InkGenerator::BuildDashedPattern(const std::vector<StrokePoint>& pts, do
   const MeasuredLine line(pts);
   const double dash = std::max(1.8, line.AverageRadius() * 8.0);
   const double gap = std::max(1.2, line.AverageRadius() * 4.5);
-  if (!CanRepeat(line, dash + gap))
-    return BuildSolidRibbon(pts, CapType::Round, false, toleranceMm);
   return BuildDashes(line, dash, dash + gap, kNoDot, toleranceMm);
 }
 
@@ -155,8 +145,6 @@ InkPath InkGenerator::BuildDashDotPattern(const std::vector<StrokePoint>& pts, d
   const MeasuredLine line(pts);
   const double dash = std::max(2.0, line.AverageRadius() * 9.0);
   const double gap = std::max(1.0, line.AverageRadius() * 3.5);
-  if (!CanRepeat(line, dash + gap + gap))
-    return BuildSolidRibbon(pts, CapType::Round, false, toleranceMm);
   return BuildDashes(line, dash, dash + gap + gap, dash + gap, toleranceMm);
 }
 

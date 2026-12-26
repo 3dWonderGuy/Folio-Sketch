@@ -154,7 +154,6 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_stroke_data.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_config.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_collision.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/damaged_points.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/segment_math.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/shape_geometry.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/surface_material.hpp"

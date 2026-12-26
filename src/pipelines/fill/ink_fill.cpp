@@ -12,7 +12,6 @@
 
 #include <tesselator.h>
 
-#include "core/damaged_points.hpp"
 #include "core/segment_math.hpp"
 
 namespace Folio {
@@ -24,20 +23,13 @@ struct TessDeleter {
 };
 using TessPtr = std::unique_ptr<TESStesselator, TessDeleter>;
 
-bool HolesUsable(FillHoles holes) {
-    return std::all_of(holes.begin(), holes.end(),
-                       [](const auto& hole) { return AllUsable(std::span<const Point2D>(hole)); });
-}
-
-// Runs libtess2 over an outline and its holes. Returns null when there is nothing to fill, or when a
-// corner is damaged.
+// Runs libtess2 over an outline and its holes. Returns null when there is nothing to fill.
 //
 // Points are made relative to the first one, because libtess2 uses 32-bit floats and those lose
 // precision far from the origin. With the NonZero rule a hole must run the other way round from the
 // outline; FindFillRegion returns them like that.
 TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType, FillHoles holes = {}) {
-    // libtess2 crashes on corners that are not a number
-    if (loop.size() < 3 || !AllUsable(loop) || !HolesUsable(holes)) return nullptr;
+    if (loop.size() < 3) return nullptr;
     TessPtr tess(tessNewTess(nullptr));
     if (!tess) return nullptr;
     std::vector<TESSreal> xy;
@@ -279,15 +271,6 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
                FillHoles holes) {
     out.Clear();
     if (style.type == InfillType::None || loop.size() < 3) return false;
-
-    // Skip damaged corners and fill what is left. Rare, so whole outlines are not copied.
-    if (!AllUsable(loop) || !HolesUsable(holes)) {
-        const std::vector<Point2D> goodLoop = KeepUsable(loop);
-        std::vector<std::vector<Point2D>> goodHoles;
-        for (const auto& hole : holes) goodHoles.push_back(KeepUsable(std::span<const Point2D>(hole)));
-        return BuildFill(goodLoop, style, out, featherMm, goodHoles);
-    }
-
     const FillRule rule = style.evenOdd ? FillRule::EvenOdd : FillRule::NonZero;
     const uint32_t color = PackPremultipliedGpuColor(style.color);
     const double angle = style.angleDeg * 3.14159265358979323846 / 180.0;

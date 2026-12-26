@@ -5,7 +5,6 @@
 // are at the end.
 
 #include "pipelines/raster/ink_raster.hpp"
-#include "core/damaged_points.hpp"
 #include "engine/stylus_dynamics.hpp"
 #include "engine/brush/brush_modulator.hpp"
 #include <algorithm>
@@ -182,12 +181,12 @@ void RasterDabBuilder::AppendDabInstances(
             }
         }
         inoutCursor.remainingCharge = ComputeRemainingCharge(inoutCursor.traveledDistanceMm, config, material);
-        if (IsUsable(p0)) outDabs.push_back(MakeDab(
+        outDabs.push_back(MakeDab(
             static_cast<float>(p0.x), static_cast<float>(p0.y), p0.r, p0.pressure,
             tx, ty, p0.tiltX, p0.tiltY, 0.0f, inoutCursor.remainingCharge,
             baseColor, config, material, tilt, inoutCursor.dabCounter++));
 
-        const float diameter = IsUsable(p0) ? std::max(p0.r * 2.0f, minStepMm) : minStepMm;
+        const float diameter = std::max(p0.r * 2.0f, minStepMm);
         inoutCursor.distanceCarryMm = std::max(minStepMm, diameter * spacingRatio);
         inoutCursor.emittedFirstDab = true;
     }
@@ -198,9 +197,6 @@ void RasterDabBuilder::AppendDabInstances(
     for (size_t i = inoutCursor.nextSegmentIndex; i < segCount; ++i) {
         const StrokePoint& pA = points[i];
         const StrokePoint& pB = points[i + 1];
-
-        // Leave out the pieces before and after a damaged point
-        if (!IsUsable(pA) || !IsUsable(pB)) continue;
 
         const float dx = static_cast<float>(pB.x - pA.x);
         const float dy = static_cast<float>(pB.y - pA.y);
@@ -215,9 +211,6 @@ void RasterDabBuilder::AppendDabInstances(
         const float ty = dy / segLen;
         const double dtSec = pB.timestampSec - pA.timestampSec;
         const float segSpeedMmPerSec = (dtSec > 1e-5) ? (segLen / static_cast<float>(dtSec)) : 0.0f;
-
-        // Only a damaged point makes a piece so long that this matters
-        const float smallestStepMm = std::max(minStepMm, segLen / static_cast<float>(kMaxMarksPerLine));
 
         const float baseTravel = inoutCursor.traveledDistanceMm;
         float distAlongSeg = inoutCursor.distanceCarryMm;
@@ -240,7 +233,7 @@ void RasterDabBuilder::AppendDabInstances(
                 segSpeedMmPerSec, dabCharge,
                 baseColor, config, material, tilt, inoutCursor.dabCounter++));
 
-            const float stepMm = std::max(smallestStepMm, (r * 2.0f) * spacingRatio);
+            const float stepMm = std::max(minStepMm, (r * 2.0f) * spacingRatio);
             distAlongSeg += stepMm;
         }
 

@@ -9,7 +9,6 @@
 #include <cmath>
 #include <vector>
 
-#include "core/damaged_points.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 
 namespace Folio {
@@ -82,16 +81,6 @@ void CapsuleBuilder::BuildPatternedCapsules(std::span<const StrokePoint> points,
     cycle[0] = {dash, dash + gap};
     cycle[1] = {0.0, gap};
     parts = 2;
-  }
-
-  // A damaged point can make the line absurdly long. Draw it solid then, like the vector outline.
-  double lineLength = 0.0;
-  for (size_t i = 1; i < points.size(); ++i) {
-    lineLength += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-  }
-  if (!(lineLength / cycle[0].advance <= kMaxMarksPerLine)) {  // Also when it is not a number
-    BuildCapsuleInstances(points, colorRgba, outInstances);
-    return;
   }
 
   const auto emit = [&](double ax, double ay, float ar, double bx, double by, float br) {
