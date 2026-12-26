@@ -23,60 +23,132 @@ namespace Folio {
 namespace {
 
 // The stroke as it looks long after the pen lifted: nothing left to drip, blink or wobble.
+// coatEnds, if given, receives where each coat ends. Parts that have faded away are still in the
+// list.
 std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> points,
                                                   const Brush& brush,
-                                                  const InkingConfig* tiltConfig) {
+                                                  const InkingConfig* tiltConfig,
+                                                  std::vector<uint32_t>* coatEnds = nullptr) {
   std::vector<CapsuleInstance> capsules;
   if (points.empty()) return capsules;
   // Draw it as it would look an hour after it was finished
   const double ended = std::max(points.back().timestampSec, 1e-3);
-  InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0, capsules, ended, nullptr,
+  InkEngine::BuildBrushCapsules(points, brush, ended + 3600.0, capsules, ended, coatEnds,
                                 tiltConfig);
-  // Parts that have faded away should not count toward bounds or outlines
-  std::erase_if(capsules, [](const CapsuleInstance& c) {
-    return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;  // Fully transparent
-  });
   return capsules;
 }
 
-// Adds one capsule to the path as a closed contour.
-void AddCapsuleContour(InkPath& path, const CapsuleInstance& c) {
-  constexpr double kPi = std::numbers::pi;
-  const double ax = c.pointA.x, ay = c.pointA.y, bx = c.pointB.x, by = c.pointB.y;
-  const double ra = c.radii.x, rb = c.radii.y;
-  const double length = std::hypot(bx - ax, by - ay);
+// A dashed or dotted line
+bool IsBroken(const Brush& brush) {
+  return brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
+}
 
-  // Every contour turns the same way, so overlapping pieces join instead of cancelling out
-  bool started = false;
-  // Adds part of a circle to the path, from one angle to another (radians)
-  const auto arc = [&](double cx, double cy, double r, double from, double to) {
-    // Points along the circle about 0.3 mm apart, 8 to 48 for a full turn
-    const int full = std::clamp(static_cast<int>(2.0 * kPi * r / 0.3) + 8, 8, 48);
-    const int steps = std::max(1, static_cast<int>(std::ceil(full * (to - from) / (2.0 * kPi))));
-    for (int i = 0; i <= steps; ++i) {
-      const double a = from + (to - from) * i / steps;
-      const double x = cx + r * std::cos(a), y = cy + r * std::sin(a);
-      if (started) {
-        path.lineTo(x, y);
-      } else {
-        path.moveTo(x, y);
-      }
-      started = true;
-    }
+// True if the outline is simply the edge of the line, which is smaller and smoother than the
+// outline of every piece of ink
+bool HasCleanEdge(const Brush& brush) {
+  return IsBroken(brush) || (InkEngine::IsPlainPen(brush) && !brush.emitsSnow);
+}
+
+bool IsInvisible(const CapsuleInstance& c) {
+  return (c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0;
+}
+
+// Adds the outline of the capsules to the path. Capsules that follow each other, each starting
+// where the last one ended, become one smooth line. All outlines turn the same way, so where they
+// overlap they join instead of cancelling out.
+void AddOutline(InkPath& path, std::span<const CapsuleInstance> capsules, double toleranceMm) {
+  const auto continues = [](const CapsuleInstance& a, const CapsuleInstance& b) {
+    return a.pointB.x == b.pointA.x && a.pointB.y == b.pointA.y && a.radii.y == b.radii.x;
+  };
+  std::vector<StrokePoint> line;
+  for (size_t i = 0; i < capsules.size(); ++i) {
+    const CapsuleInstance& c = capsules[i];
+    if (line.empty()) line.emplace_back(c.pointA.x, c.pointA.y, c.radii.x);
+    line.emplace_back(c.pointB.x, c.pointB.y, c.radii.y);
+    if (i + 1 < capsules.size() && continues(c, capsules[i + 1])) continue;
+    path.addPath(InkGenerator::BuildSolidRibbon(line, CapType::Round, false, toleranceMm));
+    line.clear();
+  }
+}
+
+// The color halfway along a capsule, with the opacity taken out of red, green and blue again.
+ColorRgba MiddleColor(const CapsuleInstance& c) {
+  const auto channel = [&](int shift) {
+    return 0.5f *
+           static_cast<float>(((c.colorRgba >> shift) & 0xFF) + ((c.colorRgbaEnd >> shift) & 0xFF));
+  };
+  const float alpha = channel(24);
+  const auto full = [&](int shift) {
+    return static_cast<uint8_t>(
+        std::min(255.0f, channel(shift) * 255.0f / std::max(alpha, 1.0f) + 0.5f));
+  };
+  return {full(0), full(8), full(16), static_cast<uint8_t>(alpha + 0.5f)};
+}
+
+// Adds one coat, which may change color and opacity along the way, as layers of plain colors.
+//
+// On screen a see-through coat does not get darker where it overlaps itself. A layer keeps that,
+// because its opacity applies to the layer as a whole. Where the opacity changes along the stroke
+// (a pencil pressed harder), the coat becomes a few layers on top of each other: the first has all
+// of it, the next only what is darker than that, and so on.
+void AddCoatLayers(std::span<const CapsuleInstance> capsules, CoatBlendMode blend,
+                   double toleranceMm, std::vector<OutlineLayer>& layers) {
+  constexpr int kMostSteps = 6;     // Of opacity
+  constexpr int kSmallestStep = 6;  // Out of 255. Smaller differences do not show.
+  constexpr int kSameColor = 4;     // Out of 255, for each of red, green and blue
+
+  std::vector<ColorRgba> colors;
+  colors.reserve(capsules.size());
+  int lightest = 255, darkest = 0;
+  for (const CapsuleInstance& c : capsules) {
+    colors.push_back(MiddleColor(c));
+    if (colors.back().a == 0) continue;
+    lightest = std::min<int>(lightest, colors.back().a);
+    darkest = std::max<int>(darkest, colors.back().a);
+  }
+  if (darkest == 0) return;  // Nothing to see
+
+  const int range = darkest - lightest;
+  const int steps = std::clamp(range / kSmallestStep, 1, kMostSteps);
+  // Which step an opacity belongs to, from 0, the lightest
+  const auto stepOf = [&](int alpha) {
+    return std::min(steps - 1, (alpha - lightest) * steps / std::max(range, 1));
+  };
+  const auto sameColor = [](ColorRgba a, ColorRgba b) {
+    return std::abs(a.r - b.r) <= kSameColor && std::abs(a.g - b.g) <= kSameColor &&
+           std::abs(a.b - b.b) <= kSameColor;
   };
 
-  if (length <= std::abs(ra - rb) + 1e-6) {  // One end swallows the other: a circle
-    const bool a = ra >= rb;
-    if (std::max(ra, rb) <= 0.0) return;
-    arc(a ? ax : bx, a ? ay : by, std::max(ra, rb), 0.0, 2.0 * kPi);
-  } else {
-    // Two circles joined by the lines that touch both
-    const double along = std::atan2(by - ay, bx - ax);
-    const double side = std::acos(std::clamp((ra - rb) / length, -1.0, 1.0));  // Tangent angle
-    arc(bx, by, rb, along - side, along + side);
-    arc(ax, ay, ra, along + side, along - side + 2.0 * kPi);
+  float below = 0.0f;  // The opacity that the layers so far add up to
+  for (int step = 0; step < steps; ++step) {
+    // The middle of this step, and what this layer has to add to reach it
+    const float wanted = (static_cast<float>(lightest) + static_cast<float>(range) *
+                                                             (static_cast<float>(step) + 0.5f) /
+                                                             static_cast<float>(steps)) /
+                         255.0f;
+    OutlineLayer layer;
+    layer.opacity = below < 1.0f ? (wanted - below) / (1.0f - below) : 0.0f;
+    layer.blend = blend;
+    below = wanted;
+
+    // Neighbours of the same color go into one part. The order stays, as later ones lie on top.
+    for (size_t first = 0; first < capsules.size();) {
+      const auto belongs = [&](size_t i) { return colors[i].a > 0 && stepOf(colors[i].a) >= step; };
+      size_t end = first + 1;
+      if (belongs(first)) {
+        while (end < capsules.size() && belongs(end) && sameColor(colors[first], colors[end]))
+          ++end;
+        ColorRgba color = colors[first];
+        color.a = 255;
+        // The same color again after an invisible stretch: still the same part
+        if (layer.parts.empty() || !sameColor(layer.parts.back().color, color))
+          layer.parts.push_back({{}, color});
+        AddOutline(layer.parts.back().path, capsules.subspan(first, end - first), toleranceMm);
+      }
+      first = end;
+    }
+    layers.push_back(std::move(layer));
   }
-  path.close();
 }
 
 }  // namespace
@@ -125,6 +197,7 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
   BoundingBox2D box;
   bool first = true;
   for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
+    if (IsInvisible(c)) continue;
     for (const auto& [p, r] : {std::pair{c.pointA, c.radii.x}, std::pair{c.pointB, c.radii.y}}) {
       const BoundingBox2D end(p.x - r, p.y - r, p.x + r, p.y + r);
       box = first ? end
@@ -136,24 +209,55 @@ BoundingBox2D InkEngine::ComputeBrushBounds(std::span<const StrokePoint> points,
   return box;
 }
 
-// Two ways: the clean edge of the line where possible, else the outline of every capsule.
+// Two ways: the clean edge of the line where possible, else the outline of everything it draws.
 InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, const Brush& brush,
-                                     const InkingConfig* tiltConfig, CapType capType,
+                                     const InkingConfig* config, CapType capType,
                                      bool isClosedShape) {
-  const bool broken =
-      brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
-  // The clean edge, where the brush allows it: smaller and smoother
-  if (broken || (IsPlainPen(brush) && !brush.emitsSnow)) {
-    return InkGenerator::GenerateStroke({points.begin(), points.end()}, capType,
-                                        broken ? brush.pattern : StrokePattern::Solid,
-                                        isClosedShape);
+  const double toleranceMm = config ? config->vectorExport.toleranceMm : kDefaultOutlineToleranceMm;
+  if (HasCleanEdge(brush)) {
+    const StrokePattern pattern = IsBroken(brush) ? brush.pattern : StrokePattern::Solid;
+    return InkGenerator::GenerateStroke({points.begin(), points.end()}, capType, pattern,
+                                        isClosedShape, toleranceMm);
   }
+  std::vector<CapsuleInstance> capsules = SettledBrushCapsules(points, brush, config);
+  std::erase_if(capsules, IsInvisible);
   InkPath path;
-  // One closed contour per capsule, all in one path
-  for (const CapsuleInstance& c : SettledBrushCapsules(points, brush, tiltConfig)) {
-    AddCapsuleContour(path, c);
-  }
+  AddOutline(path, capsules, toleranceMm);
   return path;
+}
+
+// The same two ways, but keeping the coats and their colors apart.
+std::vector<OutlineLayer> InkEngine::BuildBrushOutlineLayers(std::span<const StrokePoint> points,
+                                                             const Brush& brush,
+                                                             const InkingConfig* config,
+                                                             CapType capType, bool isClosedShape) {
+  std::vector<uint32_t> coatEnds;
+  const std::vector<CapsuleInstance> capsules =
+      SettledBrushCapsules(points, brush, config, &coatEnds);
+  if (capsules.empty()) return {};
+
+  std::vector<OutlineLayer> layers;
+  if (HasCleanEdge(brush)) {
+    ColorRgba color = MiddleColor(capsules.front());
+    OutlineLayer layer;
+    layer.opacity = static_cast<float>(color.a) / 255.0f;
+    color.a = 255;
+    layer.parts.push_back(
+        {BuildBrushOutline(points, brush, config, capType, isClosedShape), color});
+    layers.push_back(std::move(layer));
+    return layers;
+  }
+
+  const double toleranceMm = config ? config->vectorExport.toleranceMm : kDefaultOutlineToleranceMm;
+  size_t first = 0;
+  for (size_t i = 0; i < coatEnds.size(); ++i) {
+    const CoatBlendMode blend =
+        i < brush.coats.size() ? brush.coats[i].blendMode : CoatBlendMode::Normal;
+    AddCoatLayers(std::span(capsules).subspan(first, coatEnds[i] - first), blend, toleranceMm,
+                  layers);
+    first = coatEnds[i];
+  }
+  return layers;
 }
 
 // Shape recognition with this engine's settings, or with settings you pass in

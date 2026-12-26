@@ -1581,6 +1581,9 @@ void LayerManager::UpdateAddedShape(const Folio::ShapeDefinition& shape, bool fi
     stroke.points = Folio::BuildShapeStroke(shape, m_pen.widthMm * 0.5f);
     stroke.baseWidth = m_pen.widthMm;
     stroke.color = Folio::InkEngine::PackGpuColor(m_pen.color);
+    // The export takes its color from here. Shapes are drawn as a plain line, so no coats.
+    stroke.recipe.color = m_pen.color;
+    stroke.recipe.widthMm = m_pen.widthMm;
     stroke.brush = m_activeBrush;
     stroke.hideOutline = !outlined && filled && shape.IsClosed();
     stroke.fillLoop = filled && shape.IsClosed() ? Folio::BuildOutline(shape) : std::vector<Folio::Point2D>{};

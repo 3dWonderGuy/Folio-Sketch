@@ -8,6 +8,7 @@
  */
 
 #include "core/shape_geometry.hpp"
+#include "pipelines/vector/ink_path.hpp"
 #include <vector>
 #include <imgui.h>
 
@@ -70,8 +71,16 @@ struct InspectorGui {
         return style;
     }
 
+    // Vector export (tab 9)
+    bool vectorShowFill    = true;                               ///< The outline filled in, as a viewer shows it
+    bool vectorShowEdge    = true;
+    bool vectorShowPoints  = false;
+    bool vectorKeepStrokes = true;                               ///< Do not clear the canvas on each stroke
+    int  vectorPenTip      = 0;                                  ///< Folio::CapType
+    Folio::InkPath vectorOutline;                                ///< Of the last stroke; rebuilt while the tab is open
+
     // Workspace & theme selection
-    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials), 7: Shapes & Fill, 8: Stroke Data
+    int currentWorkspaceTab       = 0; // 0: Modeler, 1: Width & Dynamics, 2: Post-Processing, 3: Shape Snapping, 5: Brush Studio (Cahier), 6: Pro Studio (Raster & Materials), 7: Shapes & Fill, 8: Stroke Data, 9: Vector export
     bool funBrushMultiStroke      = true; // Allow multi-stroke drawing while in Brush Studio / Pro Studio tabs
 
     std::vector<float> arcLengthPlotSamples;
@@ -102,9 +111,12 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
 void RenderTabFunBrushes(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabProStudio(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderTabStrokeData(InspectorGui& gui, LayerManager& layerManager);
+void RenderTabVector(InspectorGui& gui, LayerManager& layerManager, bool& needsRedraw);
 void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw);
 
 // Canvas overlay rendering (implemented in inspectorV2.0/ui/diagnostics_overlay.cpp)
 void RenderDiagnosticsOverlay(const InspectorGui& gui, LayerManager& layerManager, int fbWidth, int fbHeight);
+/// The exported outline of the last stroke (implemented in tabs/tab_vector.cpp)
+void RenderVectorOverlay(const InspectorGui& gui, const LayerManager& layerManager, int fbWidth, int fbHeight);
 
 } // namespace Folio::V2

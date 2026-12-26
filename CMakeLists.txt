@@ -137,14 +137,10 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/brush_capsule_builder.cpp"
 
     # Pipeline 2: 2D Vector Outline & Ribbon Pipeline
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_stroke_filter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_geometry_utils.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_polygon.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_stroke.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_ribbon.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_caps.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_patterns.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_ribbon_corner.cpp"
 
     # Pipeline 3: Procreate-Style Raster Dab & Smudge Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster_builder.cpp"
@@ -158,9 +154,10 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_stroke_data.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_config.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_collision.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/damaged_points.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/segment_math.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/shape_geometry.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/surface_material.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/surface_material.hpp"
 
     # Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.hpp"
@@ -183,10 +180,7 @@ set(FOLIO_SKETCH_HEADERS
     # Internal Headers
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_geometry_utils.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_stroke_filter.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_internal.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_ribbon_corner.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.hpp"
 )
 
 add_library(FolioSketch STATIC
@@ -325,6 +319,7 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_fun_brushes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_pro_studio.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_stroke_data.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_vector.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/testbed/testbed_samples.cpp"
     )
 

@@ -9,7 +9,7 @@
 #include <span>
 #include <cstdint>
 #include <cstddef>
-#include "core/surface_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 

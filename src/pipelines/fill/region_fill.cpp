@@ -16,6 +16,7 @@
 #include <cmath>
 #include <unordered_map>
 
+#include "core/damaged_points.hpp"
 #include "core/segment_math.hpp"
 
 namespace Folio {
@@ -37,6 +38,7 @@ template <typename Mark>
 void Raster(const Grid& g, Point2D a, Point2D b, double r, Mark&& mark) {
     const double ax = a.x - g.origin.x, ay = a.y - g.origin.y, dx = b.x - a.x, dy = b.y - a.y;
     const double lengthSq = dx * dx + dy * dy;
+    if (!IsUsable(a) || !IsUsable(b) || !std::isfinite(r)) return; // Damaged ink
     // Only look at the cells in the box around the line, cut off at the grid edges
     const int x0 = std::max(0, static_cast<int>((std::min(ax, ax + dx) - r) / g.cell));
     const int x1 = std::min(g.w - 1, static_cast<int>((std::max(ax, ax + dx) + r) / g.cell));

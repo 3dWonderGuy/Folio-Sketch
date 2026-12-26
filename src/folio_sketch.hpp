@@ -26,7 +26,7 @@
 #include "engine/brush/brush_serialization.hpp"
 #include "core/shape_geometry.hpp"
 #include "core/shape_types.hpp"
-#include "core/surface_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "pipelines/fill/ink_fill.hpp"
 #include "pipelines/fill/region_fill.hpp"
 #include "engine/effects/snow_simulation.hpp"

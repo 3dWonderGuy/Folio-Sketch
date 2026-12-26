@@ -8,9 +8,12 @@
 #include "engine/brush/brush_presets.hpp"
 #include "engine/effects/snow_simulation.hpp"
 #include "pipelines/fill/region_fill.hpp"
+#include "pipelines/raster/ink_raster.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
+#include <set>
+#include <tuple>
 #include <cassert>
 #include <cstring>
 #include <cmath>
@@ -773,6 +776,207 @@ int main() {
         engine.AppendPoint(5, 0, 0.5f, 1.0 + 1 / 240.0);
         assert(!engine.FinishStroke().modeledPoints.empty());
         std::cout << "  ✓ Settings: changing them mid-stroke cancels it cleanly." << std::endl;
+    }
+
+    // The outline covers all the ink, and nothing else. It once lost the loops of handwriting, the
+    // inside of sharp corners and sudden changes in width.
+    {
+        using Folio::StrokePoint;
+        const auto line = [](int n, auto&& at) {
+            std::vector<StrokePoint> points;
+            for (int i = 0; i <= n; ++i) points.push_back(at(static_cast<double>(i) / n));
+            return points;
+        };
+        // How many times the outline goes around a spot. Zero means there is no ink there.
+        const auto timesAround = [](const Folio::InkPath& path, double x, double y) {
+            const auto& points = path.points();
+            int around = 0;
+            size_t i = 0, loopStart = 0;
+            const auto edge = [&](const Folio::PathPoint& a, const Folio::PathPoint& b) {
+                if ((a.y <= y) == (b.y <= y)) return;
+                if (a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) > x) around += a.y <= y ? 1 : -1;
+            };
+            for (const auto verb : path.verbs()) {
+                assert(verb != Folio::PathVerb::CubicTo);  // Lines have none; only single dots do
+                if (verb == Folio::PathVerb::MoveTo) loopStart = i++;
+                if (verb == Folio::PathVerb::LineTo) { edge(points[i - 1], points[i]); ++i; }
+                if (verb == Folio::PathVerb::Close) edge(points[i - 1], points[loopStart]);
+            }
+            return around;
+        };
+
+        const std::vector<std::vector<StrokePoint>> strokes = {
+            line(600, [](double t) { return StrokePoint(t * 50 + 2 * std::cos(t * 38), 3 * std::sin(t * 38), 0.8f); }),    // Loops
+            line(600, [](double t) { return StrokePoint(t * 30 + 1.2 * std::cos(t * 50), 2 * std::sin(t * 50), 1.2f); }),  // Loops tighter than the pen
+            {{0, 0, 1.5f}, {10, 1, 1.5f}, {1, 3, 1.5f}, {12, 5, 1.5f}},                                                    // Sharp corners
+            line(200, [](double t) { return StrokePoint(t < 0.5 ? t * 60 : (1 - t) * 60, 0, 1.0f); }),                     // There and back
+            line(200, [](double t) { return StrokePoint(t * 50, 0, t < 0.5 ? 0.3f : 2.5f); }),                             // A sudden press
+            line(300, [](double t) { return StrokePoint(t * 50, 0, static_cast<float>(1.2 + std::sin(t * 60))); }),        // Pressure up and down
+        };
+        for (size_t s = 0; s <= strokes.size(); ++s) {
+            const bool isRing = s == strokes.size();  // The last one is a star, a closed shape
+            const auto stroke = isRing ? Folio::BuildShapeStroke({.kind = Folio::ShapeKind::Star, .width = 30.0, .height = 30.0}, 1.0f)
+                                       : strokes[s];
+            const auto outline = Folio::InkEngine::BuildBrushOutline(stroke, Folio::Brush{}, nullptr, Folio::CapType::Round, isRing);
+
+            // Dots of ink all along the stroke
+            std::vector<StrokePoint> dots;
+            for (size_t i = 1; i < stroke.size(); ++i) {
+                const auto &a = stroke[i - 1], &b = stroke[i];
+                const int steps = 1 + static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / 0.1);
+                for (int k = 0; k <= steps; ++k) {
+                    const double t = static_cast<double>(k) / steps;
+                    dots.emplace_back(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.r + static_cast<float>(t) * (b.r - a.r));
+                }
+            }
+            // Nothing missing: every dot is filled, almost to its edge
+            for (size_t i = 0; i < dots.size(); i += 3) {
+                for (int k = 0; k < 12; ++k) {
+                    const double angle = k * 0.5236, reach = dots[i].r * 0.97;
+                    assert(timesAround(outline, dots[i].x + reach * std::cos(angle), dots[i].y + reach * std::sin(angle)) != 0);
+                }
+            }
+            // Nothing extra: no spot of the outline is outside the ink. Between a thin and a thick dot
+            // the edge runs straight, a little outside the dots, hence the margin.
+            for (const auto& p : outline.points()) {
+                double outside = 1e9;
+                for (const auto& dot : dots) outside = std::min(outside, std::hypot(p.x - dot.x, p.y - dot.y) - dot.r);
+                assert(outside < 0.15);
+            }
+        }
+
+        // A damaged file with a point 100 km away must not dash or dot forever
+        for (const auto pattern : {Folio::StrokePattern::Dashed, Folio::StrokePattern::Dotted, Folio::StrokePattern::DashDot}) {
+            Folio::Brush pen;
+            pen.pattern = pattern;
+            for (const double far : {1e8, static_cast<double>(INFINITY), static_cast<double>(NAN)}) {
+                const std::vector<StrokePoint> damaged = {{0, 0, 1.0f}, {far, 0, 1.0f}, {5, 5, 1.0f}};
+                const auto outline = Folio::InkEngine::BuildBrushOutline(damaged, pen);
+                assert(!outline.empty() && outline.points().size() < 1000);
+            }
+        }
+        std::cout << "  ✓ Outline: covers all the ink and nothing else, even in loops and corners." << std::endl;
+    }
+
+    // Fills survive damaged files: a bad corner is skipped, wherever it is. This once crashed.
+    {
+        const std::vector<Folio::Point2D> square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
+        for (int type = 1; type <= static_cast<int>(Folio::InfillType::RadialGradient); ++type) {
+            const Folio::InfillStyle style{.type = static_cast<Folio::InfillType>(type)};
+            Folio::FillGeometry whole, fill;
+            assert(Folio::BuildFill(square, style, whole, 0.1));
+            for (const double bad : {static_cast<double>(NAN), static_cast<double>(INFINITY), 1e300}) {
+                for (const size_t at : {0, 2, 4}) {
+                    auto damaged = square;
+                    damaged.insert(damaged.begin() + static_cast<std::ptrdiff_t>(at), {bad, 5});
+                    assert(Folio::BuildFill(damaged, style, fill, 0.1));
+                    assert(fill.mesh.indices == whole.mesh.indices && fill.lines.size() == whole.lines.size());
+                    const std::vector<std::vector<Folio::Point2D>> holes = {damaged};
+                    Folio::BuildFill(square, style, fill, 0.1, holes);  // Must not crash either
+                    assert(Folio::FillArea(damaged) == 0.0);
+                }
+            }
+            assert(!Folio::BuildFill(std::vector<Folio::Point2D>(5, {NAN, NAN}), style, fill));
+
+            // Tiny spacing or a huge shape gives a limited amount of dots and lines
+            Folio::InfillStyle dense = style;
+            dense.spacingMm = 0.0001;
+            Folio::BuildFill(square, dense, fill);
+            assert(fill.lines.size() < 1100000);
+        }
+
+        // Where a gradient runs
+        const auto across = Folio::GetGradientLine(square, {.type = Folio::InfillType::LinearGradient});
+        assert(std::abs(across.start.x) < 1e-9 && std::abs(across.end.x - 40.0) < 1e-9);
+        const auto round = Folio::GetGradientLine(square, {.type = Folio::InfillType::RadialGradient});
+        assert(round.start.x == 20.0 && round.start.y == 20.0 && std::abs(round.end.x - 20.0 - 20.0 * std::sqrt(2.0)) < 1e-9);
+        std::cout << "  ✓ Fills: damaged corners are skipped, and dots cannot run away." << std::endl;
+    }
+
+    // No brush freezes or draws nonsense when a stored stroke has a damaged point. Several once did.
+    {
+        std::vector<Folio::StrokePoint> line;
+        for (int i = 0; i < 50; ++i) line.emplace_back(i, 3.0 * std::sin(i * 0.3), 1.25f, 0.6f, 0.0f, 0.0f, 1.0 + 0.004 * i);
+        for (const double bad : {static_cast<double>(NAN), static_cast<double>(INFINITY), 1e7, 1e8, 1e300}) {
+            for (const size_t at : {0, 25, 49}) {
+                auto damaged = line;
+                damaged[at].x = bad;
+
+                std::vector<Folio::Brush> brushes = Folio::InkEngine::GetBuiltInBrushPresets();
+                for (const auto pattern : {Folio::StrokePattern::Dashed, Folio::StrokePattern::Dotted, Folio::StrokePattern::DashDot}) {
+                    brushes.emplace_back().pattern = pattern;
+                }
+                std::vector<Folio::CapsuleInstance> capsules;
+                for (const auto& brush : brushes) {
+                    Folio::InkEngine::BuildBrushCapsules(damaged, brush, 100.0, capsules, 2.0);
+                    assert(!capsules.empty() && capsules.size() < 3000000);
+                    for (const auto& c : capsules) {
+                        assert(std::isfinite(c.pointA.x + c.pointA.y + c.pointB.x + c.pointB.y + c.radii.x + c.radii.y));
+                    }
+                }
+
+                std::vector<Folio::RasterDabInstance> dabs;
+                for (const auto preset : {Folio::ProBrushPreset::HB_Pencil, Folio::ProBrushPreset::WatercolorWash}) {
+                    Folio::RasterDabBuilder::BuildDabInstances(damaged, Folio::ColorRgba(0, 0, 0, 255),
+                                                               Folio::RasterDabBuilder::GetProBrushPreset(preset), dabs);
+                    assert(!dabs.empty() && dabs.size() < 200000);
+                    for (const auto& d : dabs) assert(std::isfinite(d.center.x + d.center.y + d.radius + d.angleRad));
+                }
+
+                Folio::SnowSimulation snow;
+                snow.BeginScene();
+                snow.AddCloud(damaged, 3.0f);
+                for (size_t i = 1; i < damaged.size(); ++i) {
+                    snow.AddSolid({damaged[i - 1].x, damaged[i - 1].y + 20.0}, {damaged[i].x, damaged[i].y + 20.0}, 0.5f);
+                }
+                snow.AddSolid({0, 0}, {50000, 50000}, 1.0f);  // A real line of 70 meters, slanted
+                snow.EndScene();
+                for (int i = 0; i < 60; ++i) snow.Step(1.0 / 60.0);
+            }
+        }
+        std::cout << "  ✓ Damaged strokes: every brush, dab and cloud copes with them." << std::endl;
+    }
+
+    // Exported brushes keep their colors and opacity
+    {
+        std::vector<Folio::StrokePoint> line;  // Pressed harder and harder
+        for (int i = 0; i <= 100; ++i) line.emplace_back(i, 0.0, 1.25f, i * 0.01f, 0.0f, 0.0f, 1.0 + 0.01 * i);
+        const auto layersOf = [&](Folio::Brush brush) {
+            brush.color = Folio::ColorRgba(0, 90, 220, 255);
+            return Folio::InkEngine::BuildBrushOutlineLayers(line, brush);
+        };
+        // A plain pen: one layer, one color
+        const auto pen = layersOf(Folio::Brush{});
+        assert(pen.size() == 1 && pen[0].parts.size() == 1 && pen[0].opacity == 1.0f);
+        assert(pen[0].parts[0].color.b == 220 && !pen[0].parts[0].path.empty());
+
+        // Lights in five colors on a dark wire
+        std::set<std::tuple<int, int, int>> colors;
+        for (const auto& layer : layersOf(Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::HolidayLights))) {
+            for (const auto& part : layer.parts) colors.insert({part.color.r, part.color.g, part.color.b});
+        }
+        assert(colors.size() >= 6);
+
+        // A coat of one opacity is one see-through layer: a shadow stays even where it overlaps itself
+        const auto shadow = layersOf(Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::DropShadow));
+        assert(shadow.size() == 2 && std::abs(shadow[0].opacity - 0.65f) < 0.01f && shadow[1].opacity == 1.0f);
+
+        // Pressure makes this coat darker, from 0.2 to 0.8. Its layers must add up to that.
+        Folio::Brush shading;
+        shading.AddCoat("Body").BindRange(Folio::ModulatorSource::Pressure, Folio::ModulatorTarget::OpacityScale, 0.2f, 0.8f);
+        const auto layers = layersOf(shading);
+        assert(layers.size() > 3);
+        const auto opacityAt = [&](double x) {
+            float clear = 1.0f;  // How much of the page still shows
+            for (const auto& layer : layers) {
+                for (const auto& part : layer.parts) {
+                    if (x > part.path.bounds().x0 && x < part.path.bounds().x1) clear *= 1.0f - layer.opacity;
+                }
+            }
+            return 1.0f - clear;
+        };
+        for (const double x : {5.0, 30.0, 55.0, 95.0}) assert(std::abs(opacityAt(x) - (0.2 + 0.006 * x)) < 0.07);
+        std::cout << "  ✓ Export: brushes keep their colors and opacity." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

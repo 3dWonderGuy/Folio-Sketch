@@ -1,9 +1,9 @@
 4 brush.3D Drop Shadow.bounds.count
 156.890417576 brush.3D Drop Shadow.bounds.order
 212.891735077 brush.3D Drop Shadow.bounds.sum
-107315 brush.3D Drop Shadow.outline.count
-2739871.81719 brush.3D Drop Shadow.outline.order
-5477421 brush.3D Drop Shadow.outline.sum
+9721 brush.3D Drop Shadow.outline.count
+247718.89857 brush.3D Drop Shadow.outline.order
+495321 brush.3D Drop Shadow.outline.sum
 1431 brush.3D Drop Shadow.saved.count
 64114.9587701 brush.3D Drop Shadow.saved.order
 127557 brush.3D Drop Shadow.saved.sum
@@ -22,9 +22,9 @@
 4 brush.Calligraphy Chisel.bounds.count
 153.859400749 brush.Calligraphy Chisel.bounds.order
 209.562543869 brush.Calligraphy Chisel.bounds.sum
-103380 brush.Calligraphy Chisel.outline.count
-2644984.35958 brush.Calligraphy Chisel.outline.order
-5284865 brush.Calligraphy Chisel.outline.sum
+130674 brush.Calligraphy Chisel.outline.count
+3342069.87423 brush.Calligraphy Chisel.outline.order
+6677292 brush.Calligraphy Chisel.outline.sum
 872 brush.Calligraphy Chisel.saved.count
 38721.4197248 brush.Calligraphy Chisel.saved.order
 77554 brush.Calligraphy Chisel.saved.sum
@@ -43,9 +43,9 @@
 4 brush.Flag Banner.bounds.count
 155.162214279 brush.Flag Banner.bounds.order
 211.587532043 brush.Flag Banner.bounds.sum
-68124 brush.Flag Banner.outline.count
-1743501.58405 brush.Flag Banner.outline.order
-3486596 brush.Flag Banner.outline.sum
+49259 brush.Flag Banner.outline.count
+1261331.32699 brush.Flag Banner.outline.order
+2521391 brush.Flag Banner.outline.sum
 2310 brush.Flag Banner.saved.count
 90492.2251082 brush.Flag Banner.saved.order
 185068 brush.Flag Banner.saved.sum
@@ -64,9 +64,9 @@
 4 brush.Fountain Pen.bounds.count
 153.675751686 brush.Fountain Pen.bounds.order
 209.588376999 brush.Fountain Pen.bounds.sum
-46999 brush.Fountain Pen.outline.count
-1201313.6724 brush.Fountain Pen.outline.order
-2400878 brush.Fountain Pen.outline.sum
+4763 brush.Fountain Pen.outline.count
+121513.010078 brush.Fountain Pen.outline.order
+242926 brush.Fountain Pen.outline.sum
 1130 brush.Fountain Pen.saved.count
 49159.5964602 brush.Fountain Pen.saved.order
 99640 brush.Fountain Pen.saved.sum
@@ -85,9 +85,9 @@
 4 brush.Graffiti Spray.bounds.count
 154.00446701 brush.Graffiti Spray.bounds.order
 209.443817139 brush.Graffiti Spray.bounds.sum
-430658 brush.Graffiti Spray.outline.count
-11003063.4198 brush.Graffiti Spray.outline.order
-21997152 brush.Graffiti Spray.outline.sum
+38345 brush.Graffiti Spray.outline.count
+977653.586256 brush.Graffiti Spray.outline.order
+1955086 brush.Graffiti Spray.outline.sum
 2574 brush.Graffiti Spray.saved.count
 113548.276224 brush.Graffiti Spray.saved.order
 228305 brush.Graffiti Spray.saved.sum
@@ -106,9 +106,9 @@
 4 brush.Groovy (1970s Disco).bounds.count
 158.552339554 brush.Groovy (1970s Disco).bounds.order
 215.045988083 brush.Groovy (1970s Disco).bounds.sum
-200433 brush.Groovy (1970s Disco).outline.count
-5116748.88646 brush.Groovy (1970s Disco).outline.order
-10230925 brush.Groovy (1970s Disco).outline.sum
+19364 brush.Groovy (1970s Disco).outline.count
+493365.560008 brush.Groovy (1970s Disco).outline.order
+986509 brush.Groovy (1970s Disco).outline.sum
 2596 brush.Groovy (1970s Disco).saved.count
 115712.186441 brush.Groovy (1970s Disco).saved.order
 230820 brush.Groovy (1970s Disco).saved.sum
@@ -127,9 +127,9 @@
 4 brush.Highlighter.bounds.count
 154.240041256 brush.Highlighter.bounds.order
 209.131216049 brush.Highlighter.bounds.sum
-78810 brush.Highlighter.outline.count
-2012364.38911 brush.Highlighter.outline.order
-4022613 brush.Highlighter.outline.sum
+4964 brush.Highlighter.outline.count
+126514.804593 brush.Highlighter.outline.order
+252967 brush.Highlighter.outline.sum
 861 brush.Highlighter.saved.count
 38697.5238095 brush.Highlighter.saved.order
 77245 brush.Highlighter.saved.sum
@@ -148,9 +148,9 @@
 4 brush.Holiday Lights.bounds.count
 155.606148243 brush.Holiday Lights.bounds.order
 210.110563278 brush.Holiday Lights.bounds.sum
-82276 brush.Holiday Lights.outline.count
-2103984.83058 brush.Holiday Lights.outline.order
-4207451 brush.Holiday Lights.outline.sum
+21498 brush.Holiday Lights.outline.count
+549038.089264 brush.Holiday Lights.outline.order
+1097331 brush.Holiday Lights.outline.sum
 3182 brush.Holiday Lights.saved.count
 139264.460717 brush.Holiday Lights.saved.order
 280529 brush.Holiday Lights.saved.sum
@@ -169,9 +169,9 @@
 4 brush.Jelly Wobble.bounds.count
 153.99623394 brush.Jelly Wobble.bounds.order
 209.48377037 brush.Jelly Wobble.bounds.sum
-74851 brush.Jelly Wobble.outline.count
-1913395.18534 brush.Jelly Wobble.outline.order
-3823318 brush.Jelly Wobble.outline.sum
+6777 brush.Jelly Wobble.outline.count
+172777.669913 brush.Jelly Wobble.outline.order
+345662 brush.Jelly Wobble.outline.sum
 1002 brush.Jelly Wobble.saved.count
 44738.6626747 brush.Jelly Wobble.saved.order
 89418 brush.Jelly Wobble.saved.sum
@@ -190,9 +190,9 @@
 4 brush.Lace Ribbon.bounds.count
 154.373585224 brush.Lace Ribbon.bounds.order
 209.751371384 brush.Lace Ribbon.bounds.sum
-186725 brush.Lace Ribbon.outline.count
-4775023.15078 brush.Lace Ribbon.outline.order
-9547872 brush.Lace Ribbon.outline.sum
+29032 brush.Lace Ribbon.outline.count
+740499.191513 brush.Lace Ribbon.outline.order
+1480926 brush.Lace Ribbon.outline.sum
 3183 brush.Lace Ribbon.saved.count
 138989.505812 brush.Lace Ribbon.saved.order
 279511 brush.Lace Ribbon.saved.sum
@@ -211,9 +211,9 @@
 4 brush.Music Staff.bounds.count
 155.287158966 brush.Music Staff.bounds.order
 209.875432968 brush.Music Staff.bounds.sum
-178011 brush.Music Staff.outline.count
-4543450.88462 brush.Music Staff.outline.order
-9096655 brush.Music Staff.outline.sum
+42701 brush.Music Staff.outline.count
+1088659.6427 brush.Music Staff.outline.order
+2177236 brush.Music Staff.outline.sum
 9371 brush.Music Staff.saved.count
 283620.066268 brush.Music Staff.saved.order
 643269 brush.Music Staff.saved.sum
@@ -232,9 +232,9 @@
 4 brush.Shading Pencil.bounds.count
 153.826325417 brush.Shading Pencil.bounds.order
 209.391546249 brush.Shading Pencil.bounds.sum
-66168 brush.Shading Pencil.outline.count
-1692461.46231 brush.Shading Pencil.outline.order
-3381867 brush.Shading Pencil.outline.sum
+32440 brush.Shading Pencil.outline.count
+830609.698274 brush.Shading Pencil.outline.order
+1658958 brush.Shading Pencil.outline.sum
 1916 brush.Shading Pencil.saved.count
 83459.3470772 brush.Shading Pencil.saved.order
 168086 brush.Shading Pencil.saved.sum
@@ -253,9 +253,9 @@
 4 brush.Snow Cloud.bounds.count
 154.277589321 brush.Snow Cloud.bounds.order
 206.817680359 brush.Snow Cloud.bounds.sum
-155553 brush.Snow Cloud.outline.count
-3970621.07262 brush.Snow Cloud.outline.order
-7938545 brush.Snow Cloud.outline.sum
+64513 brush.Snow Cloud.outline.count
+1646934.76881 brush.Snow Cloud.outline.order
+3293039 brush.Snow Cloud.outline.sum
 3053 brush.Snow Cloud.saved.count
 133200.003603 brush.Snow Cloud.saved.order
 267605 brush.Snow Cloud.saved.sum
@@ -274,9 +274,9 @@
 4 brush.Standard Solid.bounds.count
 153.879728794 brush.Standard Solid.bounds.order
 209.539287567 brush.Standard Solid.bounds.sum
-4775 brush.Standard Solid.outline.count
-121785.060314 brush.Standard Solid.outline.order
-243537 brush.Standard Solid.outline.sum
+4857 brush.Standard Solid.outline.count
+123811.606959 brush.Standard Solid.outline.order
+247596 brush.Standard Solid.outline.sum
 788 brush.Standard Solid.saved.count
 35575.319797 brush.Standard Solid.saved.order
 70825 brush.Standard Solid.saved.sum
@@ -295,9 +295,9 @@
 4 brush.Twisted Yarn.bounds.count
 154.353844643 brush.Twisted Yarn.bounds.order
 209.897041321 brush.Twisted Yarn.bounds.sum
-39761 brush.Twisted Yarn.outline.count
-1017356.76696 brush.Twisted Yarn.outline.order
-2032742 brush.Twisted Yarn.outline.sum
+31556 brush.Twisted Yarn.outline.count
+784972.692547 brush.Twisted Yarn.outline.order
+1568323 brush.Twisted Yarn.outline.sum
 3037 brush.Twisted Yarn.saved.count
 128698.892328 brush.Twisted Yarn.saved.order
 261044 brush.Twisted Yarn.saved.sum
@@ -316,9 +316,9 @@
 4 brush.Wet Paint (Gravity Drips).bounds.count
 154.275436401 brush.Wet Paint (Gravity Drips).bounds.order
 209.95300293 brush.Wet Paint (Gravity Drips).bounds.sum
-270012 brush.Wet Paint (Gravity Drips).outline.count
-6904758.30136 brush.Wet Paint (Gravity Drips).outline.order
-13802197 brush.Wet Paint (Gravity Drips).outline.sum
+49113 brush.Wet Paint (Gravity Drips).outline.count
+1247058.2716 brush.Wet Paint (Gravity Drips).outline.order
+2482090 brush.Wet Paint (Gravity Drips).outline.sum
 4749 brush.Wet Paint (Gravity Drips).saved.count
 205355.883976 brush.Wet Paint (Gravity Drips).saved.order
 410721 brush.Wet Paint (Gravity Drips).saved.sum
@@ -447,15 +447,15 @@
 3.80000007153 material.watercolor.sum
 2408 pattern0.count
 79723.8417858 pattern0.order
-4775 pattern0.outline.count
-121785.060314 pattern0.outline.order
-243537 pattern0.outline.sum
+4857 pattern0.outline.count
+123811.606959 pattern0.outline.order
+247596 pattern0.outline.sum
 153805.082641 pattern0.sum
 1694 pattern1.count
 56103.2854376 pattern1.order
-8373 pattern1.outline.count
-213721.799355 pattern1.outline.order
-427367 pattern1.outline.sum
+8833 pattern1.outline.count
+225345.842862 pattern1.outline.order
+450680 pattern1.outline.sum
 108067.902457 pattern1.sum
 308 pattern2.count
 10272.7415944 pattern2.order
@@ -465,15 +465,15 @@
 19558.9196232 pattern2.sum
 1554 pattern3.count
 51374.0216112 pattern3.order
-8532 pattern3.outline.count
-216507.963432 pattern3.outline.order
-432749 pattern3.outline.sum
+8919 pattern3.outline.count
+226316.054827 pattern3.outline.order
+452343 pattern3.outline.sum
 99009.0885693 pattern3.sum
 2408 pattern4.count
 79723.8417858 pattern4.order
-4775 pattern4.outline.count
-121785.060314 pattern4.outline.order
-243537 pattern4.outline.sum
+4857 pattern4.outline.count
+123811.606959 pattern4.outline.order
+247596 pattern4.outline.sum
 153805.082641 pattern4.sum
 10010 raster0.count
 184400.796257 raster0.order
@@ -586,27 +586,27 @@
 10 shape9.count
 263.276892605 shape9.order
 504.209525609 shape9.sum
-4775 stroke0.outline.count
-121785.060314 stroke0.outline.order
-243537 stroke0.outline.sum
+4857 stroke0.outline.count
+123811.606959 stroke0.outline.order
+247596 stroke0.outline.sum
 519 stroke0.points.count
 10873.0783841 stroke0.points.order
 19046.5578943 stroke0.points.sum
 519 stroke0.raw.count
 10873.0245479 stroke0.raw.order
 19046.4173346 stroke0.raw.sum
-1403 stroke1.outline.count
-35762.3093371 stroke1.outline.order
-71463 stroke1.outline.sum
+1679 stroke1.outline.count
+42720.6104824 stroke1.outline.order
+85362 stroke1.outline.sum
 147 stroke1.points.count
 3545.58252628 stroke1.points.order
 5028.88729751 stroke1.points.sum
 147 stroke1.raw.count
 3545.54205284 stroke1.raw.order
 5028.77946547 stroke1.raw.sum
-3525 stroke2.outline.count
-90440.6436879 stroke2.outline.order
-180810 stroke2.outline.sum
+3681 stroke2.outline.count
+94496.590872 stroke2.outline.order
+188872 stroke2.outline.sum
 381 stroke2.points.count
 7313.40974966 stroke2.points.order
 15481.0946576 stroke2.points.sum

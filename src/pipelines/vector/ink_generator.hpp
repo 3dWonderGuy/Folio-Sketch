@@ -4,88 +4,72 @@
 // capsules instead (pipelines/capsule/).
 //
 // How an outline is made:
-// 1. GenerateStroke decides between a closed shape and an open stroke.
-// 2. Points that add nothing are dropped and sudden width changes softened (ink_stroke_filter).
-// 3. Two edges are laid along the centerline, one on each side at the stroke's radius. Corners get
-//    special care (ink_ribbon_corner).
-// 4. Places where an edge crosses itself are cut out (ink_geometry_utils).
-// 5. The edges are joined into one loop, with a cap at each end.
+// 1. GenerateStroke decides between a closed shape and an open stroke, solid or broken
+//    (ink_generator_stroke.cpp).
+// 2. Points that cannot be seen are left out, such as a dot inside the next, bigger one.
+// 3. Two edges are laid along the centerline, one on each side. On the outside of a bend the edge
+//    follows the pen tip (ink_pen_tip).
+// 4. The edges are joined into one loop, with the pen tip at both ends. Steps 2 to 4 are in
+//    ink_generator_ribbon.cpp.
 //
-// Dashes and dots cut the centerline into pieces first and do the same for each piece.
+// Dashes and dots cut the centerline into pieces first and do the same for each piece
+// (ink_generator_patterns.cpp).
 //
-// The code is spread over ink_generator_polygon.cpp (step 1 and closed shapes), _stroke.cpp (open
-// strokes), _ribbon.cpp (steps 2 to 5), _caps.cpp (pen tips and ends) and _patterns.cpp (dashes and
-// dots).
+// An outline goes over itself where the stroke does, so fill it with the non-zero rule. The
+// even-odd rule would leave holes.
 
 #include <vector>
 
-#include "pipelines/vector/ink_path.hpp"
 #include "core/ink_stroke_data.hpp"
+#include "pipelines/vector/ink_path.hpp"
 
 namespace Folio {
 
 // The shape of the pen tip, which also shapes the ends of a stroke
 enum class CapType : uint8_t {
-    Round = 0, // A circle, like a ballpoint
-    Chisel,    // A thin slanted blade, for calligraphy
-    Square     // A tall narrow block, like a highlighter
+  Round = 0,  // A circle, like a ballpoint
+  Chisel,     // A thin slanted blade, for calligraphy
+  Square      // A tall narrow block, like a highlighter
 };
+
+// How far an outline may stray from the true edge of the ink, mm, unless the caller says otherwise.
+// SVG text has two decimals, so finer than this would be lost there.
+inline constexpr double kDefaultOutlineToleranceMm = 0.005;
 
 // Makes outlines. It keeps no state, so every function is static.
 class InkGenerator {
-public:
-    // The outline of an unbroken line. With isClosedPolygon the last point joins the first and
-    // there are no ends.
-    static InkPath BuildSolidRibbon(const std::vector<StrokePoint>& pts,
-                                    CapType capType = CapType::Round,
-                                    bool isClosedPolygon = false);
+ public:
+  // The outline of any stroke; start here. isStandardShape is for closed shapes such as
+  // rectangles: the line is joined into a ring, and the corners are always round whatever capType
+  // says. A larger toleranceMm gives fewer points and a smaller file.
+  static InkPath GenerateStroke(const std::vector<StrokePoint>& centerline,
+                                CapType capType = CapType::Round,
+                                StrokePattern pattern = StrokePattern::Solid,
+                                bool isStandardShape = false,
+                                double toleranceMm = kDefaultOutlineToleranceMm);
 
-    // The outline of any stroke; start here. isStandardShape is for closed shapes such as
-    // rectangles: the line is joined into a ring, and the corners are always round whatever capType
-    // says.
-    static InkPath GenerateStroke(const std::vector<StrokePoint>& centerline,
-                                  CapType capType = CapType::Round,
-                                  StrokePattern pattern = StrokePattern::Solid,
-                                  bool isStandardShape = false);
+  // The outline of an unbroken line. With isClosedPolygon the last point joins the first and
+  // there are no ends.
+  static InkPath BuildSolidRibbon(const std::vector<StrokePoint>& pts,
+                                  CapType capType = CapType::Round, bool isClosedPolygon = false,
+                                  double toleranceMm = kDefaultOutlineToleranceMm);
 
-    // The outline of a single tap: the shape of the pen tip itself
-    static InkPath TraceCap(const StrokePoint& pt,
-                            CapType capType = CapType::Round);
+  // The outline of a single tap: the shape of the pen tip itself
+  static InkPath TraceTap(const StrokePoint& pt, CapType capType = CapType::Round);
 
-    // Draws the end of a stroke, from one edge to the other, onto an outline being built. isTail is
-    // true at the end of the stroke and false at its start. (dirX, dirY) points away from the
-    // stroke, so the cap bulges outwards; leave it 0 to work it out from the edges.
-    static void TraceCap(InkPath& path,
-                         const StrokePoint& center,
-                         const Point2D& leftPt,
-                         const Point2D& rightPt,
-                         CapType capType = CapType::Round,
-                         bool isTail = true,
-                         double dirX = 0.0,
-                         double dirY = 0.0);
+ private:
+  // Chooses one of the three functions below. Each needs at least one point.
+  static InkPath ApplyDiscontinuousPattern(const std::vector<StrokePoint>& pts,
+                                           StrokePattern pattern, double toleranceMm);
 
-private:
-    // An open stroke, with two ends
-    static InkPath BuildStroke(const std::vector<StrokePoint>& centerline,
-                               CapType capType = CapType::Round,
-                               StrokePattern pattern = StrokePattern::Solid);
+  // Dots, farther apart on thicker lines
+  static InkPath BuildDottedPattern(const std::vector<StrokePoint>& pts);
 
-    // A closed shape. Joins the last point to the first when they are not the same already.
-    static InkPath BuildPolygon(const std::vector<StrokePoint>& centerline,
-                                StrokePattern pattern = StrokePattern::Solid);
+  // Dashes of even length, measured along the line
+  static InkPath BuildDashedPattern(const std::vector<StrokePoint>& pts, double toleranceMm);
 
-    // Chooses one of the three functions below
-    static InkPath ApplyDiscontinuousPattern(const std::vector<StrokePoint>& pts,
-                                             StrokePattern pattern);
-
-    // Dots, farther apart on thicker lines
-    static InkPath BuildDottedPattern(const std::vector<StrokePoint>& pts);
-
-    // Dashes of even length, measured along the line
-    static InkPath BuildDashedPattern(const std::vector<StrokePoint>& pts);
-
-    // Dash, gap, dot, gap, and so on
-    static InkPath BuildDashDotPattern(const std::vector<StrokePoint>& pts);
+  // Dash, gap, dot, gap, and so on
+  static InkPath BuildDashDotPattern(const std::vector<StrokePoint>& pts, double toleranceMm);
 };
 
-} // namespace Folio
+}  // namespace Folio

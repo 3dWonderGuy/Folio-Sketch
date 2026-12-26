@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/damaged_points.hpp"
 #include "core/segment_math.hpp"
 
 namespace Folio {
@@ -76,19 +77,33 @@ void SnowSimulation::AddCloud(std::span<const StrokePoint> path, float halfWidth
     cloud.length.reserve(path.size());
     float total = 0.0f;
     for (const auto& p : path) {
+        if (!IsUsable(p)) continue; // Damaged
         if (!cloud.path.empty()) {
             total += static_cast<float>(std::hypot(p.x - cloud.path.back().x, p.y - cloud.path.back().y));
         }
         cloud.path.push_back({ p.x, p.y });
         cloud.length.push_back(total);
     }
+    if (cloud.path.empty()) return;
     // Start partway to the first flake. From zero, a scene rebuilt often would never snow.
     cloud.owed = Random();
     m_clouds.push_back(std::move(cloud));
 }
 
-// Marks every cell whose center lies in the capsule
+// Marks every cell whose center lies in the capsule. A long line is done in pieces: the box around a
+// slanted line holds far more cells than the line itself.
 void SnowSimulation::AddSolid(Point2D a, Point2D b, float radiusMm) {
+    constexpr double kPieceMm = 50.0;
+    constexpr double kLongestMm = 100000.0; // 100 meters. Anything longer is damaged.
+    const double length = std::hypot(b.x - a.x, b.y - a.y);
+    if (!IsUsable(a) || !IsUsable(b) || !std::isfinite(radiusMm) || length > kLongestMm) return;
+    if (length > kPieceMm) {
+        const Point2D middle{0.5 * (a.x + b.x), 0.5 * (a.y + b.y)};
+        AddSolid(a, middle, radiusMm);
+        AddSolid(middle, b, radiusMm);
+        return;
+    }
+
     // Thin ink is widened so a flake cannot slip between the cells of a diagonal line
     const float r = std::max(radiusMm, 0.75f * kCellMm);
     const float ax = static_cast<float>(a.x), ay = static_cast<float>(a.y);

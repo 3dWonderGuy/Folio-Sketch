@@ -238,6 +238,13 @@ struct InkingConfig {
     float rectAngleToleranceDeg = 18.0f;           // Corners this close to 90 make it a rectangle
     float polygonCornerAngleThresholdDeg = 45.0f;  // A bend sharper than this is a corner
   } shapeSnapping;
+
+  // Outlines for SVG, PDF and the clipboard (InkEngine::BuildBrushOutline).
+  struct VectorExport {
+    // How far the outline of a pen line may stray from the true edge of the ink, mm. Higher gives a
+    // smaller file with coarser curves. SVG text rounds to 0.01 mm, so much lower gains nothing.
+    float toleranceMm = 0.005f;
+  } vectorExport;
 };
 
 }  // namespace Folio

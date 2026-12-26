@@ -20,7 +20,7 @@
 #include <functional>
 #include <memory>
 #include <imgui.h>
-#include "core/surface_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "engine/ink_engine.hpp"
 #include "engine/effects/snow_simulation.hpp"
 #include "pipelines/fill/region_fill.hpp"

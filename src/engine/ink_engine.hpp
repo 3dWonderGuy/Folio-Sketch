@@ -55,6 +55,20 @@ struct FinishedStrokeData {
   std::vector<StrokePoint> modeledPoints;  // The final centerline
 };
 
+// One area of plain color in the outline of a brush stroke. Fill it with the non-zero rule.
+struct OutlinePart {
+  InkPath path;
+  ColorRgba color;  // Always solid; the opacity is in the layer
+};
+
+// Parts that are drawn together, later ones on top. The opacity and the blend mode apply to the
+// layer as a whole, so parts that overlap do not get darker.
+struct OutlineLayer {
+  float opacity = 1.0f;
+  CoatBlendMode blend = CoatBlendMode::Normal;
+  std::vector<OutlinePart> parts;
+};
+
 // See the top of this file for how a stroke goes through it.
 class InkEngine {
  private:
@@ -389,15 +403,22 @@ class InkEngine {
                                                         const Brush& brush,
                                                         const InkingConfig* tiltConfig = nullptr);
 
-  // The outline of a stroke, for SVG, PDF, the clipboard and hit testing; fill it with the
+  // The outline of a stroke as one path, for the clipboard and hit testing; fill it with the
   // non-zero rule. A plain pen, or a dashed or dotted line, gives the clean edge of the line. Any
-  // other brush gives one closed contour per piece of ink, which is much larger.
+  // other brush gives a loop around everything it draws, which is larger.
+  // config is for tilt effects and vectorExport; null means no tilt and the default tolerance.
   // capType and isClosedShape (join the last point to the first) apply to the clean edge only.
   [[nodiscard]] static InkPath BuildBrushOutline(std::span<const StrokePoint> points,
                                                  const Brush& brush,
-                                                 const InkingConfig* tiltConfig = nullptr,
+                                                 const InkingConfig* config = nullptr,
                                                  CapType capType = CapType::Round,
                                                  bool isClosedShape = false);
+
+  // The same with the colors of the brush, for SVG and PDF: layers of plain colors, bottom first.
+  // Brush::opacity is not in them; apply it to all layers together. Paper grain is not included.
+  [[nodiscard]] static std::vector<OutlineLayer> BuildBrushOutlineLayers(
+      std::span<const StrokePoint> points, const Brush& brush, const InkingConfig* config = nullptr,
+      CapType capType = CapType::Round, bool isClosedShape = false);
 
   // A color in the form capsules carry: premultiplied alpha, packed into 32 bits.
   [[nodiscard]] static uint32_t PackGpuColor(ColorRgba color) noexcept {

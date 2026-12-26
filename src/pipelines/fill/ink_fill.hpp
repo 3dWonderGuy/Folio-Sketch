@@ -60,9 +60,19 @@ struct FillGeometry {
 using FillHoles = std::span<const std::vector<Point2D>>;
 
 // Builds the fill for one outline and style. Replaces `out`. Returns false when there is nothing to
-// draw. featherMm softens the edge of a solid or gradient fill (see TessellateFill).
+// draw. featherMm softens the edge of a solid or gradient fill (see TessellateFill). Damaged corners,
+// such as NaN in a broken file, are skipped.
 bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm = 0.0,
                FillHoles holes = {});
+
+// Where a gradient runs, for code that draws or exports gradients itself. The start has
+// InfillStyle::color and the end color2. A linear gradient runs straight from one to the other. A
+// radial one spreads from the start in all directions, as far as the end.
+struct GradientLine {
+    Point2D start;
+    Point2D end;
+};
+[[nodiscard]] GradientLine GetGradientLine(std::span<const Point2D> loop, const InfillStyle& style);
 
 // Area the loop encloses, mm2
 [[nodiscard]] double FillArea(std::span<const Point2D> loop, FillRule rule = FillRule::NonZero);

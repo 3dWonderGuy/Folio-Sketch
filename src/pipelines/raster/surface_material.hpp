@@ -1,10 +1,10 @@
 // The surface being drawn on: how rough it is and how it takes up ink.
 //
-// Only the experimental raster brushes (pipelines/raster/) and their renderers use this. Ordinary
+// Only the experimental raster brushes (ink_raster.hpp) and their renderers use this. Ordinary
 // strokes ignore it.
 
-#ifndef FOLIO_CORE_SURFACE_MATERIAL_HPP_
-#define FOLIO_CORE_SURFACE_MATERIAL_HPP_
+#ifndef FOLIO_PIPELINES_RASTER_SURFACE_MATERIAL_HPP_
+#define FOLIO_PIPELINES_RASTER_SURFACE_MATERIAL_HPP_
 
 #include <cstdint>
 
@@ -84,4 +84,4 @@ struct SurfaceMaterial {
 
 }  // namespace Folio
 
-#endif  // FOLIO_CORE_SURFACE_MATERIAL_HPP_
+#endif  // FOLIO_PIPELINES_RASTER_SURFACE_MATERIAL_HPP_

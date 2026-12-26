@@ -13,7 +13,7 @@
 #include <span>
 #include <type_traits>
 #include "core/ink_config.hpp"
-#include "core/surface_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "core/ink_stroke_data.hpp"
 #include "pipelines/capsule/ink_capsule.hpp"
 

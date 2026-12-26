@@ -7,7 +7,7 @@
 
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
-#include "core/surface_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include <imgui.h>
 #include <algorithm>

@@ -10,8 +10,8 @@ nothing here depends on another part of the library, a graphics library or an op
 | `shape_types.hpp` | What the shape recognizer answers with |
 | `shape_geometry.hpp` | A shape as numbers (`ShapeDefinition`), and the functions that turn it into points |
 | `stroke_collision.hpp` | Eraser tools: was a stroke touched, and what is left after a partial erase |
+| `damaged_points.hpp` | Finds points that no pen makes, such as those in a broken file |
 | `segment_math.hpp` | The nearest spot on a line to a point, used by erasing, shapes, fills and snow |
-| `surface_material.hpp` | Paper and canvas grain, for the experimental raster brushes only |
 
 The code behind `shape_geometry.hpp` is in `src/engine/shapes/`.
 

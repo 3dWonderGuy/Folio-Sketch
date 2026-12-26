@@ -12,6 +12,7 @@
 
 #include <tesselator.h>
 
+#include "core/damaged_points.hpp"
 #include "core/segment_math.hpp"
 
 namespace Folio {
@@ -23,13 +24,20 @@ struct TessDeleter {
 };
 using TessPtr = std::unique_ptr<TESStesselator, TessDeleter>;
 
-// Runs libtess2 over an outline and its holes. Returns null when there is nothing to fill.
+bool HolesUsable(FillHoles holes) {
+    return std::all_of(holes.begin(), holes.end(),
+                       [](const auto& hole) { return AllUsable(std::span<const Point2D>(hole)); });
+}
+
+// Runs libtess2 over an outline and its holes. Returns null when there is nothing to fill, or when a
+// corner is damaged.
 //
 // Points are made relative to the first one, because libtess2 uses 32-bit floats and those lose
 // precision far from the origin. With the NonZero rule a hole must run the other way round from the
 // outline; FindFillRegion returns them like that.
 TessPtr Tessellate(std::span<const Point2D> loop, FillRule rule, int elementType, FillHoles holes = {}) {
-    if (loop.size() < 3) return nullptr;
+    // libtess2 crashes on corners that are not a number
+    if (loop.size() < 3 || !AllUsable(loop) || !HolesUsable(holes)) return nullptr;
     TessPtr tess(tessNewTess(nullptr));
     if (!tess) return nullptr;
     std::vector<TESSreal> xy;
@@ -241,47 +249,67 @@ bool TessellateFill(std::span<const Point2D> loop, FillRule rule, uint32_t premu
     return true;
 }
 
+GradientLine GetGradientLine(std::span<const Point2D> loop, const InfillStyle& style) {
+    if (loop.empty()) return {};
+    if (style.type == InfillType::RadialGradient) {
+        // From the middle of the box around the outline to its farthest corner
+        Point2D lo = loop[0], hi = loop[0];
+        for (const auto& p : loop) {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+        }
+        const Point2D middle{0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)};
+        double radius = 1e-6;
+        for (const auto& p : loop) radius = std::max(radius, std::hypot(p.x - middle.x, p.y - middle.y));
+        return {middle, {middle.x + radius, middle.y}};
+    }
+    // As far as the outline reaches in the direction of the gradient
+    const double angle = style.angleDeg * 3.14159265358979323846 / 180.0;
+    const double dx = std::cos(angle), dy = std::sin(angle);
+    double from = 1e18, to = -1e18;
+    for (const auto& p : loop) {
+        from = std::min(from, p.x * dx + p.y * dy);
+        to = std::max(to, p.x * dx + p.y * dy);
+    }
+    return {{from * dx, from * dy}, {to * dx, to * dy}};
+}
+
 // Chooses the way to draw each infill type. A new infill type is added here.
 bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeometry& out, double featherMm,
                FillHoles holes) {
     out.Clear();
     if (style.type == InfillType::None || loop.size() < 3) return false;
+
+    // Skip damaged corners and fill what is left. Rare, so whole outlines are not copied.
+    if (!AllUsable(loop) || !HolesUsable(holes)) {
+        const std::vector<Point2D> goodLoop = KeepUsable(loop);
+        std::vector<std::vector<Point2D>> goodHoles;
+        for (const auto& hole : holes) goodHoles.push_back(KeepUsable(std::span<const Point2D>(hole)));
+        return BuildFill(goodLoop, style, out, featherMm, goodHoles);
+    }
+
     const FillRule rule = style.evenOdd ? FillRule::EvenOdd : FillRule::NonZero;
     const uint32_t color = PackPremultipliedGpuColor(style.color);
     const double angle = style.angleDeg * 3.14159265358979323846 / 180.0;
 
     if (style.type == InfillType::Solid) return TessellateFill(loop, rule, color, out.mesh, featherMm, holes);
 
-    // The box around the outline; its middle is where a radial gradient starts
-    Point2D lo{1e18, 1e18}, hi{-1e18, -1e18};
-    for (const auto& p : loop) {
-        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
-        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
-    }
-
     if (style.type == InfillType::LinearGradient || style.type == InfillType::RadialGradient) {
         constexpr uint32_t kInk = 0xFFFFFFFFu; // placeholder; the feather's outer vertices stay 0
         if (!TessellateFill(loop, rule, kInk, out.mesh, 0.0, holes)) return false;
         const bool radial = style.type == InfillType::RadialGradient;
-        const Point2D middle{0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)};
-        const double dx = std::cos(angle), dy = std::sin(angle);
-        // How far the outline reaches: along the gradient direction for linear, from the middle for
-        // radial
-        double from = 1e18, to = -1e18, radius = 1e-6;
-        for (const auto& p : loop) {
-            from = std::min(from, p.x * dx + p.y * dy);
-            to = std::max(to, p.x * dx + p.y * dy);
-            radius = std::max(radius, std::hypot(p.x - middle.x, p.y - middle.y));
-        }
-        if (radial) Subdivide(out.mesh, radius / 10.0);
+        const auto [start, end] = GetGradientLine(loop, style);
+        const double dx = end.x - start.x, dy = end.y - start.y;
+        const double length = std::max(1e-9, std::hypot(dx, dy));
+        if (radial) Subdivide(out.mesh, length / 10.0);
         if (featherMm > 0.0) AppendFeather(loop, rule, kInk, featherMm, out.mesh, holes);
-        const uint32_t end = PackPremultipliedGpuColor(style.color2);
+        const uint32_t color2 = PackPremultipliedGpuColor(style.color2);
         // Color every point by where it lies between the start and end color
         for (auto& v : out.mesh.vertices) {
             if (v.colorRgba == 0u) continue; // The transparent side of the feather
-            const double t = radial ? std::hypot(v.x - middle.x, v.y - middle.y) / radius
-                                    : (v.x * dx + v.y * dy - from) / std::max(1e-9, to - from);
-            v.colorRgba = MixPremultiplied(color, end, std::clamp(t, 0.0, 1.0));
+            const double x = v.x - start.x, y = v.y - start.y;
+            const double t = radial ? std::hypot(x, y) / length : (x * dx + y * dy) / (length * length);
+            v.colorRgba = MixPremultiplied(color, color2, std::clamp(t, 0.0, 1.0));
         }
         return true;
     }
@@ -305,10 +333,15 @@ bool BuildFill(std::span<const Point2D> loop, const InfillStyle& style, FillGeom
 
     if (style.type == InfillType::HatchDots) {
         const float dot = static_cast<float>(width);
-        ScanFill(loop, holes, rule, angle, spacing, [&](double u0, double u1, int row, const auto& place) {
+        // At most about 1000 dots in each direction. A huge shape gets them farther apart instead of
+        // millions of them.
+        double reach = 0.0;
+        for (const auto& p : loop) reach = std::max(reach, std::hypot(p.x - loop[0].x, p.y - loop[0].y));
+        const double step = std::max(spacing, reach / 1000.0);
+        ScanFill(loop, holes, rule, angle, step, [&](double u0, double u1, int row, const auto& place) {
             // Every other row is moved half a step, so the dots do not form columns
-            const double shift = (row & 1) ? 0.5 * spacing : 0.0;
-            for (double u = std::ceil((u0 + dot - shift) / spacing) * spacing + shift; u <= u1 - dot; u += spacing) {
+            const double shift = (row & 1) ? 0.5 * step : 0.0;
+            for (double u = std::ceil((u0 + dot - shift) / step) * step + shift; u <= u1 - dot; u += step) {
                 emit(place(u), place(u), dot);
             }
         });

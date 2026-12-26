@@ -77,6 +77,13 @@ When launched without `--diagnose`, `folio_ink_inspector` opens an ImGui-powered
   - Translucent Highlighter (with `GL_MAX` union coverage)
   - Dynamic Brushes (Wet Paint, Graffiti, Jelly Wobble, Holiday Lights, Twisted Yarn, Musical Notes)
 
+### Vector
+- Shows the outline your last stroke is exported as (SVG, PDF, clipboard) on top of the ink. If any
+  ink keeps its own colour, that part is missing from the export.
+- **Tolerance:** how closely the outline follows the ink. Higher gives a smaller file.
+- **Copy / Save page as SVG:** every stroke and fill on the page, with all the colors of a
+  brush. Painting-brush strokes and paper grain are left out.
+
 ---
 
 ## 3. Time-Travel Scrubber
