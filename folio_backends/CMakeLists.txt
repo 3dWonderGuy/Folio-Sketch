@@ -6,13 +6,29 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(FOLIO_BACKENDS_COMMON_SOURCES
-    common/gl_capsule_renderer.cpp
-    common/gl_loader.cpp
     common/log.cpp
-    common/gl_raster_dab_renderer.cpp
-    common/gl_fill_renderer.cpp
-    common/gl_program.cpp
     common/display_surface_transform.cpp
+)
+
+# Apple no longer supports OpenGL. SDL GPU draws there, with Metal.
+if(NOT APPLE)
+    list(APPEND FOLIO_BACKENDS_COMMON_SOURCES
+        common/gl_capsule_renderer.cpp
+        common/gl_loader.cpp
+        common/gl_raster_dab_renderer.cpp
+        common/gl_fill_renderer.cpp
+        common/gl_program.cpp
+    )
+endif()
+
+set(FOLIO_BACKENDS_SDL_GPU_SOURCES
+    sdl_gpu/sdl_gpu_presenter.cpp
+    sdl_gpu/sdl_gpu_ink_renderer.cpp
+)
+set(FOLIO_BACKENDS_SDL_GPU_HEADERS
+    sdl_gpu/sdl_gpu_presenter.hpp
+    sdl_gpu/sdl_gpu_ink_renderer.hpp
+    sdl_gpu/sdl_gpu_shaders.hpp
 )
 
 set(FOLIO_BACKENDS_COMMON_HEADERS
@@ -37,7 +53,7 @@ if(ANDROID)
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         android/android_frontbuffer.hpp
     )
-elseif(APPLE)
+elseif(IOS)
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         ios/ios_presenter.cpp
         common/front_layer_none.cpp
@@ -45,19 +61,29 @@ elseif(APPLE)
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         ios/ios_presenter.hpp
     )
+    if(TARGET SDL3::SDL3)
+        list(APPEND FOLIO_BACKENDS_PLATFORM_SOURCES ${FOLIO_BACKENDS_SDL_GPU_SOURCES})
+        list(APPEND FOLIO_BACKENDS_PLATFORM_HEADERS ${FOLIO_BACKENDS_SDL_GPU_HEADERS})
+    endif()
+elseif(APPLE)
+    # Mac
+    set(FOLIO_BACKENDS_PLATFORM_SOURCES
+        common/front_layer_none.cpp
+        ${FOLIO_BACKENDS_SDL_GPU_SOURCES}
+    )
+    set(FOLIO_BACKENDS_PLATFORM_HEADERS
+        ${FOLIO_BACKENDS_SDL_GPU_HEADERS}
+    )
 else()
     # Shared Desktop (Linux & Windows)
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         desktop/desktop_presenter.cpp
         common/front_layer_none.cpp
-        sdl_gpu/sdl_gpu_presenter.cpp
-        sdl_gpu/sdl_gpu_ink_renderer.cpp
+        ${FOLIO_BACKENDS_SDL_GPU_SOURCES}
     )
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         desktop/desktop_presenter.hpp
-        sdl_gpu/sdl_gpu_presenter.hpp
-        sdl_gpu/sdl_gpu_ink_renderer.hpp
-        sdl_gpu/sdl_gpu_shaders.hpp
+        ${FOLIO_BACKENDS_SDL_GPU_HEADERS}
     )
 endif()
 
@@ -100,13 +126,7 @@ if(ANDROID)
         ${ANDROID_GLES3_LIB}
         ${ANDROID_EGL_LIB}
     )
-elseif(IOS)
-    # iOS uses OpenGLES.framework (or Metal), standard desktop OpenGL is not available on iOS SDK
-    find_library(OPENGLES_LIB OpenGLES)
-    if(OPENGLES_LIB)
-        target_link_libraries(folio_backends PRIVATE ${OPENGLES_LIB})
-    endif()
-else()
+elseif(NOT APPLE)
     find_package(OpenGL REQUIRED)
     target_link_libraries(folio_backends PRIVATE OpenGL::GL)
 endif()

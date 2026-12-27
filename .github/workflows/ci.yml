@@ -167,4 +167,34 @@ jobs:
 
       - name: Compile Core iOS Library
         run: |
-          cmake --build build-ios --config Release --target FolioSketch
+          cmake --build build-ios --config Release --target FolioSketch folio_backends
+
+  # =========================================================================
+  # 5. MAC BUILD & REGRESSION TESTS (Apple Clang arm64)
+  # =========================================================================
+  test-macos:
+    name: Mac Build & Tests (Apple Clang arm64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure CMake
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFOLIO_SKETCH_STANDALONE=ON \
+            -DFOLIO_SKETCH_BUILD_INSPECTOR=ON \
+            -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF \
+            -DFOLIO_SKETCH_BUILD_TESTS=ON
+
+      - name: Compile Targets
+        run: |
+          cmake --build build --parallel 3
+
+      - name: Run Tests
+        run: |
+          ctest --test-dir build --output-on-failure
