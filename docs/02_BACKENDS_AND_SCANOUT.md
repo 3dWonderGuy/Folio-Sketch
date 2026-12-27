@@ -131,6 +131,10 @@ You can benchmark `SdlGpuPresenter` live in the inspector via:
 
 ## 4. Android Hardware Front-Buffer Backend (`android/`)
 
+> New: `common/front_layer.hpp` does the same without Java, an extra thread or a second OpenGL context
+> (Android 13 and later). The new inspector uses it. What follows describes the older way, which
+> `inspectorV2.0` still uses.
+
 On Android 10+ (API 29+, tested on OneUI 6+ / Galaxy Tab S9 & S10), sub-2ms latency requires **DPU hardware overlay bypass** via Jetpack `GLFrontBufferedRenderer`. See [ANDROID_ZERO_LATENCY_ARCHITECTURE.md](ANDROID_ZERO_LATENCY_ARCHITECTURE.md) for hardware physics and Java host details.
 
 ### Decoupled C++ Host Bridge (`AndroidHostCallbacks`)

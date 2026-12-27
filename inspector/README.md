@@ -19,10 +19,10 @@ pen / finger / mouse -> Input -> Tool -> Page -> Screen -> display
 | `tools/` | What the pen can do on the page: write, erase, draw shapes and fill |
 | `tabs/` | One file for each thing to inspect: its settings, values, graphs and marks |
 | `page` | The strokes, and undo and redo |
-| `screen` | Draws. The only part to change when `folio_backends` comes in |
+| `screen` | Draws the page, with the renderers of `folio_backends` |
+| `live_ink` | Zero latency: puts the stroke being written straight on the screen. Only on Android |
 | `panel` | The tabs on top, and the places for what the chosen tab shows |
 | `live_data` | The values and graphs that tabs pick from |
-| `paper` | The roughness of paper, for pencils |
 | `playback` | Brushes that move by themselves, and the snow |
 | `latency.hpp` | Measures the time from the pen to the screen. The wait for the screen itself is known only on Android |
 | `recording.hpp` | The last stroke, as sent by the pen and as made by the library |

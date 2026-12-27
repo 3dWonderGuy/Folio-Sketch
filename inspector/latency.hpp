@@ -40,6 +40,7 @@ class Latency {
   std::vector<Frame> m_frames;  // Of the last stroke, only those with a new sample
   std::vector<WaitingFrame> m_waiting;
   bool m_knowsWaiting = false;
+  bool m_isLive = false;
   double m_sampleSec = 0.0;
   double m_arrivedSec = 0.0;
   double m_simulatedMs = 0.0;
@@ -52,7 +53,7 @@ class Latency {
   void StartStroke() {
     m_frames.clear();
     m_waiting.clear();
-    m_hasNewSample = m_isMade = false;
+    m_hasNewSample = m_isMade = m_isLive = false;
   }
   // `simulatedMs` is held back on purpose. It counts as time on the way to the app.
   void AddSample(double sampleSec, double nowSec, double simulatedMs) {
@@ -68,8 +69,9 @@ class Latency {
   }
   // `frameId` is the system's number of the frame, or 0 if it does not tell when it is shown
   void FrameIsDrawn(double nowSec, uint64_t frameId) {
-    m_knowsWaiting = frameId != 0;
     if (!m_isMade) return;
+    if (m_isLive) return;  // Only the last frame of a live stroke, after the pen lifted
+    m_knowsWaiting = frameId != 0;
     m_isMade = false;
     const Frame frame{m_sampleSec, (m_arrivedSec - m_sampleSec) * 1000.0 + m_simulatedMs,
                       (m_madeSec - m_arrivedSec) * 1000.0, (nowSec - m_madeSec) * 1000.0, 0.0};
@@ -77,6 +79,17 @@ class Latency {
       m_waiting.push_back({frameId, nowSec, frame});
     else
       m_frames.push_back(frame);
+  }
+
+  // Instead of the two above, for ink that goes straight to the screen without a frame. The screen
+  // passes every spot once in `refreshMs`, so on average the ink waits half of that.
+  void LiveInkIsDrawn(double madeSec, double drawnSec, double refreshMs) {
+    if (!m_hasNewSample) return;
+    m_hasNewSample = false;
+    m_knowsWaiting = m_isLive = true;
+    m_frames.push_back({m_sampleSec, (m_arrivedSec - m_sampleSec) * 1000.0 + m_simulatedMs,
+                        (madeSec - m_arrivedSec) * 1000.0, (drawnSec - madeSec) * 1000.0,
+                        refreshMs * 0.5});
   }
 
   // Counts the frames that are on the screen by now. `getShownSec` gives the time for the number of
@@ -95,6 +108,9 @@ class Latency {
 
   // If not, the numbers end when the frame is drawn
   [[nodiscard]] bool KnowsWaiting() const { return m_knowsWaiting; }
+
+  // If so, the waiting is not measured but the average, see LiveInkIsDrawn
+  [[nodiscard]] bool IsLive() const { return m_isLive; }
 
   [[nodiscard]] const std::vector<Frame>& GetFrames() const { return m_frames; }
 

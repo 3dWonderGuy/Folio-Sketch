@@ -103,6 +103,7 @@ void PenTool::StartStroke(const Folio::StylusInputPoint& sample, float zoom) {
   if (!m_recording.onPage.expired()) m_others.push_back(std::move(m_recording));
   if (m_others.size() > kMostOthers) m_others.pop_front();
 
+  m_isShownLive = false;
   m_recording = {};
   m_recording.isWriting = true;
   m_recording.brush = m_brush;
@@ -159,14 +160,30 @@ void PenTool::Cancel() {
   m_recording = {};
 }
 
-void PenTool::Draw(Screen& screen, Folio::Point2D, double nowSec) {
-  if (!m_pen.IsDown()) return;
+const Folio::Ink* PenTool::MakeLiveInk(double nowSec) {
+  if (!m_pen.IsDown()) return nullptr;
+  m_isShownLive = true;
+  const Folio::Ink& ink = MakeInk(nowSec);
+  RecordProgress();
+  return &ink;
+}
+
+const Folio::Ink& PenTool::MakeInk(double nowSec) {
   const Stopwatch watch;
   // With simulated latency the pen lives that much in the past
   const Folio::Ink& ink = m_pen.Frame(nowSec - m_latencyMs * 0.001);
   m_recording.slowestFrameMs = std::max(m_recording.slowestFrameMs, watch.GetMs());
-  screen.DrawInk(ink, Look(m_brush));
+  return ink;
+}
 
+void PenTool::Draw(Screen& screen, Folio::Point2D, double nowSec) {
+  if (!m_pen.IsDown()) return;
+  if (m_isShownLive) return;
+  screen.DrawInk(MakeInk(nowSec), Look(m_brush));
+  RecordProgress();
+}
+
+void PenTool::RecordProgress() {
   Folio::InkEngine& engine = m_pen.GetEngine();
   m_recording.smoothed = engine.GetLiveModeledPoints();
   m_recording.guess = engine.GetPredictedPoints();

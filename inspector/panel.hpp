@@ -5,9 +5,13 @@
 #ifndef FOLIO_INSPECTOR_PANEL_HPP_
 #define FOLIO_INSPECTOR_PANEL_HPP_
 
+#include <imgui.h>
+
+#include <algorithm>
 #include <memory>
 #include <vector>
 
+#include "folio_backends/common/front_layer.hpp"
 #include "inspector/live_data.hpp"
 #include "inspector/tabs/tab.hpp"
 #include "inspector/tools/eraser_tool.hpp"
@@ -57,6 +61,16 @@ class Panel {
   [[nodiscard]] bool ShowsInk() const { return m_tabs[m_chosen]->GetLastStep() != Step::Path; }
 
   [[nodiscard]] bool PlaysEffects() const { return m_tabs[m_chosen]->PlaysEffects(); }
+
+  // The part of the window beside the panel
+  [[nodiscard]] Folio::Backends::PixelBox GetPageBox() const {
+    const ImGuiIO& io = ImGui::GetIO();
+    const auto toPixel = [](float value, float scale) { return static_cast<int>(value * scale); };
+    return {toPixel(m_settingsWidth, io.DisplayFramebufferScale.x),
+            toPixel(m_topHeight, io.DisplayFramebufferScale.y),
+            toPixel(io.DisplaySize.x, io.DisplayFramebufferScale.x),
+            toPixel(std::min(m_dataTop, io.DisplaySize.y), io.DisplayFramebufferScale.y)};
+  }
 
   // True if this place is on the panel, so that the pen should not draw there
   [[nodiscard]] bool Covers(float xPx, float yPx) const {

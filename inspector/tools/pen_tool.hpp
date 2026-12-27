@@ -47,12 +47,16 @@ class PenTool : public Tool {
   Recording m_recording;
   std::deque<Recording> m_others;  // Of earlier strokes, for when undo brings them back
   bool m_redrawLast = true;        // When a setting or the brush changes
+  bool m_isShownLive = false;      // See DrawLive
 
   void Send(const Action& action);  // Now, or later if there is simulated latency
   void Do(const Action& action);
   void StartStroke(const Folio::StylusInputPoint& sample, float zoom);
   void ContinueStroke(const Folio::StylusInputPoint& sample);
   void FinishStroke();
+
+  void RecordProgress();                     // For the marks and graphs
+  const Folio::Ink& MakeInk(double nowSec);  // Of the stroke being written
 
   void ApplySettings();  // To the pen, and to the last stroke if that is switched on
 
@@ -90,6 +94,15 @@ class PenTool : public Tool {
   // The controls that go with all settings. Returns true if the reset button was pressed.
   bool ShowTuning();
   void ShowBrush();  // The brush itself
+
+  // The stroke as it is now, for LiveInk to put straight on the screen. Draw then leaves it out.
+  // Null if the pen is up.
+  const Folio::Ink* MakeLiveInk(double nowSec);
+  // Whether a stroke is being written, and is shown that way. With simulated latency it goes on for
+  // a while after the real pen has lifted.
+  [[nodiscard]] bool IsShownLive() const { return m_isShownLive && m_pen.IsDown(); }
+  // The brush of the stroke being written
+  [[nodiscard]] const Folio::Brush& GetLiveBrush() const { return m_recording.brush; }
 
   [[nodiscard]] const char* GetName() const override { return "Pen"; }
   void Down(const Folio::StylusInputPoint& sample, double zoom) override;

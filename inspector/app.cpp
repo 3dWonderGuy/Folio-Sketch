@@ -14,9 +14,16 @@ namespace {
 // On the clock of the pen samples
 double GetNowSec() { return static_cast<double>(SDL_GetTicksNS()) * 1e-9; }
 
+// 60 Hz if the system does not tell
+double GetRefreshMs(SDL_Window* window) {
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+  return 1000.0 / (mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 60.0f);
+}
+
 }  // namespace
 
-App::App(float scale, double pixelsPerMm) : m_scale(scale) {
+App::App(SDL_Window* window, float scale, double pixelsPerMm)
+    : m_scale(scale), m_liveInk(window), m_refreshMs(GetRefreshMs(window)) {
   m_view.pixelsPerMm = pixelsPerMm;
   ApplyTheme(m_panel.IsDark());
 
@@ -68,12 +75,39 @@ void App::ProcessKey(const SDL_KeyboardEvent& key) {
     m_page.Redo();
 }
 
+bool App::DrawLiveInk(double nowSec) {
+  // Some tabs show only marks, and not the ink that would hide them
+  static const Folio::Brush kNoBrush;
+  const Folio::Brush& brush = m_panel.ShowsInk() ? m_pen.GetLiveBrush() : kNoBrush;
+  if (&m_panel.GetTool() != &m_pen || !m_liveInk.CanDraw(brush)) return false;
+  m_pen.Continue(nowSec);
+  // The pen may have lifted and come down again since the last time
+  if (!m_pen.IsShownLive()) m_liveInk.Finish();
+  const Folio::Ink* ink = m_pen.MakeLiveInk(nowSec);
+  if (!ink) return false;
+
+  m_live.capsules.clear();
+  m_live.coatEnds.clear();
+  if (m_panel.ShowsInk()) m_live = *ink;
+  m_screen.StartLiveMarks(m_live);
+  m_panel.DrawMarks(m_screen);
+  m_screen.FinishLiveMarks();
+
+  const double madeSec = GetNowSec();
+  m_liveInk.Draw(m_screen, m_live, brush, m_panel.GetPageBox(), nowSec);
+  m_latency.LiveInkIsDrawn(madeSec, GetNowSec(), m_refreshMs);
+  return true;
+}
+
 Pace App::Frame(double nowSec) {
   if (m_panel.IsDark() != m_isDark) ApplyTheme(m_panel.IsDark());
   const bool isTesting = m_performance->Continue();
-
   const Stopwatch watch;
   const bool isWaiting = m_pen.Continue(nowSec);
+  if (!m_pen.IsShownLive()) {
+    m_liveInk.Finish();
+    if (!m_input.IsToolInUse()) m_liveInk.Prepare();
+  }
   ImGui::NewFrame();
 
   // The ink that changes, and the tool on top of it
@@ -88,12 +122,11 @@ Pace App::Frame(double nowSec) {
   Folio::Ink snow = m_playback.MoveSnow(m_page, nowSec);
   isMoving |= !snow.capsules.empty();
   m_screen.DrawInk(std::move(snow));
-  m_panel.DrawMarks(m_screen);
+  if (!m_pen.IsShownLive()) m_panel.DrawMarks(m_screen);
 
   m_panel.Show();
   ImGui::Render();
 
-  // Last, because the UI library may still change its letters until here
   m_screen.Render(m_page, m_playback, nowSec);
 
   m_latency.FrameIsMade(GetNowSec());

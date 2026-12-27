@@ -271,7 +271,7 @@ class ModelerTab : public Tab {
   bool m_showCrosshairs = false;
   bool m_showDots = false;
   bool m_showCenterline = true;
-  bool m_showPrediction = false;
+  bool m_showPrediction = true;
 
  public:
   explicit ModelerTab(Inspected& inspected) : m_inspected(inspected) {}

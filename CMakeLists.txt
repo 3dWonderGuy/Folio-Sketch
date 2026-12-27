@@ -314,9 +314,9 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT (ANDROID AND FOLIO_SKETCH_BUILD_OLD_INSP
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/app.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/input.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/live_data.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/live_ink.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/page.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/panel.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/paper.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/playback.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/screen.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/widgets.cpp"
@@ -340,12 +340,12 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT (ANDROID AND FOLIO_SKETCH_BUILD_OLD_INSP
         add_library(main SHARED ${FOLIO_NEW_INSPECTOR_SOURCES}
             "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/pen_input.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/screen_times.cpp")
-        target_link_libraries(main PRIVATE folio_sketch SDL3::SDL3 imgui GLESv3 EGL log)
+        target_link_libraries(main PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui GLESv3 EGL log)
         target_include_directories(main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
         find_package(OpenGL REQUIRED)
         add_executable(folio_inspector ${FOLIO_NEW_INSPECTOR_SOURCES})
-        target_link_libraries(folio_inspector PRIVATE folio_sketch SDL3::SDL3 imgui OpenGL::GL)
+        target_link_libraries(folio_inspector PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui OpenGL::GL)
         target_include_directories(folio_inspector PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
 endif()

@@ -12,6 +12,7 @@
 #include "inspector/input.hpp"
 #include "inspector/latency.hpp"
 #include "inspector/live_data.hpp"
+#include "inspector/live_ink.hpp"
 #include "inspector/page.hpp"
 #include "inspector/panel.hpp"
 #include "inspector/playback.hpp"
@@ -36,6 +37,8 @@ class App {
   View m_view;
   Page m_page;
   Screen m_screen;
+  LiveInk m_liveInk;
+  Folio::Ink m_live;  // What it shows. Kept so that its memory is used again.
 
   PenTool m_pen{m_page};
   EraserTool m_eraser{m_page};
@@ -49,6 +52,7 @@ class App {
 
   bool m_isDark = false;  // What the screen shows now
   double m_workMs = 0.0;  // Spent on events since the last frame
+  double m_refreshMs;     // Between two refreshes of the screen
 
   void ApplyTheme(bool isDark);
   void ProcessKey(const SDL_KeyboardEvent& key);
@@ -56,7 +60,7 @@ class App {
  public:
   // `scale` is how large the system shows things: 1 on an ordinary screen. `pixelsPerMm` is how
   // large a millimeter on the page is at 100%.
-  App(float scale, double pixelsPerMm);
+  App(SDL_Window* window, float scale, double pixelsPerMm);
   App(const App&) = delete;  // Its parts point to each other
   App& operator=(const App&) = delete;
 
@@ -64,6 +68,11 @@ class App {
 
   // Makes one frame, ready for the UI library to put on the screen. Returns when to make the next.
   Pace Frame(double nowSec);
+
+  // Puts the stroke being written straight on the screen, if that is possible. Returns false if a
+  // frame has to show it. Call it after the events.
+  bool DrawLiveInk(double nowSec);
+  [[nodiscard]] LiveInk& GetLiveInk() { return m_liveInk; }
 
   // Tell it when the frame is drawn, to measure the latency. See Latency for `frameId`.
   void FrameIsDrawn(uint64_t frameId = 0);

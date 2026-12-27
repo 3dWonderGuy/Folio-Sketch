@@ -2,6 +2,7 @@
 
 #include "folio_backends/common/coat_plan.hpp"
 #include "folio_backends/common/display_surface_transform.hpp"
+#include "folio_backends/common/gl_program.hpp"
 #include "folio_backends/common/log.hpp"
 
 #if defined(__ANDROID__)
@@ -26,12 +27,6 @@ constexpr const char* kPart = "Ink";  // In the log
 // -------------------------------------------------------------------------------------------------
 // Shaders: small programs that run on the graphics chip
 // -------------------------------------------------------------------------------------------------
-
-#if defined(__ANDROID__)
-constexpr const char* kShaderVersion = "#version 300 es\nprecision highp float;\n";
-#else
-constexpr const char* kShaderVersion = "#version 330 core\n";
-#endif
 
 // Runs for each corner of a capsule's rectangle, and says where on the screen it goes.
 // ComputeNdc comes from display_surface_transform.cpp.
@@ -160,49 +155,6 @@ out vec4 fragColor;
 void main() { fragColor = texture(uLayer, vUv) * uOpacity; }
 )";
 
-// Returns 0 if it fails
-GLuint CompileShader(GLenum type, const std::string& text) {
-  const GLuint shader = glCreateShader(type);
-  const char* start = text.c_str();
-  glShaderSource(shader, 1, &start, nullptr);
-  glCompileShader(shader);
-  GLint isDone = 0;
-  glGetShaderiv(shader, GL_COMPILE_STATUS, &isDone);
-  if (isDone) return shader;
-
-  char reason[512] = {};
-  glGetShaderInfoLog(shader, sizeof(reason), nullptr, reason);
-  Log(LogLevel::Error, kPart, "a shader does not compile: %s", reason);
-  glDeleteShader(shader);
-  return 0;
-}
-
-// Returns 0 if it fails
-GLuint MakeProgram(const std::string& vertexText, const std::string& fragmentText) {
-  const GLuint vertex = CompileShader(GL_VERTEX_SHADER, vertexText);
-  const GLuint fragment = CompileShader(GL_FRAGMENT_SHADER, fragmentText);
-  GLuint program = 0;
-  if (vertex && fragment) {
-    program = glCreateProgram();
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
-    glLinkProgram(program);
-    GLint isDone = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &isDone);
-    if (!isDone) {
-      char reason[512] = {};
-      glGetProgramInfoLog(program, sizeof(reason), nullptr, reason);
-      Log(LogLevel::Error, kPart, "the shaders do not work together: %s", reason);
-      glDeleteProgram(program);
-      program = 0;
-    }
-  }
-  // The program keeps what it needs of them. Deleting 0 does nothing.
-  glDeleteShader(vertex);
-  glDeleteShader(fragment);
-  return program;
-}
-
 // Tells OpenGL where the parts of a CapsuleInstance are in the bound buffer, from capsule `first`
 // on
 void DescribeCapsules(size_t first) {
@@ -233,9 +185,9 @@ bool GlCapsuleRenderer::Init() {
   if (m_program) return true;
 
   const std::string version = kShaderVersion;
-  m_program = MakeProgram(version + GetGlslNdcSnippet() + kCapsuleVertexShader,
+  m_program = MakeProgram(kPart, version + GetGlslNdcSnippet() + kCapsuleVertexShader,
                           version + kCapsuleFragmentShader);
-  m_layerProgram = MakeProgram(version + kLayerVertexShader, version + kLayerFragmentShader);
+  m_layerProgram = MakeProgram(kPart, version + kLayerVertexShader, version + kLayerFragmentShader);
   if (!m_program || !m_layerProgram) {
     Shutdown();
     return false;

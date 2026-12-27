@@ -71,7 +71,8 @@ void PerformanceTab::ShowData() {
     table.Row("  Work", "%.1f ms", average.workMs);
     table.Row("  Drawing", "%.1f ms", average.drawingMs);
     if (knowsWaiting)
-      table.Row("  Waiting", "%.1f ms", average.waitingMs);
+      table.Row(m_inspected.latency.IsLive() ? "  Refresh" : "  Waiting", "%.1f ms",
+                average.waitingMs);
     else
       table.Row("  Waiting", "%s", "unknown");
     table.Row("Worst", "%.1f ms", m_inspected.latency.GetWorstMs());

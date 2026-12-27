@@ -11,6 +11,7 @@ set(FOLIO_BACKENDS_COMMON_SOURCES
     common/log.cpp
     common/gl_raster_dab_renderer.cpp
     common/gl_fill_renderer.cpp
+    common/gl_program.cpp
     common/display_surface_transform.cpp
 )
 
@@ -21,6 +22,8 @@ set(FOLIO_BACKENDS_COMMON_HEADERS
     common/log.hpp
     common/gl_raster_dab_renderer.hpp
     common/gl_fill_renderer.hpp
+    common/gl_program.hpp
+    common/front_layer.hpp
     common/display_surface_transform.hpp
     common/surface_presenter.hpp
 )
@@ -29,6 +32,7 @@ if(ANDROID)
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         android/android_frontbuffer.cpp
         android/folio_android_jni.cpp
+        android/front_layer.cpp
     )
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         android/android_frontbuffer.hpp
@@ -36,6 +40,7 @@ if(ANDROID)
 elseif(APPLE)
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         ios/ios_presenter.cpp
+        common/front_layer_none.cpp
     )
     set(FOLIO_BACKENDS_PLATFORM_HEADERS
         ios/ios_presenter.hpp
@@ -44,6 +49,7 @@ else()
     # Shared Desktop (Linux & Windows)
     set(FOLIO_BACKENDS_PLATFORM_SOURCES
         desktop/desktop_presenter.cpp
+        common/front_layer_none.cpp
         sdl_gpu/sdl_gpu_presenter.cpp
         sdl_gpu/sdl_gpu_ink_renderer.cpp
     )

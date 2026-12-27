@@ -30,6 +30,11 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
   int framesLeft = kFramesAfterEvent;
   Inspector::Pace pace = Inspector::Pace::Still;
   Uint64 frameStartMs = 0;
+  // While the ink goes straight to the screen, frames are only for the panel
+  constexpr Sint32 kPanelFrameMs = 1000 / 30;
+  constexpr Sint32 kSoonMs = 4;
+  bool isLive = false;
+  Inspector::LiveInk& liveInk = app.GetLiveInk();
 #ifdef __ANDROID__
   Inspector::ScreenTimes screenTimes;
 #endif
@@ -38,15 +43,18 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
     // Sleep until something happens, or until the next frame of an effect
     SDL_Event event;
     bool hasEvent = false;
-    if (framesLeft > 0) {
+    if (isLive) {
+      hasEvent = SDL_WaitEventTimeout(&event, kSoonMs);
+    } else if (framesLeft > 0) {
       hasEvent = SDL_PollEvent(&event);
+    } else if (pace == Inspector::Pace::Still && liveInk.IsShown()) {
+      hasEvent = SDL_WaitEventTimeout(&event, 500);
     } else if (pace == Inspector::Pace::Effects) {
       const auto passedMs = static_cast<Sint32>(SDL_GetTicks() - frameStartMs);
       hasEvent = SDL_WaitEventTimeout(&event, SDL_max(0, kEffectsFrameMs - passedMs));
     } else {
       hasEvent = SDL_WaitEvent(&event);
     }
-    frameStartMs = SDL_GetTicks();
     while (hasEvent) {
       if (event.type == SDL_EVENT_QUIT) return;
       ImGui_ImplSDL3_ProcessEvent(&event);
@@ -54,6 +62,12 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
       framesLeft = kFramesAfterEvent;
       hasEvent = SDL_PollEvent(&event);
     }
+
+    const double nowSec = static_cast<double>(SDL_GetTicksNS()) * 1e-9;
+    liveInk.RestIfUnused(nowSec);
+    isLive = app.DrawLiveInk(nowSec);
+    if (isLive && SDL_GetTicks() - frameStartMs < kPanelFrameMs) continue;
+    frameStartMs = SDL_GetTicks();
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -73,8 +87,9 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
     app.GetLatency().FindShownFrames([&](uint64_t id) { return screenTimes.GetShownSec(id); });
     frameId = screenTimes.GetNextFrameId();
 #endif
+    liveInk.BeforeSwap();
     SDL_GL_SwapWindow(window);
-    if (app.IsWriting()) glFinish();  // To know when the ink is really drawn
+    if (app.IsWriting() && !isLive) glFinish();  // To know when the ink is really drawn
     app.FrameIsDrawn(frameId);
   }
 }
@@ -138,7 +153,7 @@ int main(int, char**) {
 #endif
 
   {
-    Inspector::App app(scale, GetPixelsPerMm(scale));
+    Inspector::App app(window, scale, GetPixelsPerMm(scale));
     RunLoop(window, app);
   }
 
