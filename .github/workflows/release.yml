@@ -34,14 +34,15 @@ jobs:
             -DCMAKE_CXX_COMPILER=cl.exe ^
             -DCMAKE_BUILD_TYPE=Release ^
             -DFOLIO_SKETCH_STANDALONE=ON ^
-            -DFOLIO_SKETCH_BUILD_INSPECTOR=ON
+            -DFOLIO_SKETCH_BUILD_INSPECTOR=ON ^
+            -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF
           cmake --build build --config Release
 
       - name: Archive Windows Release Bundle
         shell: cmd
         run: |
           mkdir release-windows
-          copy build\folio_ink_inspector.exe release-windows\FolioInkInspector.exe
+          copy build\folio_inspector.exe release-windows\FolioInspector.exe
           copy build\FolioSketch.lib release-windows\
           if exist build\*.dll copy build\*.dll release-windows\
           for /R build %%f in (*.dll) do copy "%%f" release-windows\
@@ -184,5 +185,6 @@ jobs:
         with:
           files: release-assets/*
           draft: false
-          prerelease: false
+          # A tag with a dash, such as v1.0.0-beta.1, is a pre-release
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
