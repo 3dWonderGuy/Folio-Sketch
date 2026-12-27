@@ -29,6 +29,10 @@
 //
 // Places and sizes are in millimeters on the page, whatever the zoom. Times are in seconds, on any
 // clock, as long as the pen samples and `nowSec` use the same one.
+//
+// What stays the same: from version 1.0.0 on, code that uses the functions in this file, and the
+// types they take and return, keeps working until 2.0.0. New things may be added. Everything else
+// in src/, InkEngine included, can change in any version, also where this file includes it.
 
 #ifndef FOLIO_SKETCH_HPP_
 #define FOLIO_SKETCH_HPP_
@@ -143,7 +147,8 @@ class Pen {
   [[nodiscard]] bool IsDown() const;
 
   // For advanced use: the engine this Pen runs on, with everything this file leaves out (see
-  // engine/ink_engine.hpp). It belongs to the Pen and lives as long as the Pen does.
+  // engine/ink_engine.hpp). It belongs to the Pen and lives as long as the Pen does. InkEngine is
+  // not part of the promise at the top of this file: it can change in any version.
   [[nodiscard]] InkEngine& GetEngine() noexcept { return *m_engine; }
 };
 
@@ -151,7 +156,7 @@ class Pen {
 // Finished strokes
 //
 // `settings` matters for brushes that react to tilt, for curve smoothing, and for how fine
-// DrawVector is. Pass the Pen's if you changed any of these.
+// DrawVector is, here and for the eraser. Pass the Pen's if you changed any of these.
 // -------------------------------------------------------------------------------------------------
 
 // The stroke at rest: nothing drips, blinks or wobbles any more.
@@ -180,14 +185,16 @@ class Pen {
 // strokes to test is up to the app: keep each stroke's GetBounds, and skip those far away.
 // -------------------------------------------------------------------------------------------------
 
-// True if the eraser touches the ink. Also tells which stroke was tapped, to select it.
-[[nodiscard]] bool Touches(const Stroke& stroke, Point2D from, Point2D to, double radiusMm);
+// True if the eraser touches the ink, as wide as the brush draws it. Also tells which stroke was
+// tapped, to select it.
+[[nodiscard]] bool Touches(const Stroke& stroke, Point2D from, Point2D to, double radiusMm,
+                           const InkingConfig& settings = {});
 
 // Cuts the eraser's path out and returns what is left: the same stroke if it was not touched, two
 // or more if it was split, none if everything is gone. The pieces keep their brush, pressure, tilt
 // and time, but a shape that was cut is no longer a shape.
 [[nodiscard]] std::vector<Stroke> Erase(const Stroke& stroke, Point2D from, Point2D to,
-                                        double radiusMm);
+                                        double radiusMm, const InkingConfig& settings = {});
 
 // -------------------------------------------------------------------------------------------------
 // Shapes

@@ -246,6 +246,50 @@ void Erasing() {
   std::cout << "  ✓ API: the eraser cuts strokes and keeps the pen data." << std::endl;
 }
 
+// The eraser goes by the ink that the brush draws, which can be wider than the line or beside it
+void ErasingWhatIsDrawn() {
+  const auto samples = Wave();
+  for (const Folio::Brush& brush : Folio::GetAllBrushes()) {
+    Folio::Pen pen;
+    pen.Down(samples[0], brush);
+    pen.Move(std::span(samples).subspan(1));
+    const Folio::Stroke stroke = pen.Up();
+
+    // A small eraser on any visible ink touches it, and takes something away
+    const Folio::Ink ink = Folio::Draw(stroke);
+    for (size_t i = 0; i < ink.capsules.size(); i += 5) {
+      const Folio::CapsuleInstance& c = ink.capsules[i];
+      if ((c.colorRgba >> 24) == 0) continue;
+      // Near the edge of the capsule, not in its middle
+      const Folio::Point2D place(c.pointA.x, c.pointA.y - c.radii.x * 0.95);
+      assert(Folio::Touches(stroke, place, place, 0.1));
+      const std::vector<Folio::Stroke> pieces = Folio::Erase(stroke, place, place, 0.1);
+      assert(pieces.size() != 1 || pieces[0].points.size() != stroke.points.size() ||
+             pieces[0].points.front().x != stroke.points.front().x ||
+             pieces[0].points.back().x != stroke.points.back().x);
+    }
+
+    // Just outside everything it draws there is nothing to touch
+    const Folio::BoundingBox2D box = Folio::GetBounds(stroke);
+    const Folio::Point2D left(box.x0 - 0.6, box.y0 - 0.6), right(box.x1 + 0.6, box.y0 - 0.6);
+    assert(!Folio::Touches(stroke, left, right, 0.5));
+  }
+
+  // The edge of a thick highlighter, which is drawn wider than its line. What is left keeps clear
+  // of the eraser.
+  Folio::Brush highlighter = Folio::GetBrush(Folio::BrushPreset::Highlighter);
+  highlighter.widthMm = 4.0f;
+  std::vector<Folio::Point2D> line;
+  for (int i = 0; i <= 60; ++i) line.emplace_back(i, 0.0);
+  const Folio::Stroke wide = Folio::MakeStroke(line, highlighter);
+  const Folio::Point2D edge(30.0, Folio::GetBounds(wide).y1 - 0.2);
+  assert(edge.y > 2.5 && Folio::Touches(wide, edge, edge, 0.3));
+  const std::vector<Folio::Stroke> halves = Folio::Erase(wide, edge, edge, 0.3);
+  assert(halves.size() == 2);
+  for (const Folio::Stroke& half : halves) assert(!Folio::Touches(half, edge, edge, 0.28));
+  std::cout << "  ✓ API: the eraser touches all ink that a brush draws." << std::endl;
+}
+
 // Shapes from a menu, recognizing one, and filling
 void ShapesAndFill() {
   Folio::ShapeDefinition circle;
@@ -477,6 +521,7 @@ int main() {
   HoldingSnapsToAShape();
   KeepingTheSnappedShape();
   Erasing();
+  ErasingWhatIsDrawn();
   ShapesAndFill();
   AdjustingShapes();
   SmoothingCurves();
