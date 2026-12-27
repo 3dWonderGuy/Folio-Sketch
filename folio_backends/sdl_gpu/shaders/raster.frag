@@ -2,7 +2,7 @@
 layout(location = 0) in vec2 vWorldPos;
 layout(location = 1) in vec2 vLocalUv;
 layout(location = 2) flat in vec4 vColor;
-layout(location = 3) flat in vec3 vAttrs; // (hardness, grainDepth, smudgePull)
+layout(location = 3) flat in vec3 vAttrs; // (hardness, grainDepth, unused)
 layout(location = 4) flat in float vRadius;
 
 layout(set = 3, binding = 0) uniform Stamp {
@@ -82,7 +82,7 @@ float EvaluateTipMask(vec2 uv, int tipShape, float hardness) {
         float coreGrit = vnoise(vWorldPos * 3.5);
         return roughMask * mix(0.55, 1.0, coreGrit);
     }
-    // RoundSoft (0), RoundHard (1), CustomMask fallback (5)
+    // RoundSoft (0), RoundHard (1), and anything else
     return baseRadial;
 }
 

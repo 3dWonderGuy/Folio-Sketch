@@ -69,6 +69,9 @@ public:
                        const CanvasTransform& transform, std::span<const InkBatch> batches,
                        const SDL_FColor* clear = nullptr);
 
+    /** @brief How the edges of ink look from now on: soft, and how thin a line may get. */
+    void SetEdgeStyle(const EdgeStyle& edge) { m_renderer.SetEdgeStyle(edge); }
+
     bool RenderFrame(std::span<const CapsuleInstance> committedInstances,
                      std::span<const CapsuleInstance> wetInstances,
                      const CanvasTransform& transform,

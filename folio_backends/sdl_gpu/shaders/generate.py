@@ -8,7 +8,7 @@ import os, pathlib, shutil, subprocess, tempfile
 
 here = pathlib.Path(__file__).resolve().parent
 names = ["capsule.vert", "capsule.frag", "fill.vert", "fill.frag", "composite.vert", "composite.frag",
-         "raster.vert", "raster.frag"]
+         "clear.frag", "raster.vert", "raster.frag"]
 shadercross = os.environ.get("SHADERCROSS") or shutil.which("shadercross")
 if not shadercross:
     raise SystemExit("shadercross not found: see the top of this file")

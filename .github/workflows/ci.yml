@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build build-essential \
-            libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev \
+            libgl1-mesa-dev libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libglu1-mesa-dev libasound2-dev libpulse-dev \
             libudev-dev libevdev-dev libx11-dev libxcursor-dev libxinerama-dev \
             libxi-dev libxrandr-dev libxss-dev libxxf86vm-dev libwayland-dev \
             libxkbcommon-dev libdrm-dev libgbm-dev libxtst-dev
@@ -36,6 +36,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DFOLIO_SKETCH_STANDALONE=ON \
             -DFOLIO_SKETCH_BUILD_INSPECTOR=ON \
+            -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF \
             -DFOLIO_SKETCH_BUILD_TESTS=ON
 
       - name: Compile Targets
@@ -46,9 +47,12 @@ jobs:
         run: |
           ./build/folio_sketch_tests
 
-      - name: Run Headless Inspector Diagnostics
+      # It has no window here. It passes if it is still running after 10 seconds (exit code 124).
+      - name: Start the Inspector
         run: |
-          ./build/folio_ink_inspector --diagnose
+          code=0
+          SDL_VIDEO_DRIVER=offscreen timeout 10 ./build/folio_inspector || code=$?
+          test "$code" -eq 124
 
   # =========================================================================
   # 2. WINDOWS BUILD & REGRESSION TESTS (MSVC x64)
@@ -125,11 +129,12 @@ jobs:
           cmake -B build-android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_PLATFORM=android-29 \
             -DANDROID_STL=c++_shared \
             -DCMAKE_BUILD_TYPE=Release \
             -DFOLIO_SKETCH_STANDALONE=ON \
             -DFOLIO_SKETCH_BUILD_INSPECTOR=ON \
+            -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF \
             -DFOLIO_SKETCH_BUILD_TESTS=OFF \
             -DSDL_ANDROID_JAR=OFF
 
@@ -162,4 +167,36 @@ jobs:
 
       - name: Compile Core iOS Library
         run: |
-          cmake --build build-ios --config Release --target FolioSketch
+          cmake --build build-ios --config Release --target FolioSketch folio_backends
+
+  # =========================================================================
+  # 5. MAC BUILD & REGRESSION TESTS (Apple Clang arm64)
+  # =========================================================================
+  test-macos:
+    name: Mac Build & Tests (Apple Clang arm64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure CMake
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFOLIO_SKETCH_STANDALONE=ON \
+            -DFOLIO_SKETCH_BUILD_INSPECTOR=ON \
+            -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF \
+            -DFOLIO_SKETCH_BUILD_TESTS=ON
+
+      - name: Compile Targets
+        run: |
+          cmake --build build --parallel 3
+
+      # Without the golden tests: their numbers were recorded on Linux, and here a few shapes get some
+      # points more or less.
+      - name: Run Tests
+        run: |
+          ctest --test-dir build --output-on-failure -E Golden

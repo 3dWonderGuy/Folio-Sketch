@@ -1,287 +1,137 @@
-#pragma once
-/**
- * =========================================================================================
- * @file folio_sketch/engine/dynamics/stylus_dynamics.hpp
- * @brief Calibrated Stylus Hardware Signal & Dynamics Evaluator
- * =========================================================================================
- *
- * Pure signal-processing layer for raw hardware stylus telemetry:
- * 1. Pressure: Deadzone, saturation, and power-law gamma calibration -> [0.0, 1.0].
- * 2. Velocity: Slew-rate acceleration/deceleration noise filter -> mm/s.
- * 3. Tilt: Altitude & azimuth extraction with deadzone/curve -> [0.0, 1.0] + direction.
- * 4. Spatial Slope: Geometric dr/ds cone-slope limiter to prevent radius runaway.
- *
- * This module is strictly agnostic of visual targets (width, opacity, grain, etc.).
- * Low-latency inking uses these signals directly; high-level brush composition
- * reuses them to drive complex media behaviors.
- */
+// Turns what the pen reports (pressure, tilt, speed) into numbers the width is made from.
+//
+// InkEngine calls these for every point of a stroke. The settings they read are in
+// core/ink_config.hpp.
+
+#ifndef FOLIO_ENGINE_STYLUS_DYNAMICS_HPP_
+#define FOLIO_ENGINE_STYLUS_DYNAMICS_HPP_
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
+
 #include "core/ink_config.hpp"
+#include "core/ink_stroke_data.hpp"
 
 namespace Folio {
 
+// How much the pen leans, and which way.
 struct StylusTiltSignal {
-
-    float magnitude = 0.0f;  // Normalized tilt [0.0 = upright, 1.0 = max angle]
-    float azimuthRad = 0.0f; // Direction of stylus barrel in radians [-pi, pi]
-    float dirX = 0.0f;       // Unit vector X along azimuth
-    float dirY = 0.0f;       // Unit vector Y along azimuth
+  float magnitude = 0.0f;   // 0 = upright or tilt off, 1 = at tiltMaxAngleRad or beyond
+  float azimuthRad = 0.0f;  // The direction it leans, radians
 };
 
+// Stateless: every function works only from its arguments.
 class StylusDynamics {
-public:
+ private:
+  // Used by tilt smoothing and speed thinning, so neither changes the width abruptly.
+  //
+  // Returns value moved part of the way to target, further the more the pen has travelled: after
+  // `distance` about two thirds of the gap is closed. travelled and distance share one unit.
+  // Example: value 0.60, target 0.80, travelled 1, distance 3 gives 0.657.
+  [[nodiscard]] static float MoveGraduallyToward(float value, float target, float travelled,
+                                                 float distance) noexcept {
+    const float share = 1.0f - std::exp(-travelled / std::max(0.01f, distance));
+    return value + share * (target - value);
+  }
 
-    /**
-     * @brief Calibrates raw stylus pressure through deadzone, saturation, and gamma curve.
-     * @param rawPressure Hardware pressure [0.0, 1.0]. Negative values indicate non-pressure input.
-     * @param config Active inking configuration.
-     * @return Normalized calibrated pressure in [0.0, 1.0].
-     */
-    [[nodiscard]] static float EvaluatePressure(float rawPressure, const InkingConfig& config) noexcept {
+  // Used by tilt (how width grows as the pen leans) and speed thinning (how width shrinks as the
+  // pen speeds up). Pressure does not use it: it has its own gamma curve.
+  //
+  // Bends 0 to 1 into an S shape with a gentle start and end: 0.25 gives 0.16, 0.5 stays 0.5,
+  // 0.75 gives 0.84. t outside 0 to 1 is clamped.
+  [[nodiscard]] static float SoftenStartAndEnd(float t) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+  }
 
-        // check if it is enabled
-        if (!config.calibration.enablePressureCurve) {
-            return std::isnan(rawPressure) ? 0.5f : std::clamp(rawPressure, 0.0f, 1.0f);
-        }
-        // check if it is in deadzone
-        if (std::isnan(rawPressure) || rawPressure <= config.calibration.pressureDeadzoneMin) {
-            return 0.0f;
-        }
-        // check if it is in saturation
-        if (rawPressure >= config.calibration.pressureSaturationMax) {
-            return 1.0f;
-        }
-        // edge case guard: avoid divide by zero and clamp to [0,1]
-        float denom = config.calibration.pressureSaturationMax - config.calibration.pressureDeadzoneMin;
-        if (denom <= 1e-6f) {
-            return 1.0f;
-        }
-        // gamma curve safety check
-        float norm = std::clamp((rawPressure - config.calibration.pressureDeadzoneMin) / denom, 0.0f, 1.0f);
-        if (config.calibration.pressureGamma <= 0.0f || config.calibration.pressureGamma == 1.0f) {
-            return norm;
-        }
+  // Speed thinning, step one: the width factor this speed asks for, without smoothing. 1 up to the
+  // dead zone speed, falling to velocityMinWidthRatio at the maximum speed.
+  [[nodiscard]] static float TargetSpeedWidth(float screenSpeed,
+                                              const InkingConfig& config) noexcept {
+    const auto& dynamics = config.dynamics;
+    if (!dynamics.useVelocity) return 1.0f;
 
-        // apply final curve mapping
-        return std::clamp(std::pow(norm, config.calibration.pressureGamma), 0.0f, 1.0f);
+    const float start = dynamics.velocityDeadzoneSpeed;
+    const float range = std::max(1.0f, dynamics.velocityThinningMaxSpeed - start);
+    const float thinnest = std::clamp(dynamics.velocityMinWidthRatio, 0.05f, 1.0f);
+    return 1.0f - (1.0f - thinnest) * SoftenStartAndEnd((screenSpeed - start) / range);
+  }
+
+ public:
+  // The pressure after calibration, 0 to 1: nothing below the dead zone, full from the saturation
+  // point, and the gamma curve in between.
+  [[nodiscard]] static float CalibratePressure(float rawPressure,
+                                               const InkingConfig& config) noexcept {
+    const auto& calibration = config.calibration;
+    if (std::isnan(rawPressure)) {
+      return calibration.enablePressureCurve ? 0.0f : kDefaultPressure;
     }
+    if (!calibration.enablePressureCurve) return std::clamp(rawPressure, 0.0f, 1.0f);
 
-    /**
-     * @brief Filters raw pen speed through an inertial slew-rate clamper to eliminate dt jitter spikes.
-     * @param rawSpeed Raw Euclidean speed (mm/s).
-     * @param previousFilteredSpeed Previous filtered speed (mm/s).
-     * @param dt Elapsed time interval (seconds).
-     * @param maxAccel Maximum positive acceleration (mm/s^2).
-     * @param maxDecel Maximum deceleration limit (mm/s^2).
-     * @return Inertially clamped speed in mm/s (>= 0.0f).
-     */
-    [[nodiscard]] static float FilterVelocity(float rawSpeed,
-                                              float previousFilteredSpeed,
-                                              float dt,
-                                              float maxAccel,
-                                              float maxDecel) noexcept {
+    if (rawPressure <= calibration.pressureDeadzoneMin) return 0.0f;
+    if (rawPressure >= calibration.pressureSaturationMax) return 1.0f;
 
-        // safety check: avoid divide by zero                                        
-        if (dt <= 1e-5f) return previousFilteredSpeed;
+    const float range = calibration.pressureSaturationMax - calibration.pressureDeadzoneMin;
+    if (range <= 1e-6f) return 1.0f;  // The two limits meet: nothing to divide by
 
-        //calculate chane in speed
-        float deltaV = rawSpeed - previousFilteredSpeed;
+    const float linear =
+        std::clamp((rawPressure - calibration.pressureDeadzoneMin) / range, 0.0f, 1.0f);
+    const float gamma = calibration.pressureGamma;
+    if (gamma <= 0.0f || gamma == 1.0f) return linear;
+    return std::clamp(std::pow(linear, gamma), 0.0f, 1.0f);
+  }
 
-        // clamp acceleration/deceleration to prevent jitter spikes
-        deltaV = std::clamp(deltaV, -maxDecel * dt, maxAccel * dt);
-        
-        // return the new filtered speed
-        return std::max(0.0f, previousFilteredSpeed + deltaV);
-    }
-
-    /**
-     * @brief Extracts calibrated tilt magnitude and barrel azimuth from raw tiltX/tiltY angles.
-     * @param tiltX Stylus tilt angle along X axis in radians.
-     * @param tiltY Stylus tilt angle along Y axis in radians.
-     * @param config Active inking configuration.
-     * @return StylusTiltSignal with normalized magnitude [0.0, 1.0] and unit direction vector.
-     */
-    [[nodiscard]] static StylusTiltSignal EvaluateTilt(float tiltX,
-                                                       float tiltY,
-                                                       const InkingConfig& config) noexcept {
-
-        StylusTiltSignal signal;
-        // check if tilt modulation is enabled and if the stylus is tilted
-        if (!config.dynamics.useTilt || (tiltX == 0.0f && tiltY == 0.0f)) {
-            return signal;
-        }
-        // compute polar tilt magnitude and azimuth
-        float tiltRad = std::hypot(tiltX, tiltY);
-        if (tiltRad <= config.dynamics.tiltDeadzoneRad) {
-            return signal;
-        }
-
-        // compute azimuth and unit direction vector
-        signal.azimuthRad = std::atan2(tiltY, tiltX);
-        signal.dirX = tiltX / tiltRad;
-        signal.dirY = tiltY / tiltRad;
-
-        // apply deadzone and smoothstep curve to magnitude
-        if (tiltRad >= config.dynamics.tiltMaxAngleRad) {
-            signal.magnitude = 1.0f;
-            return signal;
-        }
-
-        // compute normalized tilt magnitude in [0.0, 1.0] with smoothstep onset
-        float range = config.dynamics.tiltMaxAngleRad - config.dynamics.tiltDeadzoneRad;
-        if (range <= 1e-5f) {
-            signal.magnitude = 1.0f;
-            return signal;
-        }
-        
-        // smoothstep onset for natural shading transition
-        float t = std::clamp((tiltRad - config.dynamics.tiltDeadzoneRad) / range, 0.0f, 1.0f);
-        // Smoothstep onset for natural shading transition
-        signal.magnitude = t * t * (3.0f - 2.0f * t);
-        return signal;
-    }
-
-    /**
-     * @brief Speed thinning target: 1.0 up to the deadzone, then a smoothstep down to the minimum ratio.
-     * @param speedMmPerSec Pen speed in world mm/s.
-     * @param zoomScale Viewport zoom; speed * zoom is the speed of the hand on screen.
-     * @param config Active inking configuration.
-     * @return Width factor in [velocityMinWidthRatio, 1.0].
-     */
-    [[nodiscard]] static float ComputeVelocityThinning(float speedMmPerSec,
-                                                       float zoomScale,
-                                                       const InkingConfig& config) noexcept {
-        if (!config.dynamics.useVelocity) {
-            return 1.0f;
-        }
-
-        const float start = config.dynamics.velocityDeadzoneSpeed;
-        const float range = std::max(1.0f, config.dynamics.velocityThinningMaxSpeed - start);
-        const float t = std::clamp((speedMmPerSec * zoomScale - start) / range, 0.0f, 1.0f);
-        const float minThin = std::clamp(config.dynamics.velocityMinWidthRatio, 0.05f, 1.0f);
-        return 1.0f - (1.0f - minThin) * t * t * (3.0f - 2.0f * t);
-    }
-
-    /**
-     * @brief Moves the current width factor toward its speed target over distance travelled.
-     *
-     * Thins over a short distance and recovers over a long one, so the brief slowdown
-     * at a corner does not leave a bulge. A pen that is not moving changes nothing.
-     *
-     * @param flow Width factor at the previous point.
-     * @param segmentLengthMm World-space distance from the previous point.
-     * @return Width factor for this point.
-     */
-    [[nodiscard]] static float StepVelocityThinning(float flow,
-                                                    float speedMmPerSec,
-                                                    float segmentLengthMm,
-                                                    float zoomScale,
+  // The lean of the pen from its tilt along x and y, radians. All zero when tilt is switched off
+  // or the pen is within the dead zone.
+  [[nodiscard]] static StylusTiltSignal MeasureTilt(float tiltX, float tiltY,
                                                     const InkingConfig& config) noexcept {
-        const float target = ComputeVelocityThinning(speedMmPerSec, zoomScale, config);
-        const float distance = std::max(0.01f, target < flow ? config.dynamics.thinningDistanceMm
-                                                             : config.dynamics.recoveryDistanceMm);
-        const float alpha = 1.0f - std::exp(-segmentLengthMm * zoomScale / distance);
-        return flow + alpha * (target - flow);
+    const auto& dynamics = config.dynamics;
+    StylusTiltSignal signal;
+    if (!dynamics.useTilt) return signal;
+
+    const float angle = std::hypot(tiltX, tiltY);
+    if (angle == 0.0f || angle <= dynamics.tiltDeadzoneRad) return signal;
+
+    signal.azimuthRad = std::atan2(tiltY, tiltX);
+
+    const float range = dynamics.tiltMaxAngleRad - dynamics.tiltDeadzoneRad;
+    if (angle >= dynamics.tiltMaxAngleRad || range <= 1e-5f) {
+      signal.magnitude = 1.0f;
+      return signal;
     }
+    signal.magnitude = SoftenStartAndEnd((angle - dynamics.tiltDeadzoneRad) / range);
+    return signal;
+  }
 
-    /**
-     * @brief Evaluates dynamic ink flow modulation from motion velocity, corner turn dynamics, and dwell time.
-     *
-     * Anti-blobbing / ink flow simulation pipeline:
-     * 1. Corner turn compensation: Prevents momentary direction reversal slowdowns from bloating vertices.
-     * 2. Base hydrodynamic speed thinning: Starvation thinning at high pen velocities.
-     * 3. Time dwell accumulation: If timeDwellMultiplier > 0, dwell time increases flow (Mode B: spray/bleed).
-     *
-     * @param filteredSpeedMmPerSec Inertially filtered pen speed (mm/s).
-     * @param turnAngleRad Angular turn delta between consecutive segments in radians [0, pi].
-     * @param zoomScale Canvas viewport zoom scale.
-     * @param config Active inking configuration.
-     * @param dt Elapsed time interval (seconds) since last sample.
-     * @return Dynamic ink flow factor.
-     */
-    [[nodiscard]] static float SimulateInkFlow(float filteredSpeedMmPerSec,
-                                               float turnAngleRad,
-                                               float zoomScale,
-                                               const InkingConfig& config,
-                                               float dt = 0.0f) noexcept {
-        if (!config.dynamics.useVelocity && config.dynamics.timeDwellMultiplier <= 0.0f) {
-            return 1.0f;
-        }
+  // Speed thinning, step two: returns the width factor to use for the next point (1 = full width),
+  // given the last one and how far the pen has travelled since.
+  //
+  // It moves from widthFactor toward TargetSpeedWidth over distance: quickly when getting thinner,
+  // slowly when getting wider, so slowing down at a corner leaves no blob. A pen that does not
+  // move changes nothing.
+  [[nodiscard]] static float SmoothSpeedWidth(float widthFactor, float speedMmPerSec,
+                                              float travelledMm, float zoomScale,
+                                              const InkingConfig& config) noexcept {
+    const float target = TargetSpeedWidth(speedMmPerSec * zoomScale, config);
+    const float distance = target < widthFactor ? config.dynamics.thinningDistanceMm
+                                                : config.dynamics.recoveryDistanceMm;
+    return MoveGraduallyToward(widthFactor, target, travelledMm * zoomScale, distance);
+  }
 
-        float effectiveSpeed = filteredSpeedMmPerSec;
-
-        // 1. Corner turn-rate compensation (prevents false slowdowns from bloating sharp corners)
-        if (config.dynamics.useCornerCompensation &&
-            turnAngleRad > config.dynamics.cornerCompensationThresholdRad) {
-            float maxSpeed = std::max(1.0f, config.dynamics.velocityThinningMaxSpeed);
-            float cruisingSpeed = 0.4f * maxSpeed;
-
-            constexpr float kPi = std::numbers::pi_v<float>;
-            float denom = std::max(1e-4f, kPi - config.dynamics.cornerCompensationThresholdRad);
-            float t = std::clamp((turnAngleRad - config.dynamics.cornerCompensationThresholdRad) / denom, 0.0f, 1.0f);
-            float smoothT = t * t * (3.0f - 2.0f * t);
-            effectiveSpeed = std::max(effectiveSpeed, std::lerp(effectiveSpeed, cruisingSpeed, smoothT));
-        }
-
-        // 2. Base hydrodynamic speed factor (fountain pen starvation thinning at high speeds)
-        float modFactor = ComputeVelocityThinning(effectiveSpeed, zoomScale, config);
-
-        // 3. Optional Time-Dwell Accumulator (Mode A vs Mode B)
-        // - timeDwellMultiplier == 0.0f (Mode A: Note-Taking): Time has zero effect (stationary locked).
-        // - timeDwellMultiplier  > 0.0f (Mode B: Spray/Bleed): Low-speed dwell accumulates ink over dt.
-        if (config.dynamics.timeDwellMultiplier > 0.0f && dt > 0.0f) {
-            float maxSpeed = std::max(1.0f, config.dynamics.velocityThinningMaxSpeed);
-            float stationaryWeight = 1.0f - std::clamp(effectiveSpeed / maxSpeed, 0.0f, 1.0f);
-            float dwellGrowth = config.dynamics.timeDwellMultiplier * dt * stationaryWeight;
-            modFactor += dwellGrowth;
-        }
-
-        return modFactor;
-    }
-
-    /**
-     * @brief Computes directional thinning factor for chisel/calligraphy blades.
-     * @param travelHeadingRad Instantaneous direction of stroke motion in radians.
-     * @param nibAngleRad Fixed orientation angle of the chisel blade in radians.
-     * @param aspect Ratio of minor-to-major axis (e.g. 0.1 for sharp calligraphy, 1.0 for round).
-     * @return Directional width multiplier in [aspect, 1.0].
-     */
-    [[nodiscard]] static float DirectionThinner(float travelHeadingRad,
-                                                float nibAngleRad,
-                                                float aspect) noexcept {
-        if (aspect >= 0.999f) return 1.0f;
-        const float a = aspect < 0.02f ? 0.02f : aspect;
-        const float th = travelHeadingRad - nibAngleRad;
-        const float s = std::sin(th);
-        const float c = std::cos(th);
-        return std::sqrt(s * s + a * a * c * c);
-    }
-
-    /**
-     * @brief Clamps spatial slope (dv/ds) to prevent a stroke attribute from changing too abruptly over arc length.
-     * @param targetValue Unconstrained target value (e.g., radius in mm, opacity).
-     * @param previousValue Value at the previous modeled point.
-     * @param segmentLengthMm Arc length between previous and current point (mm).
-     * @param maxSlope Maximum allowable dv/ds slope change.
-     * @return Spatially bounded value.
-     */
-    [[nodiscard]] static float ClampSpatialSlope(float targetValue,
-                                                 float previousValue,
-                                                 float segmentLengthMm,
-                                                 float maxSlope) noexcept {
-
-        // safety checks: if any parameter is invalid
-        if (previousValue < 0.0f || segmentLengthMm <= 0.0f || maxSlope <= 0.0f) {
-            return targetValue;
-        }
-
-        // compute the maximum allowed delta based on segment length and slope then clamp it
-        float maxDelta = segmentLengthMm * maxSlope;
-        return std::clamp(targetValue, previousValue - maxDelta, previousValue + maxDelta);
-    }
+  // Tilt smoothing. Returns the tilt to use for the next point, given the one used for the last
+  // point, what the pen reports now, and how far the pen has travelled since. Call it once for
+  // tiltX and once for tiltY.
+  //
+  // Like speed thinning, it moves over distance, so a jittery reading barely shows. A pen that does
+  // not move changes nothing. A smoothing distance of 0 returns the reading unchanged.
+  [[nodiscard]] static float SmoothTilt(float tilt, float reading, float travelledMm,
+                                        float zoomScale, const InkingConfig& config) noexcept {
+    const float distance = config.dynamics.tiltSmoothingDistanceMm;
+    if (distance <= 0.0f) return reading;
+    return MoveGraduallyToward(tilt, reading, travelledMm * zoomScale, distance);
+  }
 };
 
-} // namespace Folio
+}  // namespace Folio
+
+#endif  // FOLIO_ENGINE_STYLUS_DYNAMICS_HPP_

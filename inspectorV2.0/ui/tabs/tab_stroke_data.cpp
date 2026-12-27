@@ -111,6 +111,9 @@ void RenderStrokeGraphs(LayerManager& layerManager, bool& needsRedraw) {
 
     if (raw.size() < 2 || modeled.size() < 2) {
         ImGui::TextWrapped("Draw a stroke. Its data appears here when you lift the pen.");
+        if (!layerManager.GetLiveEngine().GetConfig().postProcessing.keepRawPoints) {
+            ImGui::TextWrapped("The graphs need \"Keep Pre-Clean-Up Points\" (Post-process tab) to be on.");
+        }
         return;
     }
 
@@ -187,13 +190,13 @@ std::string BuildStrokeReport(LayerManager& layerManager) {
     const auto& raw = layerManager.GetGraphRawSamples();
     const auto& modeled = layerManager.GetLastRawModeledPoints();
     const auto& config = layerManager.GetLiveEngine().GetConfig();
-    const auto& style = layerManager.GetActiveStyle();
+    const auto& style = layerManager.GetPen();
     const auto& canvas = layerManager.GetCanvasState();
     const auto& d = config.dynamics;
 
     std::string out = "Folio stroke report (units: mm, ms, mm/s, deg). Settings are those at copy time.\n";
     AppendLine(out, "view: zoom=%.2f pxPerMm=%.2f", canvas.zoom, canvas.pxPerMm);
-    AppendLine(out, "style: baseWidth=%.2f pressure=%d velocity=%d", style.baseWidth,
+    AppendLine(out, "style: baseWidth=%.2f pressure=%d velocity=%d", style.widthMm,
                d.usePressure && style.usePressure, d.useVelocity && style.useVelocity);
     AppendLine(out, "thinning: start=%.0f full=%.0f minRatio=%.2f filterMs=%.0f thinMm=%.1f recoverMm=%.1f",
                d.velocityDeadzoneSpeed, d.velocityThinningMaxSpeed, d.velocityMinWidthRatio,

@@ -1,10 +1,6 @@
 #pragma once
-/**
- * =========================================================================================
- * @file src/core/shape_types.hpp
- * @brief Plain data types for shape recognition results.
- * =========================================================================================
- */
+// What the shape recognizer answers: which shape a drawing looks like, how sure it is, and the
+// perfect version of it. The recognizer itself is in engine/post_processing/shape_recognizer.hpp.
 
 #include <cstdint>
 #include <vector>
@@ -13,10 +9,7 @@
 
 namespace Folio {
 
-/**
- * @enum RecognizedShapeType
- * @brief Categorizes recognized geometric primitive shapes.
- */
+// The shapes that can be recognized
 enum class RecognizedShapeType : uint8_t {
     None = 0,
     Line,
@@ -33,6 +26,8 @@ enum class RecognizedShapeType : uint8_t {
     Heart
 };
 
+// The name of a shape, for menus and logs. The names are in the order of the enum above, so change
+// both together.
 [[nodiscard]] inline const char* ShapeName(RecognizedShapeType type) noexcept {
     static constexpr const char* kNames[] = { "Freehand", "Line", "Circle", "Ellipse", "Triangle", "Rectangle",
                                               "Square", "Quadrilateral", "Parallelogram", "Right triangle",
@@ -40,16 +35,13 @@ enum class RecognizedShapeType : uint8_t {
     return kNames[static_cast<size_t>(type)];
 }
 
-/**
- * @struct ShapeRecognitionResult
- * @brief Diagnostic and geometric result payload of shape classification.
- */
+// The answer. When nothing was recognized, type is None and the rest means nothing.
 struct ShapeRecognitionResult {
     RecognizedShapeType type = RecognizedShapeType::None;
-    bool isClosed = false;
-    float confidence = 0.0f;
-    ShapeDefinition shape;                    ///< What was recognized, for resizing, filling and saving
-    std::vector<StrokePoint> syntheticPoints; ///< BuildShapeStroke(shape)
+    bool isClosed = false;                    // False only for a line
+    float confidence = 0.0f;                  // How sure it is, 0 to 1
+    ShapeDefinition shape;                    // What was recognized, for resizing, filling and saving
+    std::vector<StrokePoint> syntheticPoints; // The perfect shape as stroke points, ready to draw
 };
 
 } // namespace Folio

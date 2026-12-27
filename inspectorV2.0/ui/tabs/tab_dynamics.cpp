@@ -16,6 +16,22 @@
 namespace Folio::V2 {
 namespace {
 
+/// A named speed-thinning setup, tuned by hand with a stylus. Fields match InkingConfig::Dynamics.
+struct SpeedThinningPreset {
+    const char* name;
+    float startSpeed;           // mm/s
+    float fullSpeed;            // mm/s
+    float minWidthRatio;
+    float speedSmoothingMs;
+    float thinningDistanceMm;
+    float recoveryDistanceMm;
+};
+
+constexpr SpeedThinningPreset kSpeedThinningPresets[] = {
+    { "Preset 1 (full at 250 mm/s, thins over 10 mm)", 140.0f, 250.0f, 0.3f, 0.0f, 10.0f, 20.0f },
+    { "Preset 2 (full at 300 mm/s, thins over 5 mm)",  140.0f, 300.0f, 0.3f, 0.0f,  5.0f, 20.0f },
+};
+
 /// Raw pen pressure (x) against calibrated pressure (y), with the last stroke's samples marked on the curve
 void RenderPressureCurve(const LayerManager& layerManager, const InkingConfig& config, float baseWidth) {
     const float side = std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 14.0f);
@@ -37,13 +53,13 @@ void RenderPressureCurve(const LayerManager& layerManager, const InkingConfig& c
     ImVec2 curve[kSteps + 1];
     for (int i = 0; i <= kSteps; ++i) {
         const float x = static_cast<float>(i) / kSteps;
-        curve[i] = toScreen(x, StylusDynamics::EvaluatePressure(x, config));
+        curve[i] = toScreen(x, StylusDynamics::CalibratePressure(x, config));
     }
     draw->AddPolyline(curve, kSteps + 1, IM_COL32(255, 215, 40, 255), 0, 2.5f);
 
     for (const auto& s : layerManager.GetGraphRawSamples()) {
         const float x = std::clamp(s.pressure, 0.0f, 1.0f);
-        draw->AddCircleFilled(toScreen(x, StylusDynamics::EvaluatePressure(x, config)), 3.0f, IM_COL32(255, 90, 90, 200));
+        draw->AddCircleFilled(toScreen(x, StylusDynamics::CalibratePressure(x, config)), 3.0f, IM_COL32(255, 90, 90, 200));
     }
     draw->AddRect(p0, p1, IM_COL32(120, 160, 200, 140));
 
@@ -51,11 +67,11 @@ void RenderPressureCurve(const LayerManager& layerManager, const InkingConfig& c
     const float minFrac = std::min(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier);
     const float maxFrac = std::max(config.dynamics.minWidthMultiplier, config.dynamics.maxWidthMultiplier);
     const auto widthMm = [&](float raw) {
-        return baseWidth * (minFrac + StylusDynamics::EvaluatePressure(raw, config) * (maxFrac - minFrac));
+        return baseWidth * (minFrac + StylusDynamics::CalibratePressure(raw, config) * (maxFrac - minFrac));
     };
     if (ImGui::IsItemHovered()) {
         const float x = std::clamp((ImGui::GetMousePos().x - p0.x) / side, 0.0f, 1.0f);
-        ImGui::SetTooltip("raw %.2f -> %.2f (%.2f mm)", x, StylusDynamics::EvaluatePressure(x, config), widthMm(x));
+        ImGui::SetTooltip("raw %.2f -> %.2f (%.2f mm)", x, StylusDynamics::CalibratePressure(x, config), widthMm(x));
     }
     ImGui::TextDisabled("Across: raw pen pressure. Up: after the curve.");
     ImGui::TextDisabled("Red dots: pressures used in your last stroke.");
@@ -68,7 +84,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
     if (gui.currentWorkspaceTab == 1) {
         auto& liveEngine = layerManager.GetLiveEngine();
         auto config = liveEngine.GetConfig();
-        auto& style = layerManager.GetActiveStyle();
+        auto& style = layerManager.GetPen();
         bool configDirty = false;
         bool styleDirty = false;
 
@@ -94,6 +110,8 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
         HelpTooltip("Widens the stroke when you tilt the stylus sideways, like shading with the edge of a pencil.");
 
         if (config.dynamics.useTilt) {
+            configDirty |= ImGui::SliderFloat("Tilt Smoothing", &config.dynamics.tiltSmoothingDistanceMm, 0.0f, 20.0f, "%.1f mm");
+            HelpTooltip("Pen travel over which a tilt change takes effect. Longer hides jitter. 0 = off.");
             configDirty |= ImGui::SliderFloat("maxTiltWidthMultiplier", &config.dynamics.maxTiltWidthMultiplier, 1.0f, 5.0f, "%.2f");
             HelpTooltip("Maximum width multiplier reached when the stylus is tilted flat to tiltMaxAngle.");
             float tiltDeadDeg = config.dynamics.tiltDeadzoneRad * 57.2957795f;
@@ -111,7 +129,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
         }
 
         ImGui::SeparatorText("Pressure Width Bounds");
-        styleDirty  |= ImGui::SliderFloat("baseWidth (mm)", &style.baseWidth, 0.1f, 13.0f, "%.2f mm");
+        styleDirty  |= ImGui::SliderFloat("baseWidth (mm)", &style.widthMm, 0.1f, 13.0f, "%.2f mm");
         HelpTooltip("Nominal pen diameter before pressure, velocity, or tilt scaling is applied.");
         configDirty |= ImGui::SliderFloat("minWidthRatio", &config.dynamics.minWidthMultiplier, 0.05f, 1.0f, "%.2f");
         HelpTooltip("Minimum fraction of baseWidth at zero stylus pressure.");
@@ -170,7 +188,7 @@ void RenderTabDynamics(InspectorGui& gui, LayerManager& layerManager, bool& need
             HelpTooltip("Raw pressure values above this map to 100%, so you don't have to press dangerously hard to reach full width.");
         }
 
-        RenderPressureCurve(layerManager, config, style.baseWidth);
+        RenderPressureCurve(layerManager, config, style.widthMm);
 
         ImGui::SeparatorText("Gaussian Peak Smoothing & Tail Taper");
         configDirty |= ImGui::Checkbox("enableGaussianRadiusSmoothing", &config.dynamics.enableGaussianRadiusSmoothing);

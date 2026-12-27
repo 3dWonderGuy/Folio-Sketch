@@ -69,6 +69,12 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
             configDirty |= ImGui::SliderFloat("Movement Threshold (mm)",
                                               &config.shapeSnapping.movementThresholdMm,
                                               0.2f, 5.0f, "%.2f mm");
+            configDirty |= ImGui::SliderFloat("Min Shape Length (mm)",
+                                              &config.shapeSnapping.minShapeLengthMm,
+                                              0.0f, 30.0f, "%.1f mm");
+            HelpTooltip("A line shorter than this never snaps when held.");
+            configDirty |= ImGui::Checkbox("Resize After Snap", &config.shapeSnapping.resizeAfterSnap);
+            HelpTooltip("On: keep the pen down to resize and turn the snapped shape. Off: it stays as it snapped.");
         }
 
         ImGui::SeparatorText("Classification Geometry Thresholds");
@@ -108,13 +114,6 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
                                           0.0f, 0.30f, "%.3f");
         configDirty |= ImGui::SliderFloat("Star Tolerance", &config.shapeSnapping.starFitTolerance, 0.0f, 0.30f, "%.3f");
         configDirty |= ImGui::SliderFloat("Heart Tolerance", &config.shapeSnapping.heartFitTolerance, 0.0f, 0.30f, "%.3f");
-        configDirty |= ImGui::SliderFloat("Axis Snap Angle (0=off)",
-                                          &config.shapeSnapping.axisSnapAngleDeg,
-                                          0.0f, 15.0f, "%.1f°");
-        HelpTooltip("A shape tilted within this angle of a multiple of 45 degrees is straightened to it.");
-        configDirty |= ImGui::SliderFloat("Winner Margin (Min Lead)",
-                                          &config.shapeSnapping.winnerMarginRatio,
-                                          0.0f, 0.30f, "%.2f");
         configDirty |= ImGui::SliderFloat("Polygon Corner Threshold (deg)",
                                           &config.shapeSnapping.polygonCornerAngleThresholdDeg,
                                           15.0f, 90.0f, "%.1f°");

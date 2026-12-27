@@ -20,7 +20,7 @@
 #include <functional>
 #include <memory>
 #include <imgui.h>
-#include "core/canvas_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "engine/ink_engine.hpp"
 #include "engine/effects/snow_simulation.hpp"
 #include "pipelines/fill/region_fill.hpp"
@@ -28,6 +28,7 @@
 #include "folio_backends/common/gl_capsule_renderer.hpp"
 #include "folio_backends/common/gl_raster_dab_renderer.hpp"
 #include "folio_backends/common/gl_fill_renderer.hpp"
+#include "inspectorV2.0/writing_test.hpp"
 #include "inspectorV2.0/input_manager.hpp"
 #include "inspectorV2.0/ui/inspector_gui.hpp"
 
@@ -49,7 +50,7 @@ struct DocumentStroke {
     uint32_t color = 0;
     float baseWidth = 1.0f;          ///< Brush size the recipe was built with
     Folio::Backends::CapsuleBrush brush{};
-    Folio::BrushRecipe recipe{};
+    Folio::Brush recipe{};
     std::vector<Folio::CapsuleInstance> customInstances{};
     std::vector<uint32_t> coatEnds{}; ///< Coat boundaries in customInstances
     double finishTimestampSec = 0.0; ///< Pen-up time (input clock); 0 while unfinished
@@ -96,13 +97,18 @@ public:
     [[nodiscard]] double NowStrokeClockSec() const noexcept;
 
     // Active Stroke Style & Multi-Coat Recipe
-    [[nodiscard]] Folio::StrokeStyle& GetActiveStyle() noexcept { return m_activeStyle; }
-    [[nodiscard]] const Folio::StrokeStyle& GetActiveStyle() const noexcept { return m_activeStyle; }
+    /// What the next stroke is drawn with: brush, width and colour
+    [[nodiscard]] Folio::Brush& GetPen() noexcept { return m_pen; }
+    [[nodiscard]] const Folio::Brush& GetPen() const noexcept { return m_pen; }
     [[nodiscard]] Folio::Backends::CapsuleBrush& GetActiveBrush() noexcept { return m_activeBrush; }
     [[nodiscard]] const Folio::Backends::CapsuleBrush& GetActiveBrush() const noexcept { return m_activeBrush; }
-    [[nodiscard]] Folio::BrushRecipe& GetActiveRecipe() noexcept { return m_activeRecipe; }
-    [[nodiscard]] const Folio::BrushRecipe& GetActiveRecipe() const noexcept { return m_activeRecipe; }
-    void SetActiveRecipe(Folio::BrushRecipe recipe) { m_activeRecipe = std::move(recipe); ApplyRecipeBrushSettings(); }
+    void SetPen(Folio::Brush brush) { // picking a brush keeps your width, colour and line pattern
+        brush.widthMm = m_pen.widthMm;
+        brush.color = m_pen.color;
+        brush.pattern = m_pen.pattern;
+        m_pen = std::move(brush);
+        ApplyRecipeBrushSettings();
+    }
     /// Pushes recipe-level settings (opacity, grain, union, pressure/velocity/tilt) into the active brush, style and modeler.
     void ApplyRecipeBrushSettings();
     [[nodiscard]] int GetActivePresetIndex() const noexcept { return m_activePresetIndex; }
@@ -110,9 +116,9 @@ public:
     void RebuildDocumentCustomInstances();
 
     // Pro Studio: Canvas Material & Raster Dab Pipeline
-    [[nodiscard]] Folio::CanvasMaterial& GetCanvasMaterial() noexcept { return m_canvasMaterial; }
-    [[nodiscard]] const Folio::CanvasMaterial& GetCanvasMaterial() const noexcept { return m_canvasMaterial; }
-    void SetCanvasMaterial(const Folio::CanvasMaterial& mat) noexcept { m_canvasMaterial = mat; RebuildDocumentCustomInstances(); }
+    [[nodiscard]] Folio::SurfaceMaterial& GetCanvasMaterial() noexcept { return m_canvasMaterial; }
+    [[nodiscard]] const Folio::SurfaceMaterial& GetCanvasMaterial() const noexcept { return m_canvasMaterial; }
+    void SetCanvasMaterial(const Folio::SurfaceMaterial& mat) noexcept { m_canvasMaterial = mat; RebuildDocumentCustomInstances(); }
     [[nodiscard]] Folio::RasterBrushConfig& GetActiveRasterBrush() noexcept { return m_activeRasterBrush; }
     [[nodiscard]] const Folio::RasterBrushConfig& GetActiveRasterBrush() const noexcept { return m_activeRasterBrush; }
     [[nodiscard]] int GetActiveProPresetIndex() const noexcept { return m_activeProPresetIndex; }
@@ -157,7 +163,6 @@ public:
     }
     void AddDocumentStroke(DocumentStroke stroke);
 
-    void SetActiveBrush(const Folio::StrokeStyle& style, const Folio::Backends::CapsuleBrush& brush);
 
     // Callbacks
     std::function<void()> onDocumentDirty; ///< Triggered when strokes commit or canvas pans
@@ -189,6 +194,10 @@ public:
     void RenderImGui(int vpWidth, int vpHeight, const float* surfaceTransformMatrix = nullptr, bool isSdlHost = false);
     void UpdateHoldToSnap();   ///< Advances the hold timer; call before drawing a live stroke
     [[nodiscard]] bool IsHoldPending() const noexcept { return m_isStrokeActive && m_liveEngine.IsHoldPending(); }
+    /// A resting pen sends no events, so frames must be driven by time: for the hold, and to drop an old tail
+    [[nodiscard]] bool NeedsFramesWhileStill() const noexcept {
+        return IsHoldPending() || (m_isStrokeActive && m_liveEngine.GetPredictedPoints().size() > 1);
+    }
     void DrawHoldBar(int vpWidth, int vpHeight, const float* surfaceTransformMatrix);
     [[nodiscard]] bool HoldBarRect(int& x, int& y, int& w, int& h) const noexcept; ///< False while hidden
     void RefreshPanels(int vpWidth, int vpHeight, const float* surfaceTransformMatrix); ///< Mid-stroke UI update
@@ -242,6 +251,7 @@ public:
 
     [[nodiscard]] const StylusTelemetry& GetStylusTelemetry() const noexcept { return m_telemetry; }
     [[nodiscard]] StylusTelemetry& GetMutableStylusTelemetry() noexcept { return m_telemetry; }
+    [[nodiscard]] WritingTest& GetWritingTest() noexcept { return m_writingTest; }
 
 private:
     InputManager                        m_inputManager;
@@ -253,10 +263,9 @@ private:
     int                                 m_viewWidth = 1280, m_viewHeight = 800;
 
     CanvasState                         m_canvasState{};
-    Folio::CanvasMaterial               m_canvasMaterial = Folio::CanvasMaterial::SketchbookFine();
-    Folio::StrokeStyle                  m_activeStyle{};
+    Folio::SurfaceMaterial               m_canvasMaterial = Folio::SurfaceMaterial::SketchbookFine();
     Folio::Backends::CapsuleBrush       m_activeBrush{};
-    Folio::BrushRecipe                  m_activeRecipe{};
+    Folio::Brush                  m_pen{};
     Folio::RasterBrushConfig            m_activeRasterBrush = Folio::RasterDabBuilder::GetProBrushPreset(Folio::ProBrushPreset::HB_Pencil);
     int                                 m_activePresetIndex = 0;
     int                                 m_activeProPresetIndex = 0;
@@ -271,6 +280,7 @@ private:
     std::vector<Folio::StrokePoint>     m_lastFinishedPoints;
 
     StylusTelemetry                     m_telemetry{};
+    WritingTest                         m_writingTest;
     double                              m_lastPacketTimeSec = 0.0;
     std::chrono::steady_clock::time_point m_lastPacketWall{};
 

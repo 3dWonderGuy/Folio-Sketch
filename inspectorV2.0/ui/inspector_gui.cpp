@@ -20,7 +20,9 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
     // Sync testbed mode: most tabs are single-stroke testbeds.
     // Brushes (5) and Materials (6) respect funBrushMultiStroke, Shapes (7) respects keepShapes.
     bool isArtworkTab = ((currentWorkspaceTab == 5 || currentWorkspaceTab == 6) && funBrushMultiStroke) ||
-                        (currentWorkspaceTab == 7 && keepShapes);
+                        (currentWorkspaceTab == 7 && keepShapes) ||
+                        (currentWorkspaceTab == 9 && vectorKeepStrokes) ||
+                        currentWorkspaceTab == 10;
     if (currentWorkspaceTab != 7) fillTool = moveTool = false; // their switches are only visible there
     layerManager.SetTestbedMode(!isArtworkTab);
     layerManager.SetUseProRasterPipeline(currentWorkspaceTab == 6);
@@ -69,7 +71,7 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         // Quick Inking Color Palette (sets active stroke color for both wet inking and document)
         ImGui::Text("Pen Color:");
         ImGui::SameLine();
-        auto& activeStyle = layerManager.GetActiveStyle();
+        auto& activeStyle = layerManager.GetPen();
         static const struct { const char* label; ImVec4 col; Folio::ColorRgba rgba; } kPalette[] = {
             { "Blue##pen",   ImVec4(0.0f, 0.45f, 1.0f, 1.0f),  Folio::ColorRgba(0, 115, 255, 255) },
             { "White##pen",  ImVec4(1.0f, 1.0f, 1.0f, 1.0f),  Folio::ColorRgba(255, 255, 255, 255) },
@@ -94,7 +96,8 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         // Two rows of workspace buttons: a single tab bar needs scrolling to reach the last ones
         static constexpr struct { const char* label; int tab; } kWorkspaces[] = {
             {"Modeler", 0}, {"Width", 1}, {"Post-process", 2}, {"Shapes", 7}, {"Recognizer", 3},
-            {"Brushes", 5}, {"AdvanceInk", 6}, {"Stroke Data", 8},
+            {"Brushes", 5}, {"AdvanceInk", 6}, {"Stroke Data", 8}, {"Vector", 9},
+            {"Writing Test", 10},
         };
         constexpr int kPerRow = 5;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -121,12 +124,17 @@ void InspectorGui::Render(LayerManager& layerManager, int fbWidth, int fbHeight,
         RenderTabFunBrushes(*this, layerManager, needsRedraw);
         RenderTabProStudio(*this, layerManager, needsRedraw);
         RenderTabStrokeData(*this, layerManager);
+        RenderTabVector(*this, layerManager, needsRedraw);
+        RenderTabWritingTest(*this, layerManager, needsRedraw);
 
         ImGui::End();
     }
 
     // Diagnostics overlays (Grid, Centerlines, Predictions, Key Vertices, Recognized Shapes)
-    if (!panelsOnly) RenderDiagnosticsOverlay(*this, layerManager, fbWidth, fbHeight);
+    if (!panelsOnly) {
+        RenderDiagnosticsOverlay(*this, layerManager, fbWidth, fbHeight);
+        RenderVectorOverlay(*this, layerManager, fbWidth, fbHeight);
+    }
 
     // Top-Right Live Stylus Telemetry HUD
     RenderTelemetryHud(layerManager, /*drawOpaqueBackdrop=*/panelsOnly);

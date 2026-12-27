@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 #include <SDL3/SDL_gpu.h>
-#include "core/canvas_material.hpp"
+#include "pipelines/raster/surface_material.hpp"
 #include "folio_backends/common/coat_plan.hpp"
 #include "pipelines/raster/ink_raster.hpp"
 #include "pipelines/fill/ink_fill.hpp"
@@ -27,11 +27,10 @@ struct InkBatch {
     std::span<const uint32_t> coatEnds{};         ///< From BuildBrushCapsules; empty for plain ink
     std::span<const BrushCoatSpec> coats{};       ///< The recipe's coats, for blend modes
     CapsuleBrush brush{};
-    bool singlePassWet = false;                   ///< Wet stroke: skip the layer for lowest latency
 
     std::span<const RasterDabInstance> dabs{};    ///< Raster brush stamps, with the two below
     const RasterBrushConfig* stamp = nullptr;
-    const CanvasMaterial* material = nullptr;     ///< Null means smooth paper
+    const SurfaceMaterial* material = nullptr;     ///< Null means smooth paper
 };
 
 class SdlGpuInkRenderer {
@@ -54,6 +53,10 @@ public:
                 const CanvasTransform& transform, std::span<const InkBatch> batches,
                 const SDL_FColor* clear = nullptr, const SDL_Rect* scissor = nullptr);
 
+    /** @brief How the edges of ink look from now on. Values outside their range are moved into it. */
+    void SetEdgeStyle(const EdgeStyle& edge);
+    [[nodiscard]] const EdgeStyle& GetEdgeStyle() const { return m_edge; }
+
 private:
     struct Stream { ///< A vertex or index buffer refilled every frame
         SDL_GPUBuffer* buffer = nullptr;
@@ -64,10 +67,15 @@ private:
     bool Reserve(Stream& stream, uint32_t bytes, SDL_GPUBufferUsageFlags usage);
     void Release(Stream& stream);
     bool EnsureLayer(uint32_t width, uint32_t height);
+    /// The pixels these capsules can reach, inside `limit`. Empty if they are not in it.
+    [[nodiscard]] SDL_Rect FindBox(std::span<const CapsuleInstance> capsules, const CanvasTransform& transform,
+                                   const SDL_Rect& limit) const;
 
     SDL_GPUDevice* m_device = nullptr;
     SDL_GPUGraphicsPipeline* m_capsules = nullptr;      ///< Over the page
     SDL_GPUGraphicsPipeline* m_capsulesUnion = nullptr; ///< MAX, into the layer
+    SDL_GPUGraphicsPipeline* m_capsulesAdded = nullptr; ///< Adding up, into the layer: a pencil
+    SDL_GPUGraphicsPipeline* m_clear = nullptr;         ///< Empties a part of the layer
     SDL_GPUGraphicsPipeline* m_fill = nullptr;
     SDL_GPUGraphicsPipeline* m_dabs = nullptr;
     SDL_GPUGraphicsPipeline* m_composite[3] = {};       ///< Normal, multiply, add
@@ -77,6 +85,7 @@ private:
     uint32_t m_layerW = 0, m_layerH = 0;
     Stream m_instances, m_vertices, m_indices;
     std::vector<CoatDraw> m_plan;
+    EdgeStyle m_edge;
 };
 
 } // namespace Folio::Backends

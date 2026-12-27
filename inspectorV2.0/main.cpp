@@ -26,7 +26,7 @@
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_opengl3.h>
 
-#include "inspectorV2.0/gl_loader.hpp"
+#include "folio_backends/common/gl_loader.hpp"
 #include "inspectorV2.0/app_brain.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
 #include "inspectorV2.0/testbed/testbed_samples.hpp"
@@ -256,12 +256,6 @@ int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--diagnose") == 0) {
             std::cout << "[FolioInspectorV2] Running headless diagnostic suite...\n";
-            double capsuleMs = Folio::Backends::GlCapsuleRenderer::BenchmarkCpuIngestionMs(1000, 50);
-            std::cout << "=== GPU CAPSULE SDF 1,000-POINT CPU BENCHMARK ===\n"
-                      << "1,000-point BuildCapsuleInstances avg CPU time: "
-                      << std::fixed << std::setprecision(4) << capsuleMs
-                      << " ms (Target < 0.0500 ms: " << (capsuleMs < 0.05 ? "PASS" : "WARN") << ")\n";
-
             auto& layerManager = Folio::V2::AppBrain::Instance().GetLayerManager();
             Folio::V2::LoadRepro114(layerManager);
             std::cout << "[FolioInspectorV2] Repro114 loaded successfully ("
@@ -277,9 +271,7 @@ int main(int argc, char* argv[]) {
             for (const auto& r : presets) {
                 testInstances.clear();
                 Folio::InkEngine::BuildBrushCapsules(
-                    layerManager.GetLastFinishedPoints(),
-                    Folio::ColorRgba(0, 115, 255, 255), 10.0f,
-                    r, 1.25, testInstances
+                    layerManager.GetLastFinishedPoints(), r, 1.25, testInstances
                 );
                 std::cout << "  - Preset [" << r.name << "]: "
                           << r.coats.size() << " coats -> "
@@ -390,7 +382,7 @@ int main(int argc, char* argv[]) {
         if (strokeEnded) latency.LogAndReset();
         // Wake the SDL loop when a hold starts being timed: it then drives frames while the pen rests
         static bool holdWasPending = false;
-        const bool holdPending = mgr.IsHoldPending();
+        const bool holdPending = mgr.NeedsFramesWhileStill();
         if (holdPending && !holdWasPending) {
             SDL_Event wake{};
             wake.type = SDL_EVENT_USER;
@@ -645,7 +637,7 @@ int main(int argc, char* argv[]) {
             if (isLiveInking) {
                 const auto& livePts = layerManager.GetLiveEngine().GetLiveModeledPoints();
                 if (!livePts.empty()) {
-                    appendCapsules(livePts, Folio::InkEngine::PackGpuColor(layerManager.GetActiveStyle().color), wetCapsules);
+                    appendCapsules(livePts, Folio::InkEngine::PackGpuColor(layerManager.GetPen().color), wetCapsules);
                 }
             }
 
@@ -702,7 +694,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!Folio::Debug::InitGlLoader()) {
+    if (!Folio::Backends::InitGlLoader()) {
         std::cerr << "[FolioInspectorV2] Failed to initialize OpenGL loader!" << std::endl;
     }
 
@@ -786,7 +778,7 @@ int main(int argc, char* argv[]) {
 
         const bool docRefreshDue = presenter.NeedsDocRefresh(docDirty, uiDirty, hasActiveVideo, isLiveInking);
         const bool shouldRenderFrame = !isLiveInking || receivedInputThisFrame || docRefreshDue ||
-                                       layerManager.IsHoldPending();
+                                       layerManager.NeedsFramesWhileStill();
         if (!shouldRenderFrame) {
             continue;
         }

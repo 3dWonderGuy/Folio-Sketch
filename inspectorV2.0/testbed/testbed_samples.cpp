@@ -24,7 +24,6 @@ void InjectTestScribble(LayerManager& layerManager) {
         s.tiltX = 0.0f;
         s.tiltY = 0.0f;
         s.timestampSec = static_cast<double>(i) * 0.008;
-        s.timeNs = static_cast<int64_t>(s.timestampSec * 1e9);
         samples.push_back(s);
     }
     layerManager.ReplayRawStroke();
@@ -49,9 +48,7 @@ void LoadRepro114(LayerManager& layerManager) {
         s.pressure = (pt.p > 0.001f) ? pt.p : 1.0f;
         s.tiltX = 0.0f;
         s.tiltY = 0.0f;
-        s.tiltRad = pt.tilt;
         s.timestampSec = t;
-        s.timeNs = static_cast<int64_t>(t * 1e9);
         samples.push_back(s);
         t += 1.0 / 240.0;
     }

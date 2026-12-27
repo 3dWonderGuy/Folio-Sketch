@@ -45,9 +45,9 @@ jobs:
       - name: Configure & Compile (Linux)
         if: runner.os == 'Linux'
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFOLIO_SKETCH_STANDALONE=ON -DFOLIO_SKETCH_BUILD_INSPECTOR=ON
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFOLIO_SKETCH_STANDALONE=ON -DFOLIO_SKETCH_BUILD_INSPECTOR=ON -DFOLIO_SKETCH_BUILD_OLD_INSPECTOR=OFF
           cmake --build build --config Release
-          tar -czvf folio-sketch-nightly-linux-x86_64.tar.gz -C build folio_ink_inspector libFolioSketch.a
+          tar -czvf folio-sketch-nightly-linux-x86_64.tar.gz -C build folio_inspector libFolioSketch.a
 
       - name: Configure & Compile (Windows)
         if: runner.os == 'Windows'

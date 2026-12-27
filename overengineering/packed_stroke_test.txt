@@ -1,0 +1,43 @@
+Goes into test/api_tests.cpp, with a call to it in main():
+
+// A packed stroke draws the same as the original, for every brush
+void PackedStrokesLookTheSame() {
+  const auto samples = Wave();
+  auto brushes = Folio::GetAllBrushes();
+  brushes.push_back(Folio::Brush{});
+
+  Folio::Pen pen;
+  Folio::InkingConfig settings = pen.GetSettings();
+  settings.postProcessing.enableSimplification = true;
+  pen.SetSettings(settings);
+
+  for (const Folio::Brush& brush : brushes) {
+    pen.Down(samples[0], brush);
+    pen.Move(std::span(samples).subspan(1));
+    const Folio::Stroke stroke = pen.Up();
+    const Folio::Stroke unpacked = Folio::Unpack(Folio::Pack(stroke));
+    assert(unpacked.points.size() == stroke.points.size());
+    assert(unpacked.endTimeSec == stroke.endTimeSec && unpacked.brush.name == brush.name);
+
+    const Folio::Ink before = Folio::Draw(stroke);
+    const Folio::Ink after = Folio::Draw(unpacked);
+    assert(before.capsules.size() == after.capsules.size() && before.coatEnds == after.coatEnds);
+    for (size_t i = 0; i < before.capsules.size(); ++i) {
+      const Folio::CapsuleInstance& a = before.capsules[i];
+      const Folio::CapsuleInstance& b = after.capsules[i];
+      constexpr float kInvisibleMm = 0.01f;
+      assert(std::hypot(a.pointB.x - b.pointB.x, a.pointB.y - b.pointB.y) < kInvisibleMm);
+      assert(std::abs(a.radii.y - b.radii.y) < kInvisibleMm);
+    }
+  }
+
+  // No points, one point, and a pen without pressure
+  assert(Folio::Unpack(Folio::Pack(Folio::Stroke{})).points.empty());
+  Folio::Stroke dot;
+  dot.points.emplace_back(12.5, 30.25, 0.4f, -1.0f);
+  const Folio::Stroke dotAgain = Folio::Unpack(Folio::Pack(dot));
+  assert(dotAgain.points.size() == 1 && dotAgain.points[0].x == 12.5);
+  assert(dotAgain.points[0].r == 0.4f && dotAgain.points[0].pressure < 0.0f);
+  std::cout << "  ✓ API: packed strokes draw the same." << std::endl;
+}
+

@@ -112,58 +112,66 @@ endif()
 # FolioSketch Library Target
 # ==============================================================================
 set(FOLIO_SKETCH_SOURCES
+    # Public API
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/folio_sketch.cpp"
+
     # Core Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_modeling.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_drawing.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_snapping.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_brushes.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_polygons.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_templates.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/shapes/shape_geometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/effects/snow_simulation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/region_fill.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_presets.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.cpp"
 
     # Pipeline 1: GPU SDF Capsule Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/ink_capsule_builder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/capsule/brush_capsule_builder.cpp"
 
     # Pipeline 2: 2D Vector Outline & Ribbon Pipeline
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_stroke_filter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_geometry_utils.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_polygon.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_stroke.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_ribbon.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_caps.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_patterns.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_ribbon_corner.cpp"
 
     # Pipeline 3: Procreate-Style Raster Dab & Smudge Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster_builder.cpp"
 )
 
 set(FOLIO_SKETCH_HEADERS
-    # Umbrella Header
+    # Public API: the one header an app includes
     "${CMAKE_CURRENT_SOURCE_DIR}/src/folio_sketch.hpp"
 
     # Core Foundations & Data Types
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_stroke_data.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_presets.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/ink_config.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/stroke_collision.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/segment_math.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core/shape_geometry.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/canvas_material.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/surface_material.hpp"
 
     # Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/stylus_dynamics.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_recipe.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/stamp_shape.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_modulator.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_composer.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_presets.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush_serialization.hpp"
 
     # Output Pipelines (Capsule, Vector, Raster)
@@ -176,10 +184,7 @@ set(FOLIO_SKETCH_HEADERS
     # Internal Headers
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_geometry_utils.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_stroke_filter.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_internal.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_ribbon_corner.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.hpp"
 )
 
 add_library(FolioSketch STATIC
@@ -201,7 +206,6 @@ target_include_directories(FolioSketch
         "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/dynamics"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines"
@@ -265,6 +269,8 @@ if(TARGET SDL3::SDL3)
 endif()
 if(ANDROID)
     target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+else()
+    target_sources(imgui PRIVATE "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp")
 endif()
 
 # ==============================================================================
@@ -282,6 +288,78 @@ if(FOLIO_SKETCH_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
     target_include_directories(folio_sketch_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     enable_testing()
     add_test(NAME FolioSketchRegressionTests COMMAND folio_sketch_tests)
+
+    # The public API, used the way an app uses it
+    add_executable(folio_api_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/api_tests.cpp")
+    target_link_libraries(folio_api_tests PRIVATE folio_sketch)
+    add_test(NAME FolioSketchApiTests COMMAND folio_api_tests)
+
+    # Behaviour lock: compares library output with recorded values (see test/golden_tests.cpp).
+    add_executable(folio_golden_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_tests.cpp")
+    target_link_libraries(folio_golden_tests PRIVATE folio_sketch)
+    add_test(NAME FolioSketchGoldenTests
+             COMMAND folio_golden_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_values.txt")
+
+    # Compiles the integration example, so the public API it uses cannot silently break.
+    add_library(folio_sketch_example OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/examples/clean_host_integration.cpp")
+    target_link_libraries(folio_sketch_example PRIVATE folio_sketch folio_backends)
+    target_include_directories(folio_sketch_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+# ==============================================================================
+# Inspector: a small drawing app that uses only the public API (see inspector/README.md)
+# ==============================================================================
+if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT ANDROID AND NOT IOS)
+    # The smallest app that writes
+    add_executable(folio_tiny_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/tiny_app.cpp")
+    target_link_libraries(folio_tiny_app PRIVATE folio_sketch folio_backends SDL3::SDL3)
+endif()
+
+option(FOLIO_SKETCH_BUILD_OLD_INSPECTOR "Also build the old inspector, inspectorV2.0" ON)
+
+# On Android an app has one library called main, so there it is either this one or the old one
+if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT (ANDROID AND FOLIO_SKETCH_BUILD_OLD_INSPECTOR))
+    set(FOLIO_NEW_INSPECTOR_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/main.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/app.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/input.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/live_data.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/live_ink.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/page.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/panel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/playback.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/screen.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/widgets.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/brushes_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/modeler_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/performance_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/post_process_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/recognizer_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/shapes_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/speed_test.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/stroke_data_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/vector_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/rendering_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/width_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/bucket_tool.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/eraser_tool.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/pen_tool.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/shape_tool.cpp"
+    )
+    if(ANDROID)
+        add_library(main SHARED ${FOLIO_NEW_INSPECTOR_SOURCES}
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/painter_opengl.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/pen_input.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/screen_times.cpp")
+        target_link_libraries(main PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui GLESv3 EGL log)
+        target_include_directories(main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    else()
+        add_executable(folio_inspector ${FOLIO_NEW_INSPECTOR_SOURCES}
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/painter_sdl_gpu.cpp")
+        target_link_libraries(folio_inspector PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui)
+        target_include_directories(folio_inspector PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
 endif()
 
 # ==============================================================================
@@ -289,7 +367,7 @@ endif()
 # Standalone demo + test app. SDL3 and Dear ImGui are vendored in third_party/.
 # Defined BEFORE the test suite so it is the primary/default runnable target.
 # ==============================================================================
-if(FOLIO_SKETCH_BUILD_INSPECTOR)
+if(FOLIO_SKETCH_BUILD_INSPECTOR AND FOLIO_SKETCH_BUILD_OLD_INSPECTOR)
     # --- OpenGL / GLES ---
     if(NOT ANDROID)
         find_package(OpenGL REQUIRED)
@@ -308,6 +386,9 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_fun_brushes.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_pro_studio.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_stroke_data.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_vector.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/ui/tabs/tab_writing_test.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/writing_test.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/testbed/testbed_samples.cpp"
     )
 
@@ -326,7 +407,6 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
     else()
         list(APPEND FOLIO_INSPECTOR_SOURCES
             "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/main.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/gl_loader.cpp"
         )
         add_executable(folio_ink_inspector ${FOLIO_INSPECTOR_SOURCES})
         set(INSPECTOR_TARGET folio_ink_inspector)
@@ -349,6 +429,8 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR)
         find_library(ANDROID_GLES3_LIB GLESv3)
         find_library(ANDROID_EGL_LIB EGL)
         target_compile_definitions(${INSPECTOR_TARGET} PRIVATE IMGUI_IMPL_OPENGL_ES3)
+        # It draws into a front buffer that is upside down
+        target_compile_definitions(imgui PRIVATE FOLIO_IMGUI_FLIP_Y)
         target_link_libraries(${INSPECTOR_TARGET} PRIVATE
             ${ANDROID_LOG_LIB}
             ${ANDROID_LIB}

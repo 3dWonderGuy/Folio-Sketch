@@ -1,14 +1,18 @@
 #version 450
+// The same as the fragment shader in common/gl_capsule_renderer.cpp, where every step is explained.
+// Change both together.
 layout(location = 0) in vec2 vWorldPos;
 layout(location = 1) flat in vec2 vPointA;
 layout(location = 2) flat in vec2 vPointB;
 layout(location = 3) flat in vec2 vRadii;
 layout(location = 4) flat in vec4 vColor;
 layout(location = 5) flat in vec4 vColorEnd;
+layout(location = 6) flat in float vFurther;
 
 layout(set = 3, binding = 0) uniform Brush {
-    vec4 uTransform; // (panX, panY, zoom, unused)
-    vec2 uGrain;     // (grain strength 0..1, grain cells per world unit)
+    vec4 uTransform; // panX, panY, zoom, soft edge in pixels
+    vec2 uGrain;     // How strong, 0 to 1, and cells to the mm
+    float uSoftness; // How much of the capsule fades out, 0 to 1
 };
 
 layout(location = 0) out vec4 fragColor;
@@ -25,18 +29,23 @@ float vnoise(vec2 p) {
 }
 void main() {
     vec2 ab = vPointB - vPointA;
+    vec2 ap = vWorldPos - vPointA;
     float lenSq = dot(ab, ab);
-    float t = (lenSq > 1e-8) ? clamp(dot(vWorldPos - vPointA, ab) / lenSq, 0.0, 1.0) : 0.0;
+    float across = abs(ap.x * ab.y - ap.y * ab.x);
+    float t = (lenSq > 1e-8) ? clamp((dot(ap, ab) + across * vFurther) / lenSq, 0.0, 1.0) : 0.0;
     vec2 closestPt = vPointA + t * ab;
     float dist = length(vWorldPos - closestPt);
     float r = mix(vRadii.x, vRadii.y, t);
     float sdfWorld = r - dist;
     float zoom = max(uTransform.z, 1e-4);
     float fw = fwidth(dist - r);
-    float aaWidthWorld = (fw > 1e-6 && fw < 4.0 / zoom) ? fw : (1.0 / zoom);
+    float aaWidthWorld = uTransform.w * ((fw > 1e-6 && fw < 4.0 / zoom) ? fw : (1.0 / zoom));
     float edgeAlpha = smoothstep(-0.5 * aaWidthWorld, 0.5 * aaWidthWorld, sdfWorld);
     if (edgeAlpha <= 0.0) {
         discard;
+    }
+    if (uSoftness > 0.0) {
+        edgeAlpha *= clamp(sdfWorld / max(r * uSoftness, 1e-4), 0.0, 1.0);
     }
     float tooth = 1.0;
     if (uGrain.x > 0.0) {
