@@ -1,9 +1,13 @@
 // Splits a stroke into the parts that are drawn one after the other. All renderers use this, so
 // that a brush looks the same with each of them.
 //
-// A coat that is solid goes straight onto the page. A see-through one is first drawn on an empty
-// layer, where overlapping pieces do not add up, and then the layer goes onto the page as a whole.
-// Drawn directly, a highlighter would show a dark dot wherever two of its capsules overlap.
+// A coat is first drawn on an empty layer, where overlapping pieces do not add up, and then the
+// layer goes onto the page as a whole. Drawn directly, a highlighter would show a dark dot wherever
+// two of its capsules overlap. In solid ink the same happens to the soft edge: it gets thicker at
+// every joint, and a thin line looks like a string of beads.
+//
+// Only a solid coat of several colors goes straight onto the page. On the layer the brighter color
+// would win where two overlap, instead of the later one.
 
 #ifndef FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
 #define FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
@@ -35,6 +39,12 @@ struct CoatDraw {
   return IsSeeThrough(brush) || brush.blend != CoatBlendMode::Normal;
 }
 
+[[nodiscard]] inline bool IsOneColor(std::span<const CapsuleInstance> capsules) noexcept {
+  return std::all_of(capsules.begin(), capsules.end(), [&](const CapsuleInstance& c) {
+    return c.colorRgba == capsules.front().colorRgba && c.colorRgbaEnd == c.colorRgba;
+  });
+}
+
 // Replaces `out`. For coatEnds and coats see GlCapsuleRenderer::Render.
 inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const uint32_t> coatEnds,
                       std::span<const BrushCoatSpec> coats, const CapsuleBrush& brush,
@@ -52,7 +62,7 @@ inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const
     hasOwnMixing |= blendOf(i) == CoatBlendMode::Multiply || blendOf(i) == CoatBlendMode::Add;
   }
   if (coatEnds.empty() || (!hasOwnMixing && IsSeeThrough(brush))) {
-    out.push_back({0, capsules.size(), brush, NeedsLayer(brush)});
+    out.push_back({0, capsules.size(), brush, NeedsLayer(brush) || IsOneColor(capsules)});
     return;
   }
 
@@ -69,7 +79,7 @@ inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const
     coat.unionOverlap |= std::any_of(part.begin(), part.end(), [](const CapsuleInstance& c) {
       return (c.colorRgba >> 24) < 255u;
     });
-    out.push_back({first, part.size(), coat, NeedsLayer(coat)});
+    out.push_back({first, part.size(), coat, NeedsLayer(coat) || IsOneColor(part)});
     first = end;
   }
 }

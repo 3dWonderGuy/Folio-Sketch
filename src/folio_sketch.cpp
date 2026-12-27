@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/stroke_collision.hpp"
+#include "engine/post_processing/curve_smoothing.hpp"
 
 namespace Folio {
 
@@ -66,6 +67,10 @@ const Ink& Pen::Frame(double nowSec) {
   return m_ink;
 }
 
+void Pen::SetShapeAdjuster(ShapeAdjuster adjuster) {
+  m_engine->SetShapeAdjuster(std::move(adjuster));
+}
+
 Stroke Pen::Up() {
   m_holdProgress = 0.0f;
   if (!m_engine->IsStrokeActive()) return {};
@@ -92,14 +97,30 @@ bool Pen::IsDown() const { return m_engine->IsStrokeActive(); }
 // Finished strokes
 // -------------------------------------------------------------------------------------------------
 
+namespace {
+
+// The points to draw a finished stroke with: its own, or those of a curve through them, which are
+// then kept in `curve`.
+std::span<const StrokePoint> GetDrawnPoints(const Stroke& stroke, const InkingConfig& settings,
+                                            std::vector<StrokePoint>& curve) {
+  // The corners of a snapped shape are there on purpose
+  const bool isShape = stroke.shape.kind != ShapeKind::None;
+  if (!settings.postProcessing.enableCurveSmoothing || isShape) return stroke.points;
+  curve = SmoothCurves(stroke.points, settings.postProcessing.curveSmoothingMaxTurnDeg);
+  return curve;
+}
+
+}  // namespace
+
 Ink Draw(const Stroke& stroke, const InkingConfig& settings) {
   // As it would look an hour after the pen lifted
   constexpr double kLongAfterSec = 3600.0;
   const double end = std::max(stroke.endTimeSec, 1e-3);  // 0 would mean the pen is still down
 
   Ink ink;
-  InkEngine::BuildBrushCapsules(stroke.points, stroke.brush, end + kLongAfterSec, ink.capsules, end,
-                                &ink.coatEnds, &settings);
+  std::vector<StrokePoint> curve;
+  InkEngine::BuildBrushCapsules(GetDrawnPoints(stroke, settings, curve), stroke.brush,
+                                end + kLongAfterSec, ink.capsules, end, &ink.coatEnds, &settings);
   return ink;
 }
 
@@ -108,15 +129,18 @@ Ink Draw(const Stroke& stroke, double nowSec, const InkingConfig& settings) {
   if (!IsMoving(stroke, nowSec)) return Draw(stroke, settings);
 
   Ink ink;
-  InkEngine::BuildBrushCapsules(stroke.points, stroke.brush, nowSec, ink.capsules,
-                                std::max(stroke.endTimeSec, 1e-3), &ink.coatEnds, &settings);
+  std::vector<StrokePoint> curve;
+  InkEngine::BuildBrushCapsules(GetDrawnPoints(stroke, settings, curve), stroke.brush, nowSec,
+                                ink.capsules, std::max(stroke.endTimeSec, 1e-3), &ink.coatEnds,
+                                &settings);
   return ink;
 }
 
 std::vector<OutlineLayer> DrawVector(const Stroke& stroke, const InkingConfig& settings) {
   // A snapped shape has no ends: its last point joins the first
-  return InkEngine::BuildBrushOutlineLayers(stroke.points, stroke.brush, &settings, CapType::Round,
-                                            stroke.shape.IsClosed());
+  std::vector<StrokePoint> curve;
+  return InkEngine::BuildBrushOutlineLayers(GetDrawnPoints(stroke, settings, curve), stroke.brush,
+                                            &settings, CapType::Round, stroke.shape.IsClosed());
 }
 
 bool IsMoving(const Stroke& stroke, double nowSec) {
@@ -130,7 +154,9 @@ bool IsMoving(const Stroke& stroke, double nowSec) {
 }
 
 BoundingBox2D GetBounds(const Stroke& stroke, const InkingConfig& settings) {
-  return InkEngine::ComputeBrushBounds(stroke.points, stroke.brush, &settings);
+  std::vector<StrokePoint> curve;
+  return InkEngine::ComputeBrushBounds(GetDrawnPoints(stroke, settings, curve), stroke.brush,
+                                       &settings);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -138,23 +164,6 @@ BoundingBox2D GetBounds(const Stroke& stroke, const InkingConfig& settings) {
 // -------------------------------------------------------------------------------------------------
 
 namespace {
-
-// The point t of the way from a to b, with everything the pen reported there
-StrokePoint Between(const StrokePoint& a, const StrokePoint& b, double t) {
-  const auto mix = [t](auto from, auto to) {
-    return static_cast<decltype(from)>(from + (to - from) * t);
-  };
-  StrokePoint p;
-  p.x = mix(a.x, b.x);
-  p.y = mix(a.y, b.y);
-  p.r = mix(a.r, b.r);
-  p.pressure = mix(a.pressure, b.pressure);
-  p.speed = mix(a.speed, b.speed);
-  p.tiltX = mix(a.tiltX, b.tiltX);
-  p.tiltY = mix(a.tiltY, b.tiltY);
-  p.timestampSec = mix(a.timestampSec, b.timestampSec);
-  return p;
-}
 
 bool SamePlace(const Point2D& a, const Point2D& b) { return a.x == b.x && a.y == b.y; }
 
@@ -186,7 +195,7 @@ bool CutCircle(const std::vector<StrokePoint>& points, Point2D center, double ra
     const auto pointAt = [&](const Point2D& place) {
       if (SamePlace(place, start)) return start;
       if (SamePlace(place, end)) return end;
-      return Between(start, end, std::hypot(place.x - start.x, place.y - start.y) / length);
+      return PointBetween(start, end, std::hypot(place.x - start.x, place.y - start.y) / length);
     };
     for (const std::vector<Segment1D>& run : kept) {
       // After a gap, a new piece begins

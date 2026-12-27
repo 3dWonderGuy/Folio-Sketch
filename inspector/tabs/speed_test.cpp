@@ -136,7 +136,8 @@ void SpeedTest::MeasurePage() {
   // Written to a volatile, or the compiler could leave the work out
   volatile size_t unused = 0;
   const double drawMs = MeasureMs([&] {
-    for (const Folio::Stroke& stroke : page) unused = Folio::Draw(stroke).capsules.size();
+    for (const Folio::Stroke& stroke : page)
+      unused = Folio::Draw(stroke, m_settings).capsules.size();
   });
   const double eraserMs = MeasureMs([&] {
     for (const Folio::Stroke& stroke : page) {

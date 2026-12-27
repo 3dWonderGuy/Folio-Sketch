@@ -37,8 +37,9 @@ layout(location = 2) in vec2 aPointB;
 layout(location = 3) in vec2 aRadii;
 layout(location = 4) in vec4 aColor;
 layout(location = 5) in vec4 aColorEnd;
-uniform vec4 uTransform;                 // panX, panY, zoom, not used
+uniform vec4 uTransform;                 // panX, panY, zoom, soft edge in pixels
 uniform vec2 uViewport;                  // Pixels
+uniform vec2 uThin;                      // Thinnest line in pixels, and how pale it may get
 uniform mat4 uSurfaceTransform;
 out vec2 vWorldPos;
 flat out vec2 vPointA;
@@ -53,10 +54,15 @@ void main() {
     vec2 u = (segLen > 1e-5) ? (delta / segLen) : vec2(1.0, 0.0);
     vec2 n = vec2(-u.y, u.x);
 
-    // The rectangle holds the round ends, and two more pixels for the soft edge
+    // The rectangle holds the round ends, and a little more for the soft edge
     float zoom = max(uTransform.z, 1e-4);
-    float padWorld = 2.0 / zoom;
-    float maxR = max(aRadii.x, aRadii.y) + padWorld;
+    float padWorld = max(uTransform.w, 2.0) / zoom;
+    // A line thinner than a pixel would hit some pixels and miss others, and look broken. So it is
+    // drawn a little wider, and paler instead, but never so pale that it cannot be seen.
+    float thinnest = max(0.5 * uThin.x, 1e-3) / zoom;
+    vec2 radii = max(aRadii, vec2(thinnest));
+    vec2 strength = clamp(aRadii / thinnest, uThin.y, 1.0);
+    float maxR = max(radii.x, radii.y) + padWorld;
     vec2 mid = 0.5 * (aPointA + aPointB);
     float halfSpanU = 0.5 * segLen + maxR;
     vec2 worldPos = mid + u * (aQuadPos.x * halfSpanU) + n * (aQuadPos.y * maxR);
@@ -66,9 +72,9 @@ void main() {
     vWorldPos   = worldPos;
     vPointA     = aPointA;
     vPointB     = aPointB;
-    vRadii      = aRadii;
-    vColor      = aColor;
-    vColorEnd   = aColorEnd;
+    vRadii      = radii;
+    vColor      = aColor * strength.x;  // The color is premultiplied, so this is its opacity too
+    vColorEnd   = aColorEnd * strength.y;
 }
 )";
 
@@ -80,7 +86,7 @@ flat in vec2 vPointB;
 flat in vec2 vRadii;
 flat in vec4 vColor;
 flat in vec4 vColorEnd;
-uniform vec4 uTransform;                 // panX, panY, zoom, not used
+uniform vec4 uTransform;                 // panX, panY, zoom, soft edge in pixels
 uniform vec2 uGrain;                     // How strong, 0 to 1, and cells to the mm
 out vec4 fragColor;
 
@@ -109,11 +115,11 @@ void main() {
     float r = mix(vRadii.x, vRadii.y, t);
     float sdfWorld = r - dist;
 
-    // The edge fades over one pixel. fwidth says how many mm that is here; near the middle of a
+    // The edge fades over a few pixels. fwidth says how many mm one is here; near the middle of a
     // capsule it can be far off, and then the zoom is used.
     float zoom = max(uTransform.z, 1e-4);
     float fw = fwidth(dist - r);
-    float aaWidthWorld = (fw > 1e-6 && fw < 4.0 / zoom) ? fw : (1.0 / zoom);
+    float aaWidthWorld = uTransform.w * ((fw > 1e-6 && fw < 4.0 / zoom) ? fw : (1.0 / zoom));
     float edgeAlpha = smoothstep(-0.5 * aaWidthWorld, 0.5 * aaWidthWorld, sdfWorld);
     if (edgeAlpha <= 0.0) {
         discard;
@@ -195,6 +201,7 @@ bool GlCapsuleRenderer::Init() {
   m_viewPlace = glGetUniformLocation(m_program, "uTransform");
   m_sizePlace = glGetUniformLocation(m_program, "uViewport");
   m_grainPlace = glGetUniformLocation(m_program, "uGrain");
+  m_thinPlace = glGetUniformLocation(m_program, "uThin");
   m_surfacePlace = glGetUniformLocation(m_program, "uSurfaceTransform");
   m_layerPicturePlace = glGetUniformLocation(m_layerProgram, "uLayer");
   m_layerOpacityPlace = glGetUniformLocation(m_layerProgram, "uOpacity");
@@ -277,6 +284,12 @@ void GlCapsuleRenderer::Render(std::span<const CapsuleInstance> capsules,
   glUseProgram(0);
 }
 
+void GlCapsuleRenderer::SetEdgeStyle(const EdgeStyle& edge) {
+  m_edge.softEdgePx = std::clamp(edge.softEdgePx, 0.5f, 4.0f);
+  m_edge.thinnestPx = std::clamp(edge.thinnestPx, 0.0f, 3.0f);
+  m_edge.palest = std::clamp(edge.palest, 0.0f, 1.0f);
+}
+
 void GlCapsuleRenderer::Upload(std::span<const CapsuleInstance> capsules) {
   glBindBuffer(GL_ARRAY_BUFFER, m_capsules);
   if (capsules.size() > m_capacity) {
@@ -295,7 +308,8 @@ void GlCapsuleRenderer::Upload(std::span<const CapsuleInstance> capsules) {
 
 void GlCapsuleRenderer::DrawCapsules(const Target& target, const CoatDraw& coat) const {
   glUseProgram(m_program);
-  glUniform4f(m_viewPlace, target.view.panX, target.view.panY, target.view.zoom, 0.0f);
+  glUniform4f(m_viewPlace, target.view.panX, target.view.panY, target.view.zoom, m_edge.softEdgePx);
+  glUniform2f(m_thinPlace, m_edge.thinnestPx, m_edge.palest);
   glUniform2f(m_sizePlace, static_cast<float>(target.widthPx), static_cast<float>(target.heightPx));
   glUniform2f(m_grainPlace, coat.brush.grain, coat.brush.grainScale);
   glUniformMatrix4fv(m_surfacePlace, 1, GL_FALSE,
@@ -394,14 +408,14 @@ void GlCapsuleRenderer::PrepareLayer(int width, int height) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_layerPicture, 0);
   m_layerWidth = width;
   m_layerHeight = height;
-  Log(LogLevel::Info, kPart, "layer for see-through ink: %d x %d pixels, %.1f MB", width, height,
+  Log(LogLevel::Info, kPart, "layer: %d x %d pixels, %.1f MB", width, height,
       width * 4.0 * height / (1024.0 * 1024.0));
 }
 
 // Where the capsules are in a framebuffer of this size
 GlCapsuleRenderer::Box GlCapsuleRenderer::FindBox(const Target& target,
                                                   std::span<const CapsuleInstance> capsules,
-                                                  int widthPx, int heightPx) {
+                                                  int widthPx, int heightPx) const {
   float left = capsules.front().pointA.x, right = left;
   float top = capsules.front().pointA.y, bottom = top;
   for (const CapsuleInstance& c : capsules) {
@@ -412,24 +426,23 @@ GlCapsuleRenderer::Box GlCapsuleRenderer::FindBox(const Target& target,
     bottom = std::max({bottom, c.pointA.y + radius, c.pointB.y + radius});
   }
 
-  // In the window. Two pixels more for the soft edge, and never far outside it, where the numbers
-  // could get too large for an int.
-  constexpr float kEdge = 2.0f;
+  // In the window. Never far outside it, where the numbers could get too large for an int.
+  const float edge = m_edge.GetMarginPx();
   const CanvasTransform& view = target.view;
-  const auto toPixel = [](float mm, float zoom, float pan, float edge, int size) {
-    return std::clamp(mm * zoom + pan + edge, -1.0f, static_cast<float>(size) + 1.0f);
+  const auto toPixel = [](float mm, float zoom, float pan, float margin, int size) {
+    return std::clamp(mm * zoom + pan + margin, -1.0f, static_cast<float>(size) + 1.0f);
   };
   LogicalRect inWindow;
   inWindow.valid = true;
   inWindow.x =
-      static_cast<int>(std::floor(toPixel(left, view.zoom, view.panX, -kEdge, target.widthPx)));
+      static_cast<int>(std::floor(toPixel(left, view.zoom, view.panX, -edge, target.widthPx)));
   inWindow.y =
-      static_cast<int>(std::floor(toPixel(top, view.zoom, view.panY, -kEdge, target.heightPx)));
+      static_cast<int>(std::floor(toPixel(top, view.zoom, view.panY, -edge, target.heightPx)));
   inWindow.w =
-      static_cast<int>(std::ceil(toPixel(right, view.zoom, view.panX, kEdge, target.widthPx))) -
+      static_cast<int>(std::ceil(toPixel(right, view.zoom, view.panX, edge, target.widthPx))) -
       inWindow.x;
   inWindow.h =
-      static_cast<int>(std::ceil(toPixel(bottom, view.zoom, view.panY, kEdge, target.heightPx))) -
+      static_cast<int>(std::ceil(toPixel(bottom, view.zoom, view.panY, edge, target.heightPx))) -
       inWindow.y;
 
   // On a turned screen it is somewhere else

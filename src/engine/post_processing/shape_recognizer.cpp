@@ -47,20 +47,6 @@ void Describe(ShapeRecognitionResult& result, ShapeDefinition shape, float radiu
   result.syntheticPoints = BuildShapeStroke(result.shape, radius);
 }
 
-// Straightens an angle that is nearly level, upright or diagonal. With the limit at 6 degrees,
-// 43 becomes 45 and 37 stays 37.
-float SnapToAxis(float angleRad, const InkingConfig::ShapeSnapping& snap) {
-  // Turned off
-  if (snap.axisSnapAngleDeg <= 0.01f) return angleRad;
-  // 45 degrees, in radians
-  constexpr float kEighthTurn = std::numbers::pi_v<float> / 4.0f;
-  // The multiple of 45 degrees closest to the angle
-  const float snapped = std::round(angleRad / kEighthTurn) * kEighthTurn;
-  const float differenceDeg = std::abs(angleRad - snapped) * (180.0f / std::numbers::pi);
-  // Use it only if it is close enough
-  return differenceDeg <= snap.axisSnapAngleDeg ? snapped : angleRad;
-}
-
 }  // namespace shape_detail
 
 namespace {
@@ -326,17 +312,16 @@ void ClassifyClosed(const std::vector<StrokePoint>& points, const InkingConfig::
   result.type = contest.type;
   result.confidence = contest.confidence;
 
-  // STEP 8. Draw the winner cleanly. An ellipse is also straightened if nearly level.
+  // STEP 8. Draw the winner cleanly
   if (result.type == RecognizedShapeType::Circle) {
     shape_detail::Describe(
         result, Ellipse(circle.cx, circle.cy, 2.0 * circle.radius, 2.0 * circle.radius, 0.0),
         radius);
   } else if (result.type == RecognizedShapeType::Ellipse) {
-    shape_detail::Describe(
-        result,
-        Ellipse(spread.meanX, spread.meanY, 2.0 * ellipse.longRadius, 2.0 * ellipse.shortRadius,
-                shape_detail::SnapToAxis(ellipse.angle, snap)),
-        radius);
+    shape_detail::Describe(result,
+                           Ellipse(spread.meanX, spread.meanY, 2.0 * ellipse.longRadius,
+                                   2.0 * ellipse.shortRadius, ellipse.angle),
+                           radius);
   } else {
     shape_detail::DescribeFromCorners(result, corners, snap, radius);
   }

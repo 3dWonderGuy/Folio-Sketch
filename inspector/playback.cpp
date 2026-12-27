@@ -17,15 +17,16 @@ bool Playback::IsMoving(const Folio::Stroke& stroke, double nowSec) const {
   return timeSec < stroke.endTimeSec || Folio::IsMoving(stroke, timeSec);
 }
 
-Folio::Ink Playback::Draw(const Folio::Stroke& stroke, double nowSec) const {
+Folio::Ink Playback::Draw(const Folio::Stroke& stroke, double nowSec,
+                          const Folio::InkingConfig& settings) const {
   const double timeSec = TimeFor(stroke, nowSec);
   if (!(m_isOn && m_keepsPlaying) && timeSec >= stroke.endTimeSec) {
-    return Folio::Draw(stroke, timeSec);
+    return Folio::Draw(stroke, timeSec, settings);
   }
   // As if the pen lifts at this very moment, so nothing has begun to come to rest
   Folio::Stroke unfinished = stroke;
   unfinished.endTimeSec = timeSec;
-  return Folio::Draw(unfinished, timeSec);
+  return Folio::Draw(unfinished, timeSec, settings);
 }
 
 // Clouds let snow go, and all other ink catches it

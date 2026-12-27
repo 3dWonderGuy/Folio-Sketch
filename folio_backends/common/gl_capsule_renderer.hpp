@@ -10,12 +10,13 @@
 //
 // How it works: for each capsule the graphics chip draws one rectangle, a little larger than the
 // capsule. For each pixel in it, a shader measures how far the pixel is from the line in the
-// middle. Nearer than the radius is ink. Right at the edge the ink fades over one pixel, so it is
+// middle. Nearer than the radius is ink. Right at the edge the ink fades over two pixels, so it is
 // smooth at any zoom, and there are no triangles or pictures to make first.
 
 #ifndef FOLIO_BACKENDS_COMMON_GL_CAPSULE_RENDERER_HPP_
 #define FOLIO_BACKENDS_COMMON_GL_CAPSULE_RENDERER_HPP_
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -47,6 +48,23 @@ struct CapsuleBrush {
   CoatBlendMode blend = CoatBlendMode::Normal;
 };
 
+// How ink looks at its edge, and when it is very thin. All in pixels of the screen, so it is the
+// same at every zoom.
+struct EdgeStyle {
+  // Over how many pixels the edge fades, 0.5 to 4. Less is sharper, but slanted lines get stair
+  // steps.
+  float softEdgePx = 2.0f;
+  // Ink is never drawn thinner than this, 0 to 3. A thinner line would hit some pixels and miss
+  // others, and look broken. 0 always draws the true width.
+  float thinnestPx = 1.0f;
+  // Such a line gets paler instead, down to this share of its opacity, 0 to 1. 1 never gets paler,
+  // which makes a page full of writing dark when it is zoomed far out.
+  float palest = 0.55f;
+
+  // How far ink can reach outside its true width
+  [[nodiscard]] constexpr float GetMarginPx() const { return 0.5f * (softEdgePx + thinnestPx); }
+};
+
 struct CoatDraw;  // See coat_plan.hpp
 
 // Not thread safe. Use it, and destroy it, where its OpenGL context is current.
@@ -70,6 +88,7 @@ class GlCapsuleRenderer {
   int m_viewPlace = -1;  // Where the shader expects each value
   int m_sizePlace = -1;
   int m_grainPlace = -1;
+  int m_thinPlace = -1;
   int m_surfacePlace = -1;
 
   unsigned int m_layout = 0;     // What the bytes in the two buffers mean
@@ -77,7 +96,8 @@ class GlCapsuleRenderer {
   unsigned int m_capsules = 0;   // The capsules of this call. Grows, and is then used again.
   size_t m_capacity = 0;         // How many fit in m_capsules
 
-  // For see-through ink: a picture as large as the window, and the shader that puts it on the page
+  // For all ink of one color: a picture as large as the window, and the shader that puts it on the
+  // page
   unsigned int m_layerProgram = 0;
   int m_layerPicturePlace = -1;
   int m_layerOpacityPlace = -1;
@@ -87,6 +107,8 @@ class GlCapsuleRenderer {
   int m_layerWidth = 0;
   int m_layerHeight = 0;
 
+  EdgeStyle m_edge;
+
   std::vector<CoatDraw> m_plan;  // Kept so that its memory is used again
 
   void Upload(std::span<const CapsuleInstance> capsules);
@@ -94,8 +116,8 @@ class GlCapsuleRenderer {
   void DrawCapsules(const Target& target, const CoatDraw& coat) const;
   void DrawThroughLayer(const Target& target, const CoatDraw& coat,
                         std::span<const CapsuleInstance> capsules);
-  [[nodiscard]] static Box FindBox(const Target& target, std::span<const CapsuleInstance> capsules,
-                                   int widthPx, int heightPx);
+  [[nodiscard]] Box FindBox(const Target& target, std::span<const CapsuleInstance> capsules,
+                            int widthPx, int heightPx) const;
 
  public:
   GlCapsuleRenderer();
@@ -107,6 +129,10 @@ class GlCapsuleRenderer {
   bool Init();
   // Gives everything back. Init may be called again afterwards.
   void Shutdown();
+
+  // For everything drawn from now on. Values outside their range are moved into it.
+  void SetEdgeStyle(const EdgeStyle& edge);
+  [[nodiscard]] const EdgeStyle& GetEdgeStyle() const { return m_edge; }
 
   // Draws one stroke.
   //

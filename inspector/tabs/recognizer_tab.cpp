@@ -15,8 +15,6 @@ bool ShowSnapping(Folio::InkingConfig& s) {
   changed |= Slider("Hold for", snap.holdDwellDurationSec, 0.1f, 2.0f, "%.2f s");
   changed |= Toggle("Resize after the snap", snap.resizeAfterSnap,
                     "On: keep the pen down to resize and turn the shape. Off: it stays as it is.");
-  changed |= Slider("Straighten if this close", snap.axisSnapAngleDeg, 0.0f, 20.0f, "%.0f deg",
-                    "To 0, 45 or 90 degrees. 0 turns it off.");
   return changed;
 }
 
@@ -37,9 +35,6 @@ bool ShowShapeFits(Folio::InkingConfig& s) {
   changed |= Slider("Other four sides", f.quadFitToleranceRatio, 0.0f, 0.5f, "%.2f");
   changed |= Slider("Pentagon", f.pentagonFitTolerance, 0.0f, 0.5f, "%.2f");
   changed |= Slider("Star", f.starFitTolerance, 0.0f, 0.5f, "%.2f");
-  changed |= Slider("Star: perfect if this even", f.starEvennessTolerance, 0.0f, 1.0f, "%.2f",
-                    "How far its corners may be from a perfect star, as a share of its radius. A "
-                    "more uneven star keeps its own corners. 0 always keeps them, 1 never.");
   changed |= Slider("Heart", f.heartFitTolerance, 0.0f, 0.5f, "%.2f");
   changed |=
       Slider("Right triangle: corner within", f.rightTriangleToleranceDeg, 0.0f, 45.0f, "%.0f deg");
@@ -63,13 +58,18 @@ class RecognizerTab : public Tab {
   void ShowSettings() override {
     TunePen(
         m_inspected.pen,
-        [](Folio::InkingConfig& s) {
+        [this](Folio::InkingConfig& s) {
           bool changed = ShowSnapping(s);
+          Slider("Straighten if this close", m_inspected.pen.EditStraightenDeg(), 0.0f, 20.0f,
+                 "%.0f deg",
+                 "To level, upright or diagonal. 0 turns it off. Not part of the library: an app "
+                 "does this with Pen::SetShapeAdjuster, together with its grid.");
           if (ImGui::CollapsingHeader("What counts as a shape")) changed |= ShowShapeFits(s);
           return changed;
         },
-        [](Folio::InkingConfig& s, const Folio::InkingConfig& defaults) {
+        [this](Folio::InkingConfig& s, const Folio::InkingConfig& defaults) {
           s.shapeSnapping = defaults.shapeSnapping;
+          m_inspected.pen.EditStraightenDeg() = PenTool::kStraightenDeg;
         });
   }
 

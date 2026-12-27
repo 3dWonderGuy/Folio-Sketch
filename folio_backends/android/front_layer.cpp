@@ -37,7 +37,9 @@ PixelBox Overlap(const PixelBox& a, const PixelBox& b) {
   return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1)};
 }
 
-PixelBox FindBox(std::span<const CapsuleInstance> capsules, const CanvasTransform& view) {
+// marginPx: how far the ink can reach outside its true width
+PixelBox FindBox(std::span<const CapsuleInstance> capsules, const CanvasTransform& view,
+                 float marginPx) {
   if (capsules.empty()) return {};
   float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
   for (const CapsuleInstance& c : capsules) {
@@ -47,13 +49,13 @@ PixelBox FindBox(std::span<const CapsuleInstance> capsules, const CanvasTransfor
     top = std::min({top, c.pointA.y - radius, c.pointB.y - radius});
     bottom = std::max({bottom, c.pointA.y + radius, c.pointB.y + radius});
   }
-  // Two pixels more for the soft edge, and never so far outside that it gets too large for an int
-  const auto toPixel = [&](float mm, float pan, float edge) {
-    return static_cast<int>(std::clamp(std::round(mm * view.zoom + pan + edge), -1e6f, 1e6f));
+  // Never so far outside that it gets too large for an int
+  const auto toPixel = [&](float mm, float pan, float margin) {
+    return static_cast<int>(std::clamp(std::round(mm * view.zoom + pan + margin), -1e6f, 1e6f));
   };
-  constexpr float kEdge = 2.5f;
-  return {toPixel(left, view.panX, -kEdge), toPixel(top, view.panY, -kEdge),
-          toPixel(right, view.panX, kEdge), toPixel(bottom, view.panY, kEdge)};
+  const float edge = marginPx + 0.5f;  // Rounded
+  return {toPixel(left, view.panX, -edge), toPixel(top, view.panY, -edge),
+          toPixel(right, view.panX, edge), toPixel(bottom, view.panY, edge)};
 }
 
 void MakeFramebuffer(unsigned int picture, unsigned int& framebuffer) {
@@ -196,8 +198,8 @@ bool FrontLayer::CanShow(const CapsuleBrush& brush, std::span<const BrushCoatSpe
 }
 
 PixelBox FrontLayer::FindChange(std::span<const CapsuleInstance> capsules,
-                                std::span<const uint32_t> coatEnds,
-                                const CanvasTransform& view) const {
+                                std::span<const uint32_t> coatEnds, const CanvasTransform& view,
+                                float marginPx) const {
   // A stroke grows at its end, and so does each of its coats. So per coat, everything after the
   // first capsule that is different counts as changed.
   const size_t coats = std::max<size_t>({1, coatEnds.size(), m_drawnEnds.size()});
@@ -217,8 +219,8 @@ PixelBox FrontLayer::FindChange(std::span<const CapsuleInstance> capsules,
     while (same < shared && std::memcmp(&before[same], &now[same], sizeof(before[same])) == 0) {
       ++same;
     }
-    box = Join(box, FindBox(before.subspan(same), view));
-    box = Join(box, FindBox(now.subspan(same), view));
+    box = Join(box, FindBox(before.subspan(same), view, marginPx));
+    box = Join(box, FindBox(now.subspan(same), view, marginPx));
   }
   return box;
 }
@@ -236,7 +238,8 @@ void FrontLayer::Draw(GlCapsuleRenderer& renderer, std::span<const CapsuleInstan
   }
 
   const PixelBox allowed = Overlap(limit, {0, 0, m_width, m_height});
-  const PixelBox box = Overlap(FindChange(capsules, coatEnds, view), allowed);
+  const PixelBox box =
+      Overlap(FindChange(capsules, coatEnds, view, renderer.GetEdgeStyle().GetMarginPx()), allowed);
   m_drawn.assign(capsules.begin(), capsules.end());
   m_drawnEnds.assign(coatEnds.begin(), coatEnds.end());
   if (box.IsEmpty()) return;

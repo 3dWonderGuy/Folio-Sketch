@@ -138,7 +138,9 @@ bool ShowInputs(Folio::InkingConfig& s, Folio::Brush& brush) {
   return changed;
 }
 
-// A set of values for speed thinning, tuned by hand with a pen
+// A set of values for speed thinning. The first is tuned by hand with a pen. The second is for a
+// mouse, whose measured speed is much less even: it starts to thin above the usual writing speed,
+// and averages the speed a little.
 struct SpeedPreset {
   const char* name;
   float startSpeed;  // mm/s
@@ -150,7 +152,7 @@ struct SpeedPreset {
 };
 constexpr SpeedPreset kSpeedPresets[] = {
     {"Preset 1 (250 mm/s, 10 mm)", 140.0f, 250.0f, 0.3f, 0.0f, 10.0f, 20.0f},
-    {"Preset 2 (300 mm/s, 5 mm)", 140.0f, 300.0f, 0.3f, 0.0f, 5.0f, 20.0f},
+    {"Preset 2, mouse (350 mm/s, 5 mm)", 200.0f, 350.0f, 0.3f, 15.0f, 5.0f, 20.0f},
 };
 
 bool ShowSpeedPresets(Folio::InkingConfig::Dynamics& d) {

@@ -67,8 +67,9 @@ class Screen {
 
   Folio::ColorRgba m_paper{255, 255, 255, 255};
   bool m_showsInk = true;
-  View m_view;                    // Of this frame
-  ImDrawList* m_marks = nullptr;  // On top of the ink. Belongs to the UI library.
+  Folio::InkingConfig m_drawSettings;  // Only its curve smoothing differs from the defaults
+  View m_view;                         // Of this frame
+  ImDrawList* m_marks = nullptr;       // On top of the ink. Belongs to the UI library.
 
   // Marks for LiveInk, see StartLiveMarks. Null if marks go in the frame.
   Folio::Ink* m_liveMarks = nullptr;
@@ -119,6 +120,9 @@ class Screen {
   // If off, no strokes are drawn, only marks
   void SetShowsInk(bool showsInk) { m_showsInk = showsInk; }
 
+  // How finished strokes are drawn: with straight pieces or a curve
+  void SetCurveSmoothing(bool isOn, float maxTurnDeg);
+
   [[nodiscard]] Folio::Backends::GlCapsuleRenderer& GetInkRenderer() { return m_inkRenderer; }
   // Which part of the page is shown, in pixels of the picture
   [[nodiscard]] Folio::Backends::CanvasTransform GetTransform() const;
@@ -128,8 +132,13 @@ class Screen {
   void DrawInk(Folio::Ink ink, const Look& look = {});
   void DrawFill(Folio::FillGeometry fill);
 
-  // How wide the soft edge of a fill should be, mm: one pixel
-  [[nodiscard]] double GetSoftEdgeMm() const { return 1.0 / m_view.Scale(); }
+  // How all ink looks at its edge. Fills only use the soft edge.
+  void SetEdgeStyle(const Folio::Backends::EdgeStyle& edge);
+  [[nodiscard]] const Folio::Backends::EdgeStyle& GetEdgeStyle() const {
+    return m_inkRenderer.GetEdgeStyle();
+  }
+  [[nodiscard]] double GetSoftEdgeMm() const { return GetEdgeStyle().softEdgePx / m_view.Scale(); }
+  [[nodiscard]] const View& GetView() const { return m_view; }
 
   // Marks. Rings are as large as they are on the page; dots and lines keep their size in pixels.
   void DrawRing(Folio::Point2D center, double radiusMm, Folio::ColorRgba color);

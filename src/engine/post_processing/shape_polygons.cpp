@@ -118,16 +118,8 @@ bool SnapRightTriangle(std::vector<StrokePoint>& v, const InkingConfig::ShapeSna
   r.x = mx + (r.x - mx) / d * half;
   r.y = my + (r.y - my) / d * half;
 
-  // Turn the whole triangle so that the sides of the right angle sit level and upright
-  const double leg = std::atan2(a.y - r.y, a.x - r.x);
-  const double turn = std::round(leg / (kPi / 4.0)) * (kPi / 4.0) - leg;
-  if (std::abs(turn) <= snap.axisSnapAngleDeg * kPi / 180.0) {
-    for (StrokePoint* p : {&a, &c}) {
-      const double dx = p->x - r.x, dy = p->y - r.y;
-      p->x = r.x + dx * std::cos(turn) - dy * std::sin(turn);
-      p->y = r.y + dx * std::sin(turn) + dy * std::cos(turn);
-    }
-  }
+  // Start at the right angle, so that the angle of the shape is that of a side next to it
+  std::rotate(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(corner), v.end());
   return true;
 }
 
@@ -142,7 +134,7 @@ void DescribePolygon(ShapeRecognitionResult& result, ShapeKind kind,
 
 // A true rectangle or square, at the angle it was drawn
 void DescribeRectangle(ShapeRecognitionResult& result, const std::vector<StrokePoint>& v,
-                       const InkingConfig::ShapeSnapping& snap, float radius) {
+                       float radius) {
   // Length of side i
   const auto side = [&](int i) {
     return std::hypot(v[(i + 1) % 4].x - v[i].x, v[(i + 1) % 4].y - v[i].y);
@@ -159,8 +151,7 @@ void DescribeRectangle(ShapeRecognitionResult& result, const std::vector<StrokeP
                   0.25 * (v[0].y + v[1].y + v[2].y + v[3].y)};
   shape.width = width;
   shape.height = height;
-  shape.rotationRad =
-      SnapToAxis(static_cast<float>(std::atan2(v[1].y - v[0].y, v[1].x - v[0].x)), snap);
+  shape.rotationRad = std::atan2(v[1].y - v[0].y, v[1].x - v[0].x);
   Describe(result, shape, radius);
 }
 
@@ -285,7 +276,7 @@ RecognizedShapeType ClassifyQuadrilateral(const std::vector<StrokePoint>& corner
 void DescribeFromCorners(ShapeRecognitionResult& result, std::vector<StrokePoint>& corners,
                          const InkingConfig::ShapeSnapping& snap, float radius) {
   if (result.type == RecognizedShapeType::Square || result.type == RecognizedShapeType::Rectangle) {
-    DescribeRectangle(result, corners, snap, radius);
+    DescribeRectangle(result, corners, radius);
     return;
   }
   if (result.type == RecognizedShapeType::Parallelogram) {

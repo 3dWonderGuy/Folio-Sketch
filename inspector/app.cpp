@@ -36,6 +36,7 @@ App::App(SDL_Window* window, float scale, double pixelsPerMm)
   m_panel.AddTab(MakeBrushesTab(m_inspected));
   m_panel.AddTab(MakeStrokeDataTab(m_inspected));
   m_panel.AddTab(MakeVectorTab(m_inspected));
+  m_panel.AddTab(MakeRenderingTab(m_inspected));
   auto performance = std::make_unique<PerformanceTab>(m_inspected, m_view);
   m_performance = performance.get();
   m_panel.AddTab(std::move(performance));
@@ -59,7 +60,8 @@ void App::ProcessEvent(const SDL_Event& event) {
 
   const bool isInUse = m_input.IsToolInUse() && &m_panel.GetTool() == &m_pen;
   if (isInUse && !wasInUse) m_latency.StartStroke();
-  if (isInUse && (event.type == SDL_EVENT_PEN_MOTION || event.type == SDL_EVENT_MOUSE_MOTION)) {
+  if (isInUse && !m_input.IsPenLifted() &&
+      (event.type == SDL_EVENT_PEN_MOTION || event.type == SDL_EVENT_MOUSE_MOTION)) {
     m_latency.AddSample(static_cast<double>(event.common.timestamp) * 1e-9, arrivedSec,
                         m_pen.EditSimulatedLatencyMs());
   }
@@ -76,6 +78,7 @@ void App::ProcessKey(const SDL_KeyboardEvent& key) {
 }
 
 bool App::DrawLiveInk(double nowSec) {
+  m_input.EndLiftedStroke(SDL_GetTicksNS());
   // Some tabs show only marks, and not the ink that would hide them
   static const Folio::Brush kNoBrush;
   const Folio::Brush& brush = m_panel.ShowsInk() ? m_pen.GetLiveBrush() : kNoBrush;
@@ -112,6 +115,8 @@ Pace App::Frame(double nowSec) {
 
   // The ink that changes, and the tool on top of it
   m_screen.SetShowsInk(m_panel.ShowsInk());
+  const auto& post = m_pen.GetSettings().postProcessing;
+  m_screen.SetCurveSmoothing(post.enableCurveSmoothing, post.curveSmoothingMaxTurnDeg);
   m_screen.Begin(m_view);
   m_playback.SetIsOn(m_panel.PlaysEffects());
   bool isMoving = m_screen.DrawMovingStrokes(m_page, m_playback, nowSec);

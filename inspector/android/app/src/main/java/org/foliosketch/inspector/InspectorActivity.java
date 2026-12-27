@@ -66,6 +66,16 @@ public class InspectorActivity extends SDLActivity {
             return true;
         }
 
+        /** The pen above the glass. Tells where it went if it only lost contact for a moment. */
+        @Override
+        public boolean onHoverEvent(MotionEvent event) {
+            final int pen = findPen(event);
+            if (pen < 0) return super.onHoverEvent(event); // The mouse
+            for (int i = 0; i < event.getHistorySize(); ++i) sendEarlier(event, pen, i);
+            send(MOVE, event, pen);
+            return true;
+        }
+
         private static int findPen(MotionEvent event) {
             for (int i = 0; i < event.getPointerCount(); ++i) {
                 if (event.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS) return i;

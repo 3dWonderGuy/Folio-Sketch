@@ -25,22 +25,43 @@ void Input::Start(Device device, Tool& tool, Uint64 timeNs) {
   m_using = device;
   m_tool = &tool;
   m_fingers.clear();  // The palm that came down first
+  m_writingPressure = m_pressure;
   m_tool->Down(MakeSample(timeNs), m_view.zoom);
 }
 
 void Input::Continue(Device device, Uint64 timeNs) {
-  if (m_using == device) m_tool->Move(MakeSample(timeNs));
+  if (m_using != device) return;
+  m_writingPressure = m_pressure;
+  m_tool->Move(MakeSample(timeNs));
 }
 
 void Input::Finish(Device device) {
   if (m_using != device) return;
   m_using = Device::None;
+  m_isLifted = false;
   m_tool->Up();
+}
+
+bool Input::IsLiftedTooLong(Uint64 timeNs) const {
+  const double limitNs = m_settings.joinLiftsMs * 1e6;
+  return timeNs > m_liftedNs && static_cast<double>(timeNs - m_liftedNs) > limitNs;
+}
+
+void Input::EndLiftedStroke(Uint64 nowNs) {
+  if (m_isLifted && IsLiftedTooLong(nowNs)) Finish(Device::Pen);
+}
+
+// The pen reports its place above the glass too, so the gap gets the path it really took
+void Input::GoOnAfterLift(Uint64 timeNs) {
+  m_isLifted = false;
+  for (const Folio::StylusInputPoint& sample : m_whileLifted) m_tool->Move(sample);
+  Continue(Device::Pen, timeNs);
 }
 
 void Input::Cancel() {
   m_isPanning = false;
   m_fingers.clear();
+  if (m_isLifted) Finish(Device::Pen);  // This stroke was complete
   if (m_using == Device::None) return;
   m_using = Device::None;
   m_tool->Cancel();
@@ -131,17 +152,36 @@ void Input::ProcessPen(const SDL_Event& event, Tool& tool) {
     case SDL_EVENT_PEN_MOTION:
       m_x = event.pmotion.x;
       m_y = event.pmotion.y;
+      if (m_isLifted) {
+        m_whileLifted.push_back(MakeSample(event.pmotion.timestamp));
+        // It has none above the glass, but the line should not get thin there
+        m_whileLifted.back().pressure = m_liftedPressure;
+        break;
+      }
       Continue(Device::Pen, event.pmotion.timestamp);
       break;
 
     case SDL_EVENT_PEN_DOWN:
       m_x = event.ptouch.x;
       m_y = event.ptouch.y;
+      if (m_isLifted && !IsLiftedTooLong(event.ptouch.timestamp) && !m_panel.Covers(m_x, m_y)) {
+        GoOnAfterLift(event.ptouch.timestamp);
+        break;
+      }
+      if (m_isLifted) Finish(Device::Pen);
       Start(Device::Pen, tool, event.ptouch.timestamp);
       break;
 
     default:  // Pen up
-      Finish(Device::Pen);
+      if (m_using != Device::Pen) break;
+      if (m_settings.joinLiftsMs <= 0.0f) {
+        Finish(Device::Pen);
+        break;
+      }
+      m_isLifted = true;
+      m_liftedNs = event.ptouch.timestamp;
+      m_liftedPressure = m_writingPressure;
+      m_whileLifted.clear();
       break;
   }
 }

@@ -37,7 +37,8 @@ class Playback {
 
   // Whether the stroke has to be drawn again on every frame, and its ink at this moment
   [[nodiscard]] bool IsMoving(const Folio::Stroke& stroke, double nowSec) const;
-  [[nodiscard]] Folio::Ink Draw(const Folio::Stroke& stroke, double nowSec) const;
+  [[nodiscard]] Folio::Ink Draw(const Folio::Stroke& stroke, double nowSec,
+                                const Folio::InkingConfig& settings) const;
 
   // Lets the snow fall on, and returns it. Empty if there is no cloud on the page.
   [[nodiscard]] Folio::Ink MoveSnow(const Page& page, double nowSec);

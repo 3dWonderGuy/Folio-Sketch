@@ -20,6 +20,13 @@ void ShowSimulatedLatency(float& latencyMs) {
   if (latencyMs > 0.0f && ImGui::Button("Reset##latency")) latencyMs = 0.0f;
 }
 
+void ShowPenContact(InputSettings& s) {
+  Slider("Join lifts up to", s.joinLiftsMs, 0.0f, 200.0f, "%.0f ms",
+         "A light hand lets the pen lose contact for a moment, which would cut the stroke. If the "
+         "pen is back within this time, the stroke goes on. Too high = quick separate strokes get "
+         "joined. 0 = off.\n\nOnly in this inspector, not a library setting.");
+}
+
 bool ShowSpring(Folio::InkingConfig& s) {
   auto& p = s.physics;
   bool changed = false;
@@ -290,6 +297,7 @@ class ModelerTab : public Tab {
           if (isOpen("Latency Simulation")) {
             ShowSimulatedLatency(m_inspected.pen.EditSimulatedLatencyMs());
           }
+          if (isOpen("Pen Contact")) ShowPenContact(m_inspected.input);
           if (isOpen("Spring-Mass-Damper ODE")) changed |= ShowSpring(s);
           if (isOpen("Wobble / Tremor Filter")) changed |= ShowWobble(s);
           if (isOpen("Loop Contraction Mitigation")) changed |= ShowLoops(s);

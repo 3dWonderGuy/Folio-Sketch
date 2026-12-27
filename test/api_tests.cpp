@@ -12,6 +12,8 @@
 #include <cstring>
 #include <iostream>
 
+#include "engine/post_processing/curve_smoothing.hpp"
+
 namespace {
 
 using Folio::StylusInputPoint;
@@ -74,21 +76,23 @@ void SameInkAsTheEngine() {
     assert(stroke.points.size() == finished.modeledPoints.size());
 
     const Folio::InkingConfig settings;
+    // The API draws finished strokes with smooth curves; the engine draws the points it is given
+    const auto points = Folio::SmoothCurves(finished.modeledPoints,
+                                            settings.postProcessing.curveSmoothingMaxTurnDeg);
     std::vector<Folio::CapsuleInstance> expected;
-    Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush, end + 0.2, expected, end,
-                                         nullptr, &settings);
+    Folio::InkEngine::BuildBrushCapsules(points, brush, end + 0.2, expected, end, nullptr,
+                                         &settings);
     assert(Same(Folio::Draw(stroke, end + 0.2).capsules, expected) || !brush.isAnimated);
-    Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush, end + 3600.0, expected, end,
-                                         nullptr, &settings);
+    Folio::InkEngine::BuildBrushCapsules(points, brush, end + 3600.0, expected, end, nullptr,
+                                         &settings);
     assert(!expected.empty() && Same(Folio::Draw(stroke).capsules, expected));
 
     // When IsMoving says it has stopped, it really looks as it does at rest
     assert(Folio::IsMoving(stroke, end + 0.2) == brush.isAnimated);
     assert(!Folio::IsMoving(stroke, end + 10.0));
     if (brush.settlingDurationSec > 0.0f) {
-      Folio::InkEngine::BuildBrushCapsules(finished.modeledPoints, brush,
-                                           end + brush.settlingDurationSec, expected, end, nullptr,
-                                           &settings);
+      Folio::InkEngine::BuildBrushCapsules(points, brush, end + brush.settlingDurationSec, expected,
+                                           end, nullptr, &settings);
       const Folio::Ink rest = Folio::Draw(stroke);
       assert(rest.capsules.size() == expected.size());
       for (size_t i = 0; i < expected.size(); ++i) {
@@ -293,6 +297,142 @@ void ShapesAndFill() {
   std::cout << "  ✓ API: shapes can be placed, recognized and filled." << std::endl;
 }
 
+// The app has the last word on a snapped shape
+void AdjustingShapes() {
+  // Draws a straight line that is 4 degrees off level, holds still, and then drags the pen by
+  // (dx, dy)
+  const auto draw = [](Folio::Pen& pen, double dx, double dy) {
+    StylusInputPoint s;
+    for (int i = 0; i <= 100; ++i) {
+      s.x = 10.0 + 0.5 * i;
+      s.y = 20.0 + 0.5 * i * std::tan(4.0 * 3.14159265 / 180.0);
+      s.timestampSec = 1.0 + 0.004 * i;
+      if (i == 0)
+        pen.Down(s, Folio::Brush{});
+      else
+        pen.Move(s);
+    }
+    double now = s.timestampSec;
+    for (int i = 0; i < 120; ++i) pen.Frame(now += 1.0 / 120.0);
+    assert(pen.GetEngine().IsStrokeSnapped());
+    for (int i = 0; i < 40 && (dx != 0.0 || dy != 0.0); ++i) {
+      s.x += dx / 40.0;
+      s.y += dy / 40.0;
+      s.timestampSec = now += 0.004;
+      pen.Move(s);
+    }
+    return pen.Up();
+  };
+
+  // On its own, the library leaves the line as it was drawn
+  Folio::Pen pen;
+  assert(std::abs(draw(pen, 0.0, 0.0).shape.rotationRad) > 0.06);
+
+  // An app that makes everything level, at the snap and while dragging
+  int calls = 0;
+  pen.SetShapeAdjuster([&](const Folio::ShapeDrag&, Folio::ShapeDefinition& shape) {
+    ++calls;
+    shape.rotationRad = 0.0;
+  });
+  assert(draw(pen, 0.0, 0.0).shape.rotationRad == 0.0 && calls == 1);
+  assert(draw(pen, 10.0, 8.0).shape.rotationRad == 0.0 && calls > 10);
+
+  // An app with a shape and an anchor of its own: a wave that starts where the line does. Dragging
+  // along the line adds waves, dragging across it makes them higher.
+  Folio::Point2D anchor;
+  pen.SetShapeAdjuster([&](const Folio::ShapeDrag& drag, Folio::ShapeDefinition& shape) {
+    const double half = 0.5 * drag.start.width;
+    anchor = {drag.start.center.x - half * std::cos(drag.start.rotationRad),
+              drag.start.center.y - half * std::sin(drag.start.rotationRad)};
+    const double length = drag.pen.x - anchor.x;
+    const double height = 2.0 + std::abs(drag.pen.y - drag.penStart.y);
+    std::vector<Folio::Point2D> wave;
+    for (double x = 0.0; x <= length; x += 0.25) {
+      wave.push_back({anchor.x + x, anchor.y + height * std::sin(x)});
+    }
+    shape = Folio::ShapeFromPolygon(Folio::ShapeKind::Custom, wave);
+  });
+  const auto top = [](const Folio::Stroke& stroke) {
+    Folio::Point2D least, most;
+    Folio::ShapeBounds(stroke.shape, least, most);
+    return most;
+  };
+  const Folio::Stroke small = draw(pen, 0.0, 0.0);
+  const Folio::Point2D firstAnchor = anchor;
+  const Folio::Stroke large = draw(pen, 20.0, 9.0);
+  assert(small.shape.kind == Folio::ShapeKind::Custom);
+  assert(top(large).x > top(small).x + 18.0 && top(large).y > top(small).y + 8.0);
+  for (const Folio::Stroke* stroke : {&small, &large}) {  // The start stays where it is
+    assert(std::hypot(stroke->points.front().x - firstAnchor.x,
+                      stroke->points.front().y - firstAnchor.y) < 0.01);
+  }
+
+  // A shape that an app holds in place can still be pulled away: 1 mm at a time, on a 5 mm grid
+  pen.SetShapeAdjuster([](const Folio::ShapeDrag&, Folio::ShapeDefinition& shape) {
+    shape.center = {std::round(shape.center.x / 5.0) * 5.0, std::round(shape.center.y / 5.0) * 5.0};
+  });
+  StylusInputPoint s;
+  s.timestampSec = 1.0;
+  pen.Down(s, Folio::Brush{});
+  s.x = 5.0;
+  s.timestampSec = 1.1;
+  pen.Move(s);
+  Folio::ShapeDefinition square;
+  square.kind = Folio::ShapeKind::Rectangle;
+  square.width = square.height = 10.0;
+  assert(pen.GetEngine().SnapToShape(square));
+  for (int i = 0; i < 9; ++i) pen.GetEngine().MoveSnappedShape(1.0, 0.0);
+  assert(pen.GetEngine().GetSnappedShape().center.x == 10.0);
+  pen.Cancel();
+  std::cout << "  ✓ API: the app can adjust snapped shapes." << std::endl;
+}
+
+// With few points a circle is an angular line, and curve smoothing makes it round again. Corners
+// and snapped shapes stay as they are.
+void SmoothingCurves() {
+  constexpr double kRadius = 10.0;
+  std::vector<Folio::Point2D> points;
+  for (int i = 0; i <= 24; ++i) {  // Every 15 degrees
+    const double angle = i * 3.14159265358979 / 12.0;
+    points.push_back({kRadius * std::cos(angle), kRadius * std::sin(angle)});
+  }
+  const Folio::Stroke circle = Folio::MakeStroke(points, Folio::Brush{});
+  // How far the middle of any capsule is from the circle, mm
+  const auto worstMiss = [&](const Folio::Ink& ink) {
+    double worst = 0.0;
+    for (const Folio::CapsuleInstance& c : ink.capsules) {
+      const double x = 0.5 * (c.pointA.x + c.pointB.x), y = 0.5 * (c.pointA.y + c.pointB.y);
+      worst = std::max(worst, std::abs(std::hypot(x, y) - kRadius));
+    }
+    return worst;
+  };
+  Folio::InkingConfig straight;
+  straight.postProcessing.enableCurveSmoothing = false;
+  assert(Folio::Draw(circle, straight).capsules.size() == 24);
+  assert(worstMiss(Folio::Draw(circle, straight)) > 0.08);
+
+  const Folio::InkingConfig settings;  // On unless the app turns it off
+  assert(Folio::Draw(circle, settings).capsules.size() > 80);
+  assert(worstMiss(Folio::Draw(circle, settings)) < 0.03);
+
+  // A right angle stays sharp, and straight lines get no extra points
+  const std::vector<Folio::Point2D> corner = {{0, 0}, {5, 0}, {10, 0}, {10, 5}, {10, 10}};
+  const Folio::Stroke angle = Folio::MakeStroke(corner, Folio::Brush{});
+  assert(Same(Folio::Draw(angle, settings).capsules, Folio::Draw(angle, straight).capsules));
+
+  // Points at the same place do no harm
+  const std::vector<Folio::Point2D> twice = {{0, 0}, {0, 0}, {5, 1}, {5, 1}, {9, 4}};
+  for (const auto& c : Folio::Draw(Folio::MakeStroke(twice, Folio::Brush{}), settings).capsules) {
+    assert(std::isfinite(c.pointB.x) && std::isfinite(c.pointB.y));
+  }
+
+  // A shape keeps its corners, also those that are not sharp
+  Folio::Stroke shape = circle;
+  shape.shape.kind = Folio::ShapeKind::RegularPolygon;
+  assert(Same(Folio::Draw(shape, settings).capsules, Folio::Draw(circle, straight).capsules));
+  std::cout << "  ✓ API: curve smoothing keeps round lines round." << std::endl;
+}
+
 // Calls in an unusual order do nothing, instead of crashing
 void UnusualOrder() {
   Folio::Pen pen;
@@ -338,6 +478,8 @@ int main() {
   KeepingTheSnappedShape();
   Erasing();
   ShapesAndFill();
+  AdjustingShapes();
+  SmoothingCurves();
   UnusualOrder();
   std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
 }

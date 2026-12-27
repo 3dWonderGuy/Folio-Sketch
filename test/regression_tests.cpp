@@ -595,11 +595,14 @@ int main() {
             for (int i = 1; i <= 200; ++i) engine.AppendPoint(i * 0.3, 0, 0.5f, i / 240.0);
             return engine.FinishStroke();
         };
+        Folio::InkingConfig config = engine.GetConfig();
+        assert(config.postProcessing.enableSimplification);  // On unless the app turns it off
+        config.postProcessing.enableSimplification = false;
+        engine.SetConfig(config);
         const auto plain = draw();
         assert(plain.modeledPoints.size() > 2 && plain.rawModeledPoints.empty());
         assert(Folio::InkEngine::BuildHitTestSegments(plain.modeledPoints).size() == plain.modeledPoints.size() - 1);
 
-        Folio::InkingConfig config = engine.GetConfig();
         config.postProcessing.keepRawPoints = true;
         config.postProcessing.enableSimplification = true;
         engine.SetConfig(config);
@@ -690,6 +693,9 @@ int main() {
     // A stored stroke looks like the one drawn live: the plain pen, dashes and a tapped dot
     {
         Folio::InkEngine engine;
+        Folio::InkingConfig config = engine.GetConfig();
+        config.postProcessing.enableSimplification = false;  // It would leave 2 points of this line
+        engine.SetConfig(config);
         const auto draw = [&engine](const Folio::Brush& brush, int samples) {
             engine.BeginStroke(0, 0, 0.5f, 0.0, brush);
             for (int i = 1; i <= samples; ++i) engine.AppendPoint(i, 0, 0.5f, i / 240.0);
@@ -927,47 +933,39 @@ int main() {
         std::cout << "  ✓ Export: brushes keep their colors and opacity." << std::endl;
     }
 
-    // A nearly even star becomes perfect, an uneven one keeps its own corners
+    // Every star becomes perfect, also one drawn unevenly
     {
-        const auto snap = [](const std::vector<Folio::Point2D>& corners, float evenness) {
+        const auto snapsToPerfect = [](const std::vector<Folio::Point2D>& corners) {
             std::vector<Folio::StrokePoint> line;
             for (size_t i = 0; i < corners.size(); ++i) {
                 const auto a = corners[i], b = corners[(i + 1) % corners.size()];
                 for (int k = 0; k < 20; ++k) line.emplace_back(a.x + (b.x - a.x) * k / 20.0, a.y + (b.y - a.y) * k / 20.0, 0.4f);
             }
             line.emplace_back(corners[0].x, corners[0].y, 0.4f);
-            Folio::InkingConfig config;
-            config.shapeSnapping.starFitTolerance = 0.3f;
-            config.shapeSnapping.starEvennessTolerance = evenness;
-            const auto result = Folio::InkEngine::RecognizeShape(line, config);
-            assert(result.type == Folio::RecognizedShapeType::Star);
-            return Folio::BuildOutline(result.shape);
-        };
-        // The furthest any corner is from the snapped star
-        const auto moved = [](const std::vector<Folio::Point2D>& corners, const std::vector<Folio::Point2D>& star) {
-            double worst = 0.0;
-            for (const auto& c : corners) {
-                double nearest = 1e9;
-                for (const auto& p : star) nearest = std::min(nearest, std::hypot(c.x - p.x, c.y - p.y));
-                worst = std::max(worst, nearest);
+            const auto result = Folio::InkEngine::RecognizeShape(line, Folio::InkingConfig{});
+            if (result.type != Folio::RecognizedShapeType::Star) return false;
+            // All sides are equally long
+            const auto star = Folio::BuildOutline(result.shape);
+            double shortest = 1e9, longest = 0.0;
+            for (size_t i = 0; i < star.size(); ++i) {
+                const auto a = star[i], b = star[(i + 1) % star.size()];
+                const double side = std::hypot(b.x - a.x, b.y - a.y);
+                shortest = std::min(shortest, side);
+                longest = std::max(longest, side);
             }
-            return worst;
+            return longest < 1.01 * shortest;
         };
-        const std::vector<Folio::Point2D> uneven{{109, 9}, {107, 25.2}, {124.4, 16.6}, {112.4, 33.4}, {111, 49.6},
-                                                 {105.8, 38}, {88.2, 43}, {95.6, 35.4}, {83.4, 28.6}, {97, 27.8}};
-        const auto own = snap(uneven, 0.25f);
-        assert(own.size() == 10 && moved(uneven, own) < 0.6);
-        assert(moved(uneven, snap(uneven, 1.0f)) > 5.0);  // Always perfect
+        assert(snapsToPerfect({{109, 9}, {107, 25.2}, {124.4, 16.6}, {112.4, 33.4}, {111, 49.6},
+                               {105.8, 38}, {88.2, 43}, {95.6, 35.4}, {83.4, 28.6}, {97, 27.8}}));
 
-        // Drawn in one go, with lines that cross: only tips
+        // Drawn in one go, with lines that cross
         std::vector<Folio::Point2D> crossing;
         for (int i = 0; i < 5; ++i) {
             const double turn = (i * 144.0 + (i == 2 ? 24.0 : 0.0) - 90.0) * std::numbers::pi / 180.0;
             crossing.emplace_back(50.0 + 20.0 * std::cos(turn), 50.0 + 20.0 * std::sin(turn));
         }
-        const auto ownCrossing = snap(crossing, 0.25f);
-        assert(ownCrossing.size() == 5 && moved(crossing, ownCrossing) < 0.8);
-        std::cout << "  ✓ Stars: even ones become perfect, uneven ones keep their corners." << std::endl;
+        assert(snapsToPerfect(crossing));
+        std::cout << "  ✓ Stars: uneven ones become perfect." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;

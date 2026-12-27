@@ -113,7 +113,7 @@ void InkEngine::AppendPoint(double worldX, double worldY, float pressure, double
                             float tiltX, float tiltY) {
   if (!m_isStrokeActive) return;
   if (m_isSnapped) {
-    AdjustSnappedShape(worldX, worldY);
+    DragSnappedShape(worldX, worldY);
     return;
   }
 

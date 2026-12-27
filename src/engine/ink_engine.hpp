@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -54,6 +55,17 @@ struct FinishedStrokeData {
   std::vector<StrokePoint> rawModeledPoints;
   std::vector<StrokePoint> modeledPoints;  // The final centerline
 };
+
+// What the app can go by when it adjusts a snapped shape (see InkEngine::SetShapeAdjuster)
+struct ShapeDrag {
+  ShapeDefinition start;  // As it snapped, before the pen reshaped it
+  Point2D penStart;       // Where the pen was then, world mm
+  Point2D pen;            // Where it is now. The same as penStart until the pen moves on.
+};
+
+// Changes `shape` in any way the app likes. It arrives the way the library would draw it: resized
+// and turned around its center, or for a line, with its end at the pen.
+using ShapeAdjuster = std::function<void(const ShapeDrag& drag, ShapeDefinition& shape)>;
 
 // One area of plain color in the outline of a brush stroke. Fill it with the non-zero rule.
 struct OutlinePart {
@@ -161,7 +173,9 @@ class InkEngine {
   ShapeDefinition m_snapBase;   // The shape as first snapped. Every resize starts again from this,
                                 // so that small errors don't pile up
   Point2D m_snapAnchor;         // Where the pen was at the snap
+  Point2D m_snapPen;            // Where it is now
   Point2D m_snapOffset;         // How far MoveSnappedShape has moved it, all calls together
+  ShapeAdjuster m_adjustShape;  // The app's say in it. May be empty.
   // The pen wobbles after a snap, mostly as it lifts. This stays false, and the shape unchanged,
   // until the pen moves clearly away from m_snapAnchor (more than movementThresholdMm on screen).
   // From then on the pen resizes and rotates the shape.
@@ -195,10 +209,10 @@ class InkEngine {
   // The line width in mm for this pressure, before tilt and speed.
   [[nodiscard]] float WidthForPressure(float pressure) const noexcept;
 
-  // Applies the pen's movement since the snap to the shape, then builds its outline and capsules
-  // again.
-  void AdjustSnappedShape(double worldX, double worldY);
-  void RedrawSnappedShape();
+  // The pen moved after a snap
+  void DragSnappedShape(double worldX, double worldY);
+  // Works out the shape from m_snapBase, the pen and the offset, asks the app, and draws it.
+  void ReshapeSnappedShape();
   void RebuildLiveCapsules() noexcept;
 
   // True if the line turns too sharply to guess where it goes next.
@@ -337,6 +351,11 @@ class InkEngine {
 
   // Replaces the stroke with your own points. False without a stroke or with fewer than 2 points.
   bool ReplaceStroke(std::vector<StrokePoint> points);
+
+  // Gives the app the last word on a snapped shape, to line it up with a grid or with other things
+  // on the page, or to resize it from another point than its center. Called when a shape snaps and
+  // whenever it is reshaped after that. Stays until it is replaced; pass {} for none.
+  void SetShapeAdjuster(ShapeAdjuster adjuster) { m_adjustShape = std::move(adjuster); }
 
   // Moves the snapped shape, for example with a second finger.
   void MoveSnappedShape(double dxMm, double dyMm);

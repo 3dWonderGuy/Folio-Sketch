@@ -23,6 +23,9 @@ enum class Step {
 };
 
 class PenTool : public Tool {
+ public:
+  static constexpr float kStraightenDeg = 6.0f;  // Until it is changed
+
  private:
   Page& m_page;
   Folio::InkingConfig m_settings;  // As chosen in all tabs together
@@ -42,6 +45,7 @@ class PenTool : public Tool {
   float m_latencyMs = 0.0f;
   Folio::StylusInputPoint m_lastSample;
 
+  float m_straightenDeg = kStraightenDeg;
   bool m_keepsOneStroke = false;
 
   Recording m_recording;
@@ -71,6 +75,9 @@ class PenTool : public Tool {
 
  public:
   explicit PenTool(Page& page);
+  // The shape adjuster of m_pen refers to this object
+  PenTool(const PenTool&) = delete;
+  PenTool& operator=(const PenTool&) = delete;
 
   [[nodiscard]] const Folio::Brush& GetBrush() const { return m_brush; }
   [[nodiscard]] const Folio::InkingConfig& GetSettings() const { return m_settings; }
@@ -85,6 +92,9 @@ class PenTool : public Tool {
 
   // If on, a new stroke takes the place of everything on the page
   void SetKeepsOneStroke(bool keepsOne) { m_keepsOneStroke = keepsOne; }
+
+  // Turns a snapped shape level, upright or diagonal if it is this close, degrees. 0 is off.
+  [[nodiscard]] float& EditStraightenDeg() { return m_straightenDeg; }
 
   // Holds every pen sample back for this long, to feel how a slower screen or pen would be
   [[nodiscard]] float& EditSimulatedLatencyMs() { return m_latencyMs; }

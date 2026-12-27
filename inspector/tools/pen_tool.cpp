@@ -3,6 +3,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <span>
 #include <utility>
 
@@ -30,9 +32,34 @@ bool TurnsColor(const Folio::Brush& brush) {
   });
 }
 
+// Turns a shape level, upright or diagonal if it nearly is. This is an example of what an app does
+// itself: only the app knows what else is on the page to line up with.
+void Straighten(Folio::ShapeDefinition& shape, double withinDeg) {
+  constexpr double kPi = std::numbers::pi;
+  double step = kPi / 4.0;
+  if (shape.kind == Folio::ShapeKind::Heart) step = 2.0 * kPi;  // Only upright
+  if (shape.kind == Folio::ShapeKind::RegularPolygon || shape.kind == Folio::ShapeKind::Star) {
+    step = kPi / shape.sides;  // On any of its sides
+  }
+  const double nearest = std::round(shape.rotationRad / step) * step;
+  if (std::abs(shape.rotationRad - nearest) > withinDeg * kPi / 180.0) return;
+
+  if (shape.kind == Folio::ShapeKind::Line) {
+    // Turn it about its start, which must stay where it is
+    const double half = 0.5 * shape.width;
+    shape.center.x += half * (std::cos(nearest) - std::cos(shape.rotationRad));
+    shape.center.y += half * (std::sin(nearest) - std::sin(shape.rotationRad));
+  }
+  shape.rotationRad = nearest;
+}
+
 }  // namespace
 
 PenTool::PenTool(Page& page) : m_page(page) {
+  m_pen.SetShapeAdjuster([this](const Folio::ShapeDrag&, Folio::ShapeDefinition& shape) {
+    Straighten(shape, m_straightenDeg);
+  });
+
   Folio::Brush plain;
   plain.name = "Plain pen";
   plain.widthMm = 0.8f;
@@ -194,8 +221,10 @@ void PenTool::RecordProgress() {
 void PenTool::RedrawLastStroke() {
   // A snapped stroke is a shape now, and no longer follows the pen
   if (m_recording.isWriting || m_recording.shape.kind != Folio::ShapeKind::None) return;
+  // An erased one is only kept for undo
   const auto onPage = m_recording.onPage.lock();
-  if (!onPage) return;
+  const auto& strokes = m_page.GetStrokes();  // Nearly always the last one
+  if (std::find(strokes.rbegin(), strokes.rend(), onPage) == strokes.rend()) return;
 
   m_recording.brush = m_brush;
   Folio::Pen pen;

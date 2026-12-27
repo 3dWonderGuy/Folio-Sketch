@@ -526,11 +526,11 @@
 4 recognize3.type
 0.779365599155 recognize4.confidence
 15 recognize4.points.count
-303.377284927 recognize4.points.order
-627.237769928 recognize4.points.sum
+303.40033769 recognize4.points.order
+627.262457568 recognize4.points.sum
 8 recognize4.shape.count
-82.6778503064 recognize4.shape.order
-198.083295526 recognize4.shape.sum
+82.6786186619 recognize4.shape.order
+198.08432 recognize4.shape.sum
 6 recognize4.type
 0.627637922764 recognize5.confidence
 18 recognize5.points.count

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "inspector/input_settings.hpp"
 #include "inspector/latency.hpp"
 #include "inspector/page.hpp"
 #include "inspector/playback.hpp"
@@ -18,6 +19,8 @@
 
 namespace Inspector {
 
+class Screen;
+
 // Everything a tab can look at
 struct Inspected {
   Page& page;
@@ -25,6 +28,8 @@ struct Inspected {
   const Recording& recording;
   const Latency& latency;
   Playback& playback;
+  InputSettings& input;
+  Screen& screen;
 
   // The moment pointed at in a graph, seconds since pen down. Below 0 if there is none.
   double pointedSec = -1.0;

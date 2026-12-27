@@ -43,9 +43,6 @@ RecognizedShapeType ClassifyQuadrilateral(const std::vector<StrokePoint>& corner
 void DescribeFromCorners(ShapeRecognitionResult& result, std::vector<StrokePoint>& corners,
                          const InkingConfig::ShapeSnapping& snap, float radius);
 
-// The angle, moved onto 0, 45, 90 degrees and so on if close enough (snap.axisSnapAngleDeg)
-float SnapToAxis(float angleRad, const InkingConfig::ShapeSnapping& snap);
-
 }  // namespace Folio::shape_detail
 
 #endif  // FOLIO_ENGINE_POST_PROCESSING_SHAPE_RECOGNIZER_PARTS_HPP_

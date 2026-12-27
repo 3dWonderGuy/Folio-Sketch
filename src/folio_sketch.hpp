@@ -124,6 +124,16 @@ class Pen {
   // looks like one. For drawing a progress ring. As of the last Frame.
   [[nodiscard]] float GetHoldProgress() const noexcept { return m_holdProgress; }
 
+  // Gives your app the last word on a shape that the stroke snapped to: to line it up with a grid
+  // or with other things on the page, to resize it from a corner instead of its center, or to
+  // change it in a way of your own. Called when it snaps and whenever the pen reshapes it. Stays
+  // for all later strokes; pass {} for none.
+  //
+  //   pen.SetShapeAdjuster([](const Folio::ShapeDrag& drag, Folio::ShapeDefinition& shape) {
+  //     shape.center = SnapToMyGrid(shape.center);
+  //   });
+  void SetShapeAdjuster(ShapeAdjuster adjuster);
+
   // The pen lifts. Returns the finished stroke; it has no points if the pen was not down.
   Stroke Up();
 
@@ -140,8 +150,8 @@ class Pen {
 // -------------------------------------------------------------------------------------------------
 // Finished strokes
 //
-// `settings` matters for brushes that react to tilt, and for how fine DrawVector is. Pass the Pen's
-// if you changed either.
+// `settings` matters for brushes that react to tilt, for curve smoothing, and for how fine
+// DrawVector is. Pass the Pen's if you changed any of these.
 // -------------------------------------------------------------------------------------------------
 
 // The stroke at rest: nothing drips, blinks or wobbles any more.

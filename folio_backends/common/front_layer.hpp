@@ -76,8 +76,8 @@ class FrontLayer {
   void DeleteLayer(Layer& layer) const;
   // Where `capsules` differ from m_drawn
   [[nodiscard]] PixelBox FindChange(std::span<const CapsuleInstance> capsules,
-                                    std::span<const uint32_t> coatEnds,
-                                    const CanvasTransform& view) const;
+                                    std::span<const uint32_t> coatEnds, const CanvasTransform& view,
+                                    float marginPx) const;
   void Clear(unsigned int framebuffer, const PixelBox& box) const;
   void Show(Layer& layer) const;  // Also tells the system that its picture changed
 

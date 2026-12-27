@@ -129,7 +129,7 @@ class BrushesTab : public Tab {
   void Measure(const PageStroke* stroke) {
     if (!stroke || stroke == m_measured) return;
     const Stopwatch watch;
-    const Folio::Ink ink = Folio::Draw(stroke->stroke);
+    const Folio::Ink ink = Folio::Draw(stroke->stroke, m_inspected.pen.GetSettings());
     m_drawMs = watch.GetMs();
     m_capsules = ink.capsules.size();
     m_coats = std::max<size_t>(1, ink.coatEnds.size());

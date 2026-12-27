@@ -197,10 +197,15 @@ struct InkingConfig {
   // -------------------------------------------------------------------------------------------
   struct PostProcessing {
     // Removes points that add nothing, to make the saved stroke smaller.
-    bool enableSimplification = false;
-    float simplificationToleranceMm = 0.015f;     // How far the line may move, mm
-    float simplificationMaxTurnDeg = 4.0f;        // A point where it bends more than this is kept
+    bool enableSimplification = true;
+    float simplificationToleranceMm = 0.02f;      // How far the line may move, mm
+    float simplificationMaxTurnDeg = 6.0f;        // A point where it bends more than this is kept
     float simplificationRadiusTolerance = 0.08f;  // So is one where the width changes more (8%)
+    // Draws a curve through the points of a finished stroke instead of straight pieces, so that
+    // round parts stay round after points were removed. Changes only how it is drawn, not what is
+    // stored.
+    bool enableCurveSmoothing = true;
+    float curveSmoothingMaxTurnDeg = 3.0f;  // How far each piece may turn: less is rounder
     // Also hand back the line as it was before the pen-up clean-up (FinishedStrokeData::
     // rawModeledPoints). Off, a stored stroke holds only its final line: about half the memory.
     bool keepRawPoints = false;
@@ -217,7 +222,6 @@ struct InkingConfig {
     // After the snap, with the pen still down: true lets the pen resize and turn the shape, false
     // keeps it exactly as it snapped.
     bool resizeAfterSnap = true;
-    float axisSnapAngleDeg = 6.0f;  // Straightens to 0, 45 or 90 degrees if this close. 0 = off
 
     // A stroke whose ends are this close is treated as closed, mm.
     float loopClosureGapMm = 5.0f;
@@ -227,20 +231,15 @@ struct InkingConfig {
     // marked.
     float lineStraightnessRatio = 0.02f;  // Extra length over a straight line allowed
     float circleFitToleranceRatio = 0.12f;
-    float circleAspectTolerance = 0.18f;  // How unequal the sides may be for a circle or square
+    float circleAspectTolerance = 0.20f;  // How unequal the sides may be for a circle or square
     float ellipseFitToleranceRatio = 0.14f;
     float triangleFitToleranceRatio = 0.09f;
     float rectangleFitToleranceRatio = 0.09f;
     float squareFitToleranceRatio = 0.09f;
     float quadFitToleranceRatio = 0.10f;  // Trapezoid and parallelogram
     float pentagonFitTolerance = 0.12f;   // 0 disables
-    float starFitTolerance = 0.14f;       // 0 disables
+    float starFitTolerance = 0.28f;       // 0 disables. Loose: a star has many corners to get wrong
     float heartFitTolerance = 0.14f;      // 0 disables
-
-    // A star whose corners are all this close to those of a perfect star becomes perfect, as a
-    // share of its radius. A more uneven one keeps its own corners, joined by straight lines. 0
-    // always keeps them, 1 always makes it perfect.
-    float starEvennessTolerance = 0.25f;
 
     float rightTriangleToleranceDeg = 12.0f;       // A corner this close to 90 becomes exactly 90
     float rectAngleToleranceDeg = 18.0f;           // Corners this close to 90 make it a rectangle

@@ -114,10 +114,6 @@ void RenderTabShapeSnapping(InspectorGui& gui, LayerManager& layerManager, bool&
                                           0.0f, 0.30f, "%.3f");
         configDirty |= ImGui::SliderFloat("Star Tolerance", &config.shapeSnapping.starFitTolerance, 0.0f, 0.30f, "%.3f");
         configDirty |= ImGui::SliderFloat("Heart Tolerance", &config.shapeSnapping.heartFitTolerance, 0.0f, 0.30f, "%.3f");
-        configDirty |= ImGui::SliderFloat("Axis Snap Angle (0=off)",
-                                          &config.shapeSnapping.axisSnapAngleDeg,
-                                          0.0f, 15.0f, "%.1f°");
-        HelpTooltip("A shape tilted within this angle of a multiple of 45 degrees is straightened to it.");
         configDirty |= ImGui::SliderFloat("Polygon Corner Threshold (deg)",
                                           &config.shapeSnapping.polygonCornerAngleThresholdDeg,
                                           15.0f, 90.0f, "%.1f°");

@@ -123,6 +123,7 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine_brushes.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_polygons.cpp"
@@ -164,6 +165,7 @@ set(FOLIO_SKETCH_HEADERS
     # Engine
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/stylus_dynamics.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush.hpp"
@@ -330,6 +332,7 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT (ANDROID AND FOLIO_SKETCH_BUILD_OLD_INSP
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/stroke_data_tab.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/tab.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/vector_tab.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/rendering_tab.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tabs/width_tab.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/bucket_tool.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/inspector/tools/eraser_tool.cpp"

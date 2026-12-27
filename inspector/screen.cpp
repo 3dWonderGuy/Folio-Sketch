@@ -86,6 +86,19 @@ void Screen::SetPaper(Folio::ColorRgba color) {
   m_isEmpty = true;
 }
 
+void Screen::SetCurveSmoothing(bool isOn, float maxTurnDeg) {
+  auto& post = m_drawSettings.postProcessing;
+  if (isOn == post.enableCurveSmoothing && maxTurnDeg == post.curveSmoothingMaxTurnDeg) return;
+  post.enableCurveSmoothing = isOn;
+  post.curveSmoothingMaxTurnDeg = maxTurnDeg;
+  m_isEmpty = true;  // Draw the whole page again
+}
+
+void Screen::SetEdgeStyle(const Folio::Backends::EdgeStyle& edge) {
+  m_inkRenderer.SetEdgeStyle(edge);
+  m_isEmpty = true;
+}
+
 void Screen::Begin(const View& view) {
   const ImGuiIO& io = ImGui::GetIO();
   const int width = std::max(1, static_cast<int>(io.DisplaySize.x * io.DisplayFramebufferScale.x));
@@ -161,9 +174,11 @@ Screen::Box Screen::FindBox(const Folio::FillMesh& mesh) const {
 // The part of the window that the capsules cover, in whole pixels
 Screen::Box Screen::FindBox(std::span<const Folio::CapsuleInstance> capsules) const {
   const ImVec2 window = ImGui::GetIO().DisplaySize;
+  const float margin = GetEdgeStyle().GetMarginPx();
   Box box{window.x, window.y, 0.0f, 0.0f};
   for (const Folio::CapsuleInstance& c : capsules) {
-    const float radius = static_cast<float>(std::max(c.radii.x, c.radii.y) * m_view.Scale()) + 2.0f;
+    const float radius =
+        static_cast<float>(std::max(c.radii.x, c.radii.y) * m_view.Scale()) + margin;
     for (const Folio::CapsuleVec2& end : {c.pointA, c.pointB}) {
       const ImVec2 p = Place({end.x, end.y});
       box = {std::min(box.x0, p.x - radius), std::min(box.y0, p.y - radius),
@@ -293,7 +308,7 @@ bool Screen::DrawMovingStrokes(const Page& page, const Playback& playback, doubl
     any = true;
     if (IsVisible(item->bounds, m_view, ImGui::GetIO().DisplaySize)) {
       DrawFill(MakeFill(*item));
-      DrawInk(playback.Draw(item->stroke, nowSec), Look(item->stroke.brush));
+      DrawInk(playback.Draw(item->stroke, nowSec, m_drawSettings), Look(item->stroke.brush));
     }
   }
   return any;
@@ -346,7 +361,8 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
     glClear(GL_COLOR_BUFFER_BIT);
   }
 
-  // Plain strokes are collected and drawn together, which is much faster than one by one
+  // Plain strokes of one color are collected and drawn together, which is much faster than one by
+  // one
   constexpr size_t kMostTogether = 100000;  // Capsules
   Folio::Ink together;
   const auto drawTogether = [&] {
@@ -362,9 +378,12 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
       DrawFillTo(m_finished, MakeFill(*wanted[i]));
     }
     if (stroke.points.empty()) continue;
-    const Folio::Ink ink = Folio::Draw(stroke);
+    const Folio::Ink ink = Folio::Draw(stroke, m_drawSettings);
     const Look look(stroke.brush);
-    if (IsPlain(ink, look)) {
+    if (IsPlain(ink, look) && !ink.capsules.empty()) {
+      const bool isSameColor = together.capsules.empty() || together.capsules.front().colorRgba ==
+                                                                ink.capsules.front().colorRgba;
+      if (!isSameColor) drawTogether();
       together.capsules.insert(together.capsules.end(), ink.capsules.begin(), ink.capsules.end());
       if (together.capsules.size() > kMostTogether) drawTogether();
     } else {

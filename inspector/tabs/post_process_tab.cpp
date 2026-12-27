@@ -26,6 +26,11 @@ bool ShowPenUp(Folio::InkingConfig& s) {
       Slider("Points: keep bends over", post.simplificationMaxTurnDeg, 0.5f, 30.0f, "%.1f deg");
   changed |= Slider("Points: keep width changes over", post.simplificationRadiusTolerance, 0.01f,
                     0.5f, "%.2f");
+  changed |= Toggle("Smooth curves", post.enableCurveSmoothing,
+                    "Joins the points with a curve instead of straight pieces, so that round parts "
+                    "stay round with few points. Shows on the whole page.");
+  changed |= Slider("Curves: turn per piece", post.curveSmoothingMaxTurnDeg, 0.5f, 15.0f,
+                    "%.1f deg", "Less is rounder, with more pieces to draw.");
   changed |= Toggle("Keep the line before clean-up", post.keepRawPoints);
   return changed;
 }

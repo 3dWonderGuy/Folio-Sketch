@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "inspector/input.hpp"
+#include "inspector/input_settings.hpp"
 #include "inspector/latency.hpp"
 #include "inspector/live_data.hpp"
 #include "inspector/live_ink.hpp"
@@ -45,10 +46,12 @@ class App {
 
   Latency m_latency;
   Playback m_playback;
-  Inspected m_inspected{m_page, m_pen, m_pen.GetRecording(), m_latency, m_playback};
+  InputSettings m_inputSettings;
+  Inspected m_inspected{m_page,          m_pen,   m_pen.GetRecording(), m_latency, m_playback,
+                        m_inputSettings, m_screen};
   Panel m_panel{m_inspected, m_eraser, m_view};
   PerformanceTab* m_performance;  // Belongs to the panel
-  Input m_input{m_view, m_panel};
+  Input m_input{m_view, m_panel, m_inputSettings};
 
   bool m_isDark = false;  // What the screen shows now
   double m_workMs = 0.0;  // Spent on events since the last frame

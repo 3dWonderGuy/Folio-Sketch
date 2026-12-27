@@ -53,6 +53,7 @@ std::unique_ptr<Tab> MakeShapesTab(Inspected& inspected);       // Drawn from a 
 std::unique_ptr<Tab> MakeBrushesTab(Inspected& inspected);
 std::unique_ptr<Tab> MakeStrokeDataTab(Inspected& inspected);  // All numbers, and copying them
 std::unique_ptr<Tab> MakeVectorTab(Inspected& inspected);      // The outline for SVG and PDF
+std::unique_ptr<Tab> MakeRenderingTab(Inspected& inspected);   // How ink is put on the screen
 
 // ------------------------------------ For use in the tabs ------------------------------------
 

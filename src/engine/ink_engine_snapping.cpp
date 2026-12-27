@@ -15,29 +15,17 @@
 namespace Folio {
 namespace {
 
-// The angle, moved onto 0, 45, 90 degrees and so on if it is within toleranceRad of one.
-double Straighten(double angleRad, double toleranceRad) {
-  // 45 degrees
-  constexpr double kStep = std::numbers::pi / 4.0;
-  const double nearest = std::round(angleRad / kStep) * kStep;
-  return std::abs(angleRad - nearest) <= toleranceRad ? nearest : angleRad;
-}
-
 // A line keeps its start and puts its end at the pen.
-ShapeDefinition StretchLine(const ShapeDefinition& line, Point2D pen, double toleranceRad) {
+ShapeDefinition StretchLine(const ShapeDefinition& line, Point2D pen) {
   // A line is stored as center, length and angle, so work its start point back out
   const Point2D start{line.center.x - 0.5 * line.width * std::cos(line.rotationRad),
                       line.center.y - 0.5 * line.width * std::sin(line.rotationRad)};
-  // From the start to the pen
-  const double length = std::hypot(pen.x - start.x, pen.y - start.y);
-  const double angle = Straighten(std::atan2(pen.y - start.y, pen.x - start.x), toleranceRad);
-  return ShapeFromLine(start,
-                       {start.x + length * std::cos(angle), start.y + length * std::sin(angle)});
+  return ShapeFromLine(start, pen);
 }
 
 // Any other shape grows and turns around its center by as much as the pen has, going from `from`
 // to `to`. False if the pen started too close to the center to tell which way it turned.
-bool ResizeAroundCenter(ShapeDefinition& shape, Point2D from, Point2D to, double toleranceRad) {
+bool ResizeAroundCenter(ShapeDefinition& shape, Point2D from, Point2D to) {
   // a and b: from the center to where the pen was, and to where it is
   const double ax = from.x - shape.center.x, ay = from.y - shape.center.y;
   const double bx = to.x - shape.center.x, by = to.y - shape.center.y;
@@ -50,8 +38,7 @@ bool ResizeAroundCenter(ShapeDefinition& shape, Point2D from, Point2D to, double
   ScaleShape(shape, scale, scale);
   if (now >= 1.0) {
     // The signed angle from a to b
-    const double turned = std::atan2(ax * by - ay * bx, ax * bx + ay * by);
-    shape.rotationRad = Straighten(shape.rotationRad + turned, toleranceRad);
+    shape.rotationRad += std::atan2(ax * by - ay * bx, ax * bx + ay * by);
   }
   return true;
 }
@@ -109,15 +96,19 @@ bool InkEngine::SnapToShape(const ShapeDefinition& shape) {
     for (const StrokePoint& p : m_liveModeledPoints) radius += p.r;
     radius /= static_cast<float>(m_liveModeledPoints.size());
   }
-  if (!ReplaceStroke(BuildShapeStroke(shape, radius, kDefaultOutlineToleranceMm))) return false;
+  // The anchor is where the pen was at that moment, and the offset is how far the shape has been
+  // moved since.
+  const Point2D pen = m_activeStrokePoints.empty()
+                          ? shape.center
+                          : Point2D{m_activeStrokePoints.back().x, m_activeStrokePoints.back().y};
+  ShapeDefinition snapped = shape;
+  if (m_adjustShape) m_adjustShape({shape, pen, pen}, snapped);
+  if (!ReplaceStroke(BuildShapeStroke(snapped, radius, kDefaultOutlineToleranceMm))) return false;
 
-  // m_snapShape changes while dragging; m_snapBase stays as it was snapped. The anchor is where
-  // the pen was at that moment, and the offset is how far the shape has been moved since.
-  m_snapShape = m_snapBase = shape;
+  // m_snapShape changes while dragging; m_snapBase stays as it was snapped
+  m_snapShape = m_snapBase = std::move(snapped);
   m_snapRadius = radius;
-  m_snapAnchor = m_activeStrokePoints.empty()
-                     ? shape.center
-                     : Point2D{m_activeStrokePoints.back().x, m_activeStrokePoints.back().y};
+  m_snapAnchor = m_snapPen = pen;
   m_snapOffset = {};
   m_snapAdjusting = false;
   return true;
@@ -141,7 +132,7 @@ bool InkEngine::ReplaceStroke(std::vector<StrokePoint> points) {
 }
 
 // Called instead of drawing when the pen moves after a snap: resizes and turns the shape.
-void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
+void InkEngine::DragSnappedShape(double worldX, double worldY) {
   if (m_snapShape.kind == ShapeKind::None) return;  // Replaced with raw points: nothing to reshape
   if (!m_config.shapeSnapping.resizeAfterSnap) return;
 
@@ -151,33 +142,41 @@ void InkEngine::AdjustSnappedShape(double worldX, double worldY) {
     if (moved <= m_config.shapeSnapping.movementThresholdMm) return;
     m_snapAdjusting = true;
   }
-
-  // How close to a straight or 45 degree angle counts as meant
-  const double toleranceRad = m_config.shapeSnapping.axisSnapAngleDeg * std::numbers::pi / 180.0;
-  ShapeDefinition shape = m_snapBase;  // Always from the start, so errors don't pile up
-  // m_snapBase is where the shape was before any move, so take the move off the pen as well
-  const Point2D pen{worldX - m_snapOffset.x, worldY - m_snapOffset.y};
-  if (shape.kind == ShapeKind::Line) {
-    shape = StretchLine(shape, pen, toleranceRad);
-  } else if (!ResizeAroundCenter(shape, m_snapAnchor, pen, toleranceRad)) {
-    return;
-  }
-  // Put back any move made with MoveSnappedShape
-  TranslateShape(shape, m_snapOffset.x, m_snapOffset.y);
-  m_snapShape = std::move(shape);
-  RedrawSnappedShape();
+  m_snapPen = {worldX, worldY};
+  ReshapeSnappedShape();
 }
 
 // Slides the whole shape, keeping its size and angle. Distances are in world mm.
 void InkEngine::MoveSnappedShape(double dxMm, double dyMm) {
   if (!m_isSnapped || m_snapShape.kind == ShapeKind::None) return;
   m_snapOffset = {m_snapOffset.x + dxMm, m_snapOffset.y + dyMm};
-  TranslateShape(m_snapShape, dxMm, dyMm);
-  RedrawSnappedShape();
+  ReshapeSnappedShape();
 }
 
-// Rebuilds the outline after the shape changed
-void InkEngine::RedrawSnappedShape() {
+// Always starts from the shape as it snapped, so errors don't pile up, and a shape that the app
+// lined up with something can still be pulled away from it.
+void InkEngine::ReshapeSnappedShape() {
+  ShapeDefinition shape = m_snapBase;
+  if (m_snapAdjusting) {
+    // m_snapBase is where the shape was before any move, so take the move off the pen as well
+    const Point2D pen{m_snapPen.x - m_snapOffset.x, m_snapPen.y - m_snapOffset.y};
+    if (shape.kind == ShapeKind::Line) {
+      shape = StretchLine(shape, pen);
+    } else if (!ResizeAroundCenter(shape, m_snapAnchor, pen)) {
+      return;
+    }
+  }
+  // Put back any move made with MoveSnappedShape
+  TranslateShape(shape, m_snapOffset.x, m_snapOffset.y);
+
+  if (m_adjustShape) {
+    ShapeDrag drag{m_snapBase, m_snapAnchor, m_snapPen};
+    TranslateShape(drag.start, m_snapOffset.x, m_snapOffset.y);
+    m_adjustShape(drag, shape);
+  }
+  m_snapShape = std::move(shape);
+
+  // Its new outline
   const std::vector<StrokePoint> outline =
       BuildShapeStroke(m_snapShape, m_snapRadius, kDefaultOutlineToleranceMm);
   m_liveModeledPoints.assign(outline.begin(), outline.end());

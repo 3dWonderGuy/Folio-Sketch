@@ -15,6 +15,7 @@ pen / finger / mouse -> Input -> Tool -> Page -> Screen -> display
 | `main.cpp` | Opens the window and runs the loop |
 | `app` | Holds the parts below and connects them |
 | `input` | Decides who is touching: the pen and mouse use the tool, two fingers move and zoom |
+| `input_settings.hpp` | What can be tuned about the pen before the library gets its samples |
 | `view.hpp` | Turns pixels into millimeters on the page, and back |
 | `tools/` | What the pen can do on the page: write, erase, draw shapes and fill |
 | `tabs/` | One file for each thing to inspect: its settings, values, graphs and marks |
