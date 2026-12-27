@@ -10,6 +10,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <iostream>
@@ -21,9 +22,9 @@ namespace {
 constexpr SDL_GPUTextureFormat kLayerFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
 struct CanvasUniforms {
-    float transform[4];
+    float transform[4]; // panX, panY, zoom, soft edge in pixels
     float viewport[2];
-    float pad[2];
+    float thin[2];      // Thinnest line in pixels, and how pale it may get
 };
 static_assert(sizeof(RasterDabInstance) == sizeof(CapsuleInstance), "both share the instance buffer");
 
@@ -32,9 +33,10 @@ struct StampUniforms {
     float material[4]; // (pattern, toothDepth, toothScaleMm, absorbency)
 };
 struct BrushUniforms {
-    float transform[4];
+    float transform[4]; // As above
     float grain[2];
-    float pad[2];
+    float softness;
+    float pad;
 };
 
 constexpr float kUnitQuad[12] = { -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 };
@@ -51,6 +53,10 @@ constexpr Blend kAdd{ SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE,
                       SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDOP_ADD };
 constexpr Blend kUnion{ SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE,
                         SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDOP_MAX };
+
+// What is drawn takes the place of what was there
+constexpr Blend kReplace{ SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO,
+                          SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO, SDL_GPU_BLENDOP_ADD };
 
 struct ShaderCode { ///< One shader in every format it was built in
     std::span<const uint8_t> spirv, msl, dxil;
@@ -125,6 +131,7 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
     SDL_GPUShader* fillFs = Shader(device, FOLIO_SHADER(kFillFrag), fragment, 0);
     SDL_GPUShader* compositeVs = Shader(device, FOLIO_SHADER(kCompositeVert), vertex, 0);
     SDL_GPUShader* compositeFs = Shader(device, FOLIO_SHADER(kCompositeFrag), fragment, 1, 1);
+    SDL_GPUShader* clearFs = Shader(device, FOLIO_SHADER(kClearFrag), fragment, 0);
     SDL_GPUShader* rasterVs = Shader(device, FOLIO_SHADER(kRasterVert), vertex, 2);
     SDL_GPUShader* rasterFs = Shader(device, FOLIO_SHADER(kRasterFrag), fragment, 1);
 
@@ -160,11 +167,14 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
 
     m_capsules = Pipeline(device, capsuleVs, capsuleFs, targetFormat, kOver, capsuleBuffers, capsuleAttributes);
     m_capsulesUnion = Pipeline(device, capsuleVs, capsuleFs, kLayerFormat, kUnion, capsuleBuffers, capsuleAttributes);
+    m_capsulesAdded = Pipeline(device, capsuleVs, capsuleFs, kLayerFormat, kOver, capsuleBuffers, capsuleAttributes);
+    m_clear = Pipeline(device, compositeVs, clearFs, kLayerFormat, kReplace);
     m_fill = Pipeline(device, fillVs, fillFs, targetFormat, kOver, fillBuffers, fillAttributes);
     m_dabs = Pipeline(device, rasterVs, rasterFs, targetFormat, kOver, dabBuffers, dabAttributes);
     const Blend* blends[] = { &kOver, &kMultiply, &kAdd };
     for (int i = 0; i < 3; ++i) m_composite[i] = Pipeline(device, compositeVs, compositeFs, targetFormat, *blends[i]);
-    for (SDL_GPUShader* shader : { capsuleVs, capsuleFs, fillVs, fillFs, compositeVs, compositeFs, rasterVs, rasterFs }) {
+    for (SDL_GPUShader* shader : { capsuleVs, capsuleFs, fillVs, fillFs, compositeVs, compositeFs, clearFs, rasterVs,
+                                   rasterFs }) {
         if (shader) SDL_ReleaseGPUShader(device, shader);
     }
 
@@ -180,7 +190,7 @@ bool SdlGpuInkRenderer::Init(SDL_GPUDevice* device, SDL_GPUTextureFormat targetF
     upload.size = sizeof(kUnitQuad);
     SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device, &upload);
 
-    if (!m_capsules || !m_capsulesUnion || !m_fill || !m_dabs || !m_composite[0] || !m_composite[1] || !m_composite[2] ||
+    if (!m_capsules || !m_capsulesUnion || !m_capsulesAdded || !m_clear || !m_fill || !m_dabs || !m_composite[0] || !m_composite[1] || !m_composite[2] ||
         !m_sampler || !m_quad || !transfer) {
         std::cerr << "[SdlGpuInkRenderer] Init failed: " << SDL_GetError() << std::endl;
         if (transfer) SDL_ReleaseGPUTransferBuffer(device, transfer);
@@ -205,7 +215,7 @@ void SdlGpuInkRenderer::Shutdown() {
     Release(m_instances);
     Release(m_vertices);
     Release(m_indices);
-    for (SDL_GPUGraphicsPipeline** pipeline : { &m_capsules, &m_capsulesUnion, &m_fill, &m_dabs, &m_composite[0],
+    for (SDL_GPUGraphicsPipeline** pipeline : { &m_capsules, &m_capsulesUnion, &m_capsulesAdded, &m_clear, &m_fill, &m_dabs, &m_composite[0],
                                                 &m_composite[1], &m_composite[2] }) {
         if (*pipeline) SDL_ReleaseGPUGraphicsPipeline(m_device, *pipeline);
         *pipeline = nullptr;
@@ -261,6 +271,36 @@ bool SdlGpuInkRenderer::EnsureLayer(uint32_t width, uint32_t height) {
     m_layerW = m_layer ? width : 0;
     m_layerH = m_layer ? height : 0;
     return m_layer != nullptr;
+}
+
+void SdlGpuInkRenderer::SetEdgeStyle(const EdgeStyle& edge) {
+    m_edge.softEdgePx = std::clamp(edge.softEdgePx, 0.5f, 4.0f);
+    m_edge.thinnestPx = std::clamp(edge.thinnestPx, 0.0f, 3.0f);
+    m_edge.palest = std::clamp(edge.palest, 0.0f, 1.0f);
+}
+
+SDL_Rect SdlGpuInkRenderer::FindBox(std::span<const CapsuleInstance> capsules, const CanvasTransform& transform,
+                                    const SDL_Rect& limit) const {
+    float left = capsules.front().pointA.x, right = left;
+    float top = capsules.front().pointA.y, bottom = top;
+    for (const CapsuleInstance& c : capsules) {
+        const float radius = std::max(c.radii.x, c.radii.y);
+        left = std::min({ left, c.pointA.x - radius, c.pointB.x - radius });
+        right = std::max({ right, c.pointA.x + radius, c.pointB.x + radius });
+        top = std::min({ top, c.pointA.y - radius, c.pointB.y - radius });
+        bottom = std::max({ bottom, c.pointA.y + radius, c.pointB.y + radius });
+    }
+    const float margin = m_edge.GetMarginPx();
+    // Never outside the limit, where the numbers could get too large for an int
+    const auto pixel = [&](float mm, float pan, float beside, int from, int size) {
+        return std::clamp(mm * transform.zoom + pan + beside, static_cast<float>(from),
+                          static_cast<float>(from + size));
+    };
+    const int x0 = static_cast<int>(std::floor(pixel(left, transform.panX, -margin, limit.x, limit.w)));
+    const int y0 = static_cast<int>(std::floor(pixel(top, transform.panY, -margin, limit.y, limit.h)));
+    const int x1 = static_cast<int>(std::ceil(pixel(right, transform.panX, margin, limit.x, limit.w)));
+    const int y1 = static_cast<int>(std::ceil(pixel(bottom, transform.panY, margin, limit.y, limit.h)));
+    return { x0, y0, x1 - x0, y1 - y0 };
 }
 
 bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, uint32_t width, uint32_t height,
@@ -322,8 +362,9 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
     SDL_EndGPUCopyPass(copy);
 
     // 2. Draw in order. A layered coat leaves the page, fills the layer, and comes back
-    CanvasUniforms canvas{ { transform.panX, transform.panY, transform.zoom, 0 },
-                           { static_cast<float>(width), static_cast<float>(height) }, {} };
+    CanvasUniforms canvas{ { transform.panX, transform.panY, transform.zoom, m_edge.softEdgePx },
+                           { static_cast<float>(width), static_cast<float>(height) },
+                           { m_edge.thinnestPx, m_edge.palest } };
     SDL_PushGPUVertexUniformData(cmd, 0, &canvas, sizeof(canvas));
 
     SDL_GPURenderPass* page = nullptr;
@@ -354,8 +395,8 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             { m_instances.buffer, static_cast<Uint32>(first * sizeof(CapsuleInstance)) },
         };
         SDL_BindGPUVertexBuffers(pass, 0, bindings, 2);
-        const BrushUniforms uniforms{ { transform.panX, transform.panY, transform.zoom, 0 },
-                                      { brush.grain, brush.grainScale }, {} };
+        const BrushUniforms uniforms{ { transform.panX, transform.panY, transform.zoom, m_edge.softEdgePx },
+                                      { brush.grain, brush.grainScale }, brush.softness, 0 };
         SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
         SDL_DrawGPUPrimitives(pass, 6, static_cast<Uint32>(count), 0, 0);
     };
@@ -384,16 +425,21 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
                 drawCapsules(page, m_capsules, firstCapsule + draw.first, draw.count, draw.brush);
                 continue;
             }
-            if (!EnsureLayer(width, height)) continue;
+            // Only the part with this ink is emptied and put on the page: a word covers little of it
+            const SDL_Rect everything{ 0, 0, static_cast<int>(width), static_cast<int>(height) };
+            const SDL_Rect box = FindBox(batch.capsules.subspan(draw.first, draw.count), transform,
+                                         scissor ? *scissor : everything);
+            if (box.w <= 0 || box.h <= 0 || !EnsureLayer(width, height)) continue;
             closePage();
             SDL_GPUColorTargetInfo info{};
             info.texture = m_layer;
-            info.load_op = SDL_GPU_LOADOP_CLEAR;
+            info.load_op = SDL_GPU_LOADOP_LOAD;
             info.store_op = SDL_GPU_STOREOP_STORE;
-            info.cycle = true;
             SDL_GPURenderPass* layer = SDL_BeginGPURenderPass(cmd, &info, 1, nullptr);
-            if (scissor) SDL_SetGPUScissor(layer, scissor);
-            drawCapsules(layer, m_capsulesUnion, firstCapsule + draw.first, draw.count, draw.brush);
+            SDL_SetGPUScissor(layer, &box);
+            SDL_BindGPUGraphicsPipeline(layer, m_clear);
+            SDL_DrawGPUPrimitives(layer, 3, 1, 0, 0);
+            drawCapsules(layer, draw.brush.addsUp ? m_capsulesAdded : m_capsulesUnion, firstCapsule + draw.first, draw.count, draw.brush);
             SDL_EndGPURenderPass(layer);
 
             openPage();
@@ -404,7 +450,9 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             SDL_BindGPUFragmentSamplers(page, 0, &source, 1);
             const float opacity[4] = { draw.brush.opacity, 0, 0, 0 };
             SDL_PushGPUFragmentUniformData(cmd, 0, opacity, sizeof(opacity));
+            SDL_SetGPUScissor(page, &box);
             SDL_DrawGPUPrimitives(page, 3, 1, 0, 0);
+            SDL_SetGPUScissor(page, scissor ? scissor : &everything);
         }
         firstCapsule += batch.capsules.size();
 
