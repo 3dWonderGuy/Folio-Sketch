@@ -10,7 +10,7 @@
 #include <cmath>
 #include <utility>
 
-#include "core/stroke_collision.hpp"
+#include "core/segment_math.hpp"
 #include "engine/post_processing/curve_smoothing.hpp"
 
 namespace Folio {
@@ -165,84 +165,181 @@ BoundingBox2D GetBounds(const Stroke& stroke, const InkingConfig& settings) {
 
 namespace {
 
-bool SamePlace(const Point2D& a, const Point2D& b) { return a.x == b.x && a.y == b.y; }
+// Where the eraser touched a stroke
+struct TouchedInk {
+  Point2D place;           // The middle of the ink there: the capsule's, not the line's
+  double radiusMm = 0.0;   // Half the thickness of the ink there
+};
 
-// Cuts one circle out of a line and adds what is left to `pieces`. StrokeSlicer finds where to cut.
-// It only knows places and widths, so it gets one segment at a time, and the rest of the pen data
-// is filled in from that segment's two ends. Returns true if anything was removed.
-bool CutCircle(const std::vector<StrokePoint>& points, Point2D center, double radiusMm,
-               std::vector<std::vector<StrokePoint>>& pieces) {
-  const std::vector<Segment1D> segments = InkEngine::BuildHitTestSegments(points);
+double Distance(Point2D a, Point2D b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
-  // A dot is either gone or not
-  if (points.size() == 1) {
-    if (StrokeCollisionEngine::HitTestStroke(segments, center.x, center.y, radiusMm).hit) {
-      return true;
-    }
-    pieces.push_back(points);
-    return false;
+Point2D Between(Point2D a, Point2D b, double t) {
+  return Point2D(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+}
+
+// The spot on the line from `a` to `b` that is nearest to `p`, from 0 (a) to 1 (b)
+double FindNearest(Point2D p, Point2D a, Point2D b) {
+  const double dx = b.x - a.x, dy = b.y - a.y;
+  return NearestOnSegment(p.x - a.x, p.y - a.y, dx, dy, dx * dx + dy * dy);
+}
+
+double DistanceToPath(Point2D p, Point2D from, Point2D to) {
+  return Distance(p, Between(from, to, FindNearest(p, from, to)));
+}
+
+// Finds where the eraser, moving between two places, touches one capsule
+std::optional<TouchedInk> TouchCapsule(const CapsuleInstance& c, Point2D from, Point2D to,
+                                       double eraserMm) {
+  if ((c.colorRgba >> 24) == 0 && (c.colorRgbaEnd >> 24) == 0) return std::nullopt;  // Invisible
+
+  // Most capsules are far away
+  const double reach = eraserMm + std::max(c.radii.x, c.radii.y);
+  if (std::min(from.x, to.x) - reach > std::max(c.pointA.x, c.pointB.x) ||
+      std::max(from.x, to.x) + reach < std::min(c.pointA.x, c.pointB.x) ||
+      std::min(from.y, to.y) - reach > std::max(c.pointA.y, c.pointB.y) ||
+      std::max(from.y, to.y) + reach < std::min(c.pointA.y, c.pointB.y)) {
+    return std::nullopt;
   }
 
-  bool cut = false;
-  std::vector<StrokePoint> piece;  // The unbroken part being collected
-  std::vector<std::vector<Segment1D>> kept;
-  for (size_t i = 0; i < segments.size(); ++i) {
-    const StrokePoint& start = points[i];
-    const StrokePoint& end = points[i + 1];
-    cut |= StrokeSlicer::SliceSegments({segments[i]}, center.x, center.y, radiusMm, kept);
-
-    const double length = std::hypot(end.x - start.x, end.y - start.y);
-    const auto pointAt = [&](const Point2D& place) {
-      if (SamePlace(place, start)) return start;
-      if (SamePlace(place, end)) return end;
-      return PointBetween(start, end, std::hypot(place.x - start.x, place.y - start.y) / length);
-    };
-    for (const std::vector<Segment1D>& run : kept) {
-      // After a gap, a new piece begins
-      if (!piece.empty() && !SamePlace(piece.back(), run.front().p0)) {
-        pieces.push_back(std::move(piece));
-        piece.clear();
-      }
-      if (piece.empty()) piece.push_back(pointAt(run.front().p0));
-      piece.push_back(pointAt(run.back().p1));
+  // The gap between eraser and ink has one lowest spot along the capsule. Close in on it.
+  const Point2D a(c.pointA.x, c.pointA.y), b(c.pointB.x, c.pointB.y);
+  const auto radiusAt = [&](double t) { return c.radii.x + (c.radii.y - c.radii.x) * t; };
+  const auto gapAt = [&](double t) {
+    return DistanceToPath(Between(a, b, t), from, to) - radiusAt(t) - eraserMm;
+  };
+  double low = 0.0, high = 1.0;
+  for (int i = 0; i < 24; ++i) {
+    const double third = (high - low) / 3.0;
+    if (gapAt(low + third) <= gapAt(high - third)) {
+      high -= third;
+    } else {
+      low += third;
     }
   }
-  if (!piece.empty()) pieces.push_back(std::move(piece));
-  return cut;
+  const double t = (low + high) / 2.0;
+  if (gapAt(t) > 0.0) return std::nullopt;
+  return TouchedInk{Between(a, b, t), radiusAt(t)};
+}
+
+// A stretch of a stroke. 2.5 is halfway between its points 2 and 3.
+struct Stretch {
+  double start = 0.0;
+  double end = 0.0;
+};
+
+Point2D PlaceAt(const std::vector<StrokePoint>& points, double at) {
+  const size_t i = std::min(static_cast<size_t>(at), points.size() - 1);
+  if (i + 1 == points.size()) return points[i];
+  return Between(points[i], points[i + 1], at - static_cast<double>(i));
+}
+
+double FindNearestOnLine(const std::vector<StrokePoint>& points, Point2D p) {
+  double nearest = 0.0;
+  double shortest = Distance(p, points[0]);
+  for (size_t i = 0; i + 1 < points.size(); ++i) {
+    const double t = FindNearest(p, points[i], points[i + 1]);
+    const double distance = Distance(p, Between(points[i], points[i + 1], t));
+    if (distance >= shortest) continue;
+    shortest = distance;
+    nearest = static_cast<double>(i) + t;
+  }
+  return nearest;
+}
+
+// The stretch of the line whose ink the eraser removes where it touched `ink`. Ink can lie beside
+// the line, like a shadow or a note, so the eraser is moved over by as much before it cuts the line.
+Stretch FindErased(const std::vector<StrokePoint>& points, const TouchedInk& ink, Point2D from,
+                   Point2D to, double eraserMm) {
+  const double middle = FindNearestOnLine(points, ink.place);
+  const Point2D onLine = PlaceAt(points, middle);
+  const double dx = onLine.x - ink.place.x, dy = onLine.y - ink.place.y;
+  const Point2D start(from.x + dx, from.y + dy), end(to.x + dx, to.y + dy);
+  const double reach = eraserMm + ink.radiusMm;
+  const auto isErased = [&](double at) {
+    return DistanceToPath(PlaceAt(points, at), start, end) <= reach;
+  };
+
+  // Out from the middle, point by point, until the line leaves the eraser
+  const auto findEdge = [&](double inside, double outside) {
+    for (int i = 0; i < 24; ++i) {
+      const double half = (inside + outside) / 2.0;
+      (isErased(half) ? inside : outside) = half;
+    }
+    return inside;
+  };
+  const double last = static_cast<double>(points.size() - 1);
+  Stretch erased{middle, middle};
+  while (erased.start > 0.0) {
+    const double next = std::ceil(erased.start) - 1.0;
+    if (!isErased(next)) {
+      erased.start = findEdge(erased.start, next);
+      break;
+    }
+    erased.start = next;
+  }
+  while (erased.end < last) {
+    const double next = std::floor(erased.end) + 1.0;
+    if (!isErased(next)) {
+      erased.end = findEdge(erased.end, next);
+      break;
+    }
+    erased.end = next;
+  }
+  return erased;
+}
+
+// The points from one spot on the line to another, with all their pen data
+std::vector<StrokePoint> CopyStretch(const std::vector<StrokePoint>& points, Stretch part) {
+  const auto pointAt = [&](double at) {
+    const size_t i = static_cast<size_t>(at);
+    const double t = at - static_cast<double>(i);
+    return t > 0.0 ? PointBetween(points[i], points[i + 1], t) : points[i];
+  };
+  std::vector<StrokePoint> piece = {pointAt(part.start)};
+  for (double at = std::floor(part.start) + 1.0; at < part.end; at += 1.0) {
+    piece.push_back(points[static_cast<size_t>(at)]);
+  }
+  piece.push_back(pointAt(part.end));
+  return piece;
 }
 
 }  // namespace
 
-bool Touches(const Stroke& stroke, Point2D from, Point2D to, double radiusMm) {
-  return StrokeCollisionEngine::HitTestStrokeSwept(InkEngine::BuildHitTestSegments(stroke.points),
-                                                   from, to, radiusMm);
+bool Touches(const Stroke& stroke, Point2D from, Point2D to, double radiusMm,
+             const InkingConfig& settings) {
+  const Ink ink = Draw(stroke, settings);
+  return std::any_of(ink.capsules.begin(), ink.capsules.end(), [&](const CapsuleInstance& c) {
+    return TouchCapsule(c, from, to, radiusMm).has_value();
+  });
 }
 
-std::vector<Stroke> Erase(const Stroke& stroke, Point2D from, Point2D to, double radiusMm) {
-  if (!Touches(stroke, from, to, radiusMm)) return {stroke};
-
-  // Circles along the path, close enough together that the cut has a straight edge
-  const double distance = std::hypot(to.x - from.x, to.y - from.y);
-  const int steps = static_cast<int>(std::ceil(distance / std::max(radiusMm * 0.5, 0.05)));
-  std::vector<std::vector<StrokePoint>> pieces = {stroke.points};
-  bool cut = false;
-  for (int i = 0; i <= steps; ++i) {
-    const double t = steps > 0 ? static_cast<double>(i) / steps : 0.0;
-    const Point2D center(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-    std::vector<std::vector<StrokePoint>> left;
-    for (const std::vector<StrokePoint>& piece : pieces) {
-      cut |= CutCircle(piece, center, radiusMm, left);
-    }
-    pieces = std::move(left);
+std::vector<Stroke> Erase(const Stroke& stroke, Point2D from, Point2D to, double radiusMm,
+                          const InkingConfig& settings) {
+  std::vector<Stretch> erased;
+  for (const CapsuleInstance& c : Draw(stroke, settings).capsules) {
+    const auto ink = TouchCapsule(c, from, to, radiusMm);
+    if (!ink) continue;
+    if (stroke.points.size() == 1) return {};  // A dot is either gone or not
+    erased.push_back(FindErased(stroke.points, *ink, from, to, radiusMm));
   }
-  if (!cut) return {stroke};
+  if (erased.empty()) return {stroke};
 
+  // What is left lies between the erased stretches
+  std::sort(erased.begin(), erased.end(),
+            [](const Stretch& a, const Stretch& b) { return a.start < b.start; });
+  const double last = static_cast<double>(stroke.points.size() - 1);
+  erased.push_back({last, last});
   std::vector<Stroke> result;
-  for (std::vector<StrokePoint>& piece : pieces) {
-    Stroke& part = result.emplace_back();
-    part.brush = stroke.brush;
-    part.points = std::move(piece);
-    part.endTimeSec = stroke.endTimeSec;
+  double start = 0.0;
+  for (const Stretch& gap : erased) {
+    constexpr double kShortest = 1e-6;  // Less than this is only rounding
+    if (gap.start - start > kShortest) {
+      Stroke& part = result.emplace_back();
+      part.brush = stroke.brush;
+      part.points = CopyStretch(stroke.points, {start, gap.start});
+      part.endTimeSec = stroke.endTimeSec;
+    }
+    start = std::max(start, gap.end);
   }
   return result;
 }

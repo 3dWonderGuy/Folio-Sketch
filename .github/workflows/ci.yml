@@ -43,9 +43,17 @@ jobs:
         run: |
           cmake --build build --config Release
 
-      - name: Run Regression Tests
+      # Without the golden tests: their numbers belong to one version of the compiler
+      - name: Run Tests
         run: |
-          ./build/folio_sketch_tests
+          ctest --test-dir build --output-on-failure -E Golden
+
+      # The way an app adds the library: nothing but CMake, and no SDL
+      - name: Build an App That Uses the Library
+        run: |
+          cmake -S test/app -B build-app -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-app
+          ./build-app/app
 
       # It has no window here. It passes if it is still running after 10 seconds (exit code 124).
       - name: Start the Inspector

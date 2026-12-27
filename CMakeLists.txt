@@ -253,30 +253,37 @@ endif()
 # ==============================================================================
 # Vendored Dear ImGui (SDL3 + OpenGL3 backends)
 # ==============================================================================
-set(FOLIO_IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
-add_library(imgui STATIC
-    "${FOLIO_IMGUI_DIR}/imgui.cpp"
-    "${FOLIO_IMGUI_DIR}/imgui_draw.cpp"
-    "${FOLIO_IMGUI_DIR}/imgui_tables.cpp"
-    "${FOLIO_IMGUI_DIR}/imgui_widgets.cpp"
-    "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp"
-    "${FOLIO_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
-)
-target_include_directories(imgui PUBLIC "${FOLIO_IMGUI_DIR}" "${FOLIO_IMGUI_DIR}/backends")
-target_compile_definitions(imgui PUBLIC IMGUI_DEFINE_MATH_OPERATORS)
-if(TARGET SDL3::SDL3)
-    target_link_libraries(imgui PUBLIC SDL3::SDL3)
-endif()
-if(ANDROID)
-    target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
-else()
-    target_sources(imgui PRIVATE "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp")
+if(FOLIO_SKETCH_BUILD_INSPECTOR)  # Nothing else uses it
+    set(FOLIO_IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+    add_library(imgui STATIC
+        "${FOLIO_IMGUI_DIR}/imgui.cpp"
+        "${FOLIO_IMGUI_DIR}/imgui_draw.cpp"
+        "${FOLIO_IMGUI_DIR}/imgui_tables.cpp"
+        "${FOLIO_IMGUI_DIR}/imgui_widgets.cpp"
+        "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp"
+        "${FOLIO_IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
+    )
+    target_include_directories(imgui PUBLIC "${FOLIO_IMGUI_DIR}" "${FOLIO_IMGUI_DIR}/backends")
+    target_compile_definitions(imgui PUBLIC IMGUI_DEFINE_MATH_OPERATORS)
+    if(TARGET SDL3::SDL3)
+        target_link_libraries(imgui PUBLIC SDL3::SDL3)
+    endif()
+    if(ANDROID)
+        target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+    else()
+        target_sources(imgui PRIVATE "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp")
+    endif()
 endif()
 
 # ==============================================================================
 # FolioBackends (Optional Hardware Rendering & Compositor Plugs)
 # ==============================================================================
-add_subdirectory(folio_backends)
+# On computers all of it needs SDL3. An app that wants it adds SDL3 before this library.
+if(TARGET SDL3::SDL3 OR ANDROID OR IOS)
+    add_subdirectory(folio_backends)
+else()
+    message(STATUS "Folio-Sketch: folio_backends is left out, because there is no SDL3::SDL3")
+endif()
 
 # ==============================================================================
 # Regression Tests Target
@@ -301,9 +308,11 @@ if(FOLIO_SKETCH_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
              COMMAND folio_golden_tests "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_values.txt")
 
     # Compiles the integration example, so the public API it uses cannot silently break.
-    add_library(folio_sketch_example OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/examples/clean_host_integration.cpp")
-    target_link_libraries(folio_sketch_example PRIVATE folio_sketch folio_backends)
-    target_include_directories(folio_sketch_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(TARGET folio_backends)
+        add_library(folio_sketch_example OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/examples/clean_host_integration.cpp")
+        target_link_libraries(folio_sketch_example PRIVATE folio_sketch folio_backends)
+        target_include_directories(folio_sketch_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
 endif()
 
 # ==============================================================================
