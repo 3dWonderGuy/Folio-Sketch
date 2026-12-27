@@ -49,6 +49,7 @@ class LiveInk {
             const Folio::Backends::PixelBox& limit, double nowSec);
   // The pen lifted. The next frame must show the stroke.
   void Finish();
+  [[nodiscard]] bool IsDrawing() const { return m_isDrawing; }
 
   // Call it right before every swap
   void BeforeSwap() { m_front.HandOver(); }

@@ -60,6 +60,11 @@ class App {
   void ApplyTheme(bool isDark);
   void ProcessKey(const SDL_KeyboardEvent& key);
 
+  // Puts this ink and the marks of the tab straight on the screen
+  void DrawStraight(const Folio::Ink& ink, double nowSec);
+  // The stroke written that way is on the page now
+  void FinishLiveInk(double nowSec);
+
  public:
   // `scale` is how large the system shows things: 1 on an ordinary screen. `pixelsPerMm` is how
   // large a millimeter on the page is at 100%.

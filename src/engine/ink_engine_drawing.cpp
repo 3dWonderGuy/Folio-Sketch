@@ -240,8 +240,10 @@ void InkEngine::ComputePredictedPoints() const {
 
   const auto& prediction = m_config.prediction;
   if (!prediction.enable || m_liveModeledPoints.empty()) return;
-  // Guess nothing for a slow pen: there is little lag to hide, and the guess would jitter
-  if (prediction.minSpeedMmPerSec > 0.0f && m_modeledSpeedMmPerSec < prediction.minSpeedMmPerSec) {
+  // Guess nothing for a slow pen: there is little lag to hide, and the guess would jitter.
+  // These limits are about the hand, so they are in mm on the screen.
+  if (prediction.minSpeedMmPerSec > 0.0f &&
+      m_modeledSpeedMmPerSec * m_zoomScale < prediction.minSpeedMmPerSec) {
     return;
   }
   if (prediction.suppressOnTurns && IsTurningSharply()) return;
@@ -267,7 +269,7 @@ void InkEngine::ComputePredictedPoints() const {
     const double dt = pen->timestampSec - before.timestampSec;
     const double speed =
         dt > 1e-4 ? std::min<double>(step / dt, m_modeledSpeedMmPerSec) : m_modeledSpeedMmPerSec;
-    reachMm = speed * prediction.durationMs * 0.001 + prediction.extraReachMm;
+    reachMm = speed * prediction.durationMs * 0.001 + prediction.extraReachMm / m_zoomScale;
     // Reach less far where the line bends
     if (prediction.shortenOnTurns) reachMm *= TailShareForTurn();
   }

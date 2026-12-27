@@ -100,7 +100,7 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
   m_capsulesDirty = true;
 
   // Last, give the touch-down to the modeler, which starts its own state for this stroke
-  m_physicsBridge->Reset();
+  m_physicsBridge->Reset(m_zoomScale);
   if (m_physicsBridge->ProcessTouchDown(sample, m_physicsResultsBuffer)) {
     ProcessPhysicsResults(m_physicsResultsBuffer);
   }

@@ -11,6 +11,9 @@
 namespace Inspector {
 namespace {
 
+// For tabs that show only marks, and not the ink that would hide them
+const Folio::Brush kNoBrush;
+
 // On the clock of the pen samples
 double GetNowSec() { return static_cast<double>(SDL_GetTicksNS()) * 1e-9; }
 
@@ -79,27 +82,39 @@ void App::ProcessKey(const SDL_KeyboardEvent& key) {
 
 bool App::DrawLiveInk(double nowSec) {
   m_input.EndLiftedStroke(SDL_GetTicksNS());
-  // Some tabs show only marks, and not the ink that would hide them
-  static const Folio::Brush kNoBrush;
   const Folio::Brush& brush = m_panel.ShowsInk() ? m_pen.GetLiveBrush() : kNoBrush;
   if (&m_panel.GetTool() != &m_pen || !m_liveInk.CanDraw(brush)) return false;
   m_pen.Continue(nowSec);
   // The pen may have lifted and come down again since the last time
-  if (!m_pen.IsShownLive()) m_liveInk.Finish();
+  if (!m_pen.IsShownLive()) FinishLiveInk(nowSec);
   const Folio::Ink* ink = m_pen.MakeLiveInk(nowSec);
   if (!ink) return false;
 
+  const double madeSec = GetNowSec();
+  DrawStraight(*ink, nowSec);
+  m_latency.LiveInkIsDrawn(madeSec, GetNowSec(), m_refreshMs);
+  return true;
+}
+
+void App::DrawStraight(const Folio::Ink& ink, double nowSec) {
   m_live.capsules.clear();
   m_live.coatEnds.clear();
-  if (m_panel.ShowsInk()) m_live = *ink;
+  if (m_panel.ShowsInk()) m_live = ink;
   m_screen.StartLiveMarks(m_live);
   m_panel.DrawMarks(m_screen);
   m_screen.FinishLiveMarks();
+  m_liveInk.Draw(m_screen, m_live, m_panel.ShowsInk() ? m_pen.GetLiveBrush() : kNoBrush,
+                 m_panel.GetPageBox(), nowSec);
+}
 
-  const double madeSec = GetNowSec();
-  m_liveInk.Draw(m_screen, m_live, brush, m_panel.GetPageBox(), nowSec);
-  m_latency.LiveInkIsDrawn(madeSec, GetNowSec(), m_refreshMs);
-  return true;
+// What is on the screen now ends with the guess, which was ahead of where the pen lifted. It would
+// stay until the next frame, so the finished stroke takes its place at once.
+void App::FinishLiveInk(double nowSec) {
+  if (!m_liveInk.IsDrawing()) return;
+  if (const auto finished = m_pen.GetFinished()) {
+    DrawStraight(m_playback.Draw(finished->stroke, nowSec, m_pen.GetSettings()), nowSec);
+  }
+  m_liveInk.Finish();
 }
 
 Pace App::Frame(double nowSec) {
@@ -108,7 +123,7 @@ Pace App::Frame(double nowSec) {
   const Stopwatch watch;
   const bool isWaiting = m_pen.Continue(nowSec);
   if (!m_pen.IsShownLive()) {
-    m_liveInk.Finish();
+    FinishLiveInk(nowSec);
     if (!m_input.IsToolInUse()) m_liveInk.Prepare();
   }
   ImGui::NewFrame();

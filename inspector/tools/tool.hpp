@@ -20,6 +20,10 @@ class Tool {
   virtual void Up() = 0;
   virtual void Cancel() = 0;  // As if the gesture never happened
 
+  // The pen lifted, but may come back in a moment. Then follows Return and more Moves, or Up.
+  virtual void Lift() {}
+  virtual void Return() {}
+
   // What to show on top of the page. `pointer` is where the pen or mouse is, also when it is up.
   virtual void Draw(Screen& screen, Folio::Point2D pointer, double nowSec) = 0;
 };

@@ -54,6 +54,7 @@ void Input::EndLiftedStroke(Uint64 nowNs) {
 // The pen reports its place above the glass too, so the gap gets the path it really took
 void Input::GoOnAfterLift(Uint64 timeNs) {
   m_isLifted = false;
+  m_tool->Return();
   for (const Folio::StylusInputPoint& sample : m_whileLifted) m_tool->Move(sample);
   Continue(Device::Pen, timeNs);
 }
@@ -182,6 +183,7 @@ void Input::ProcessPen(const SDL_Event& event, Tool& tool) {
       m_liftedNs = event.ptouch.timestamp;
       m_liftedPressure = m_writingPressure;
       m_whileLifted.clear();
+      m_tool->Lift();
       break;
   }
 }

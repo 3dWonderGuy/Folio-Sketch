@@ -968,6 +968,45 @@ int main() {
         std::cout << "  ✓ Stars: uneven ones become perfect." << std::endl;
     }
 
+    // The same movement of the hand gives the same line on the screen at every zoom. Zoomed in, the
+    // engine once took the tiny steps on the page for a resting pen, and the ink lagged behind.
+    {
+        const auto write = [](float zoom) {
+            Folio::InkEngine engine;
+            const auto sampleAt = [&](int i) {
+                Folio::StylusInputPoint sample{};
+                sample.x = (20.0 + i * 0.15) / zoom;
+                sample.y = (20.0 + 4.0 * std::sin(i * 0.05)) / zoom;
+                sample.pressure = 0.5f;
+                sample.timestampSec = 1.0 + i * 0.004;
+                return sample;
+            };
+            Folio::Brush brush;
+            brush.widthMm = 0.8f / zoom;
+            engine.BeginStroke(sampleAt(0), brush, zoom);
+            for (int i = 1; i < 200; ++i) {
+                const auto sample = sampleAt(i);
+                engine.IngestSamples({&sample, 1});
+            }
+            std::pair result{engine.GetLiveModeledPoints(), engine.GetPredictedPoints()};
+            for (auto* points : {&result.first, &result.second}) {
+                for (auto& point : *points) { point.x *= zoom; point.y *= zoom; }
+            }
+            return result;
+        };
+        const auto [usual, usualTail] = write(1.0f);
+        assert(usualTail.size() > 1);
+        for (const float zoom : {0.05f, 0.35f, 8.0f, 50.0f}) {
+            const auto [line, tail] = write(zoom);
+            assert(line.size() == usual.size() && tail.size() == usualTail.size());
+            for (size_t i = 0; i < line.size(); ++i) {
+                assert(std::hypot(line[i].x - usual[i].x, line[i].y - usual[i].y) < 0.01);
+            }
+            assert(std::hypot(tail.back().x - usualTail.back().x, tail.back().y - usualTail.back().y) < 0.05);
+        }
+        std::cout << "  ✓ Zoom: writing is the same at every zoom." << std::endl;
+    }
+
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;
     return 0;
 }

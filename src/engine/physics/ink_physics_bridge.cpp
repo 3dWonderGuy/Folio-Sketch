@@ -16,11 +16,12 @@ namespace sm = ink::stroke_model;
 namespace {
 
 // Our pen sample as the modeler's input. We keep tilt along x and y; the modeler wants how far
-// the pen leans (0 upright to pi/2 flat) and which way (0 to 2 pi).
-sm::Input ToModelerInput(sm::Input::EventType type, const StylusInputPoint& pt) {
+// the pen leans (0 upright to pi/2 flat) and which way (0 to 2 pi). The zoom turns mm on the page
+// into mm on the screen.
+sm::Input ToModelerInput(sm::Input::EventType type, const StylusInputPoint& pt, float zoom) {
   sm::Input input;
   input.event_type = type;
-  input.position = {static_cast<float>(pt.x), static_cast<float>(pt.y)};
+  input.position = {static_cast<float>(pt.x * zoom), static_cast<float>(pt.y * zoom)};
   input.time = sm::Time(pt.timestampSec);
   input.pressure = pt.pressure;
 
@@ -122,11 +123,22 @@ void SetPrediction(const InkingConfig& config, sm::StrokeModelParams& params) {
   params.prediction_params = kalman;
 }
 
+// The other way: the modeler's results from mm on the screen to mm on the page
+void ToPage(float zoom, std::vector<sm::Result>& results) {
+  for (sm::Result& r : results) {
+    r.position = r.position / zoom;
+    r.velocity = r.velocity / zoom;
+    r.acceleration = r.acceleration / zoom;
+  }
+}
+
 // Runs one sample through the modeler
 bool Update(sm::StrokeModeler& modeler, sm::Input::EventType type, const StylusInputPoint& pt,
-            std::vector<sm::Result>& outResults) {
+            float zoom, std::vector<sm::Result>& outResults) {
   outResults.clear();
-  return modeler.Update(ToModelerInput(type, pt), outResults).ok();
+  const bool isDone = modeler.Update(ToModelerInput(type, pt, zoom), outResults).ok();
+  ToPage(zoom, outResults);
+  return isDone;
 }
 
 }  // namespace
@@ -157,28 +169,33 @@ void InkPhysicsBridge::UpdateConfig(const InkingConfig& config) {
 }
 
 // Fails only before the first UpdateConfig, and then there is nothing to forget
-void InkPhysicsBridge::Reset() { (void)m_modeler->Reset(); }
+void InkPhysicsBridge::Reset(float zoom) {
+  m_zoom = zoom;
+  (void)m_modeler->Reset();
+}
 
 // Down, move and up differ only in the event type.
 bool InkPhysicsBridge::ProcessTouchDown(const StylusInputPoint& pt,
                                         std::vector<sm::Result>& outResults) {
-  return Update(*m_modeler, sm::Input::EventType::kDown, pt, outResults);
+  return Update(*m_modeler, sm::Input::EventType::kDown, pt, m_zoom, outResults);
 }
 
 bool InkPhysicsBridge::ProcessMotion(const StylusInputPoint& pt,
                                      std::vector<sm::Result>& outResults) {
-  return Update(*m_modeler, sm::Input::EventType::kMove, pt, outResults);
+  return Update(*m_modeler, sm::Input::EventType::kMove, pt, m_zoom, outResults);
 }
 
 bool InkPhysicsBridge::ProcessTouchUp(const StylusInputPoint& pt,
                                       std::vector<sm::Result>& outResults) {
-  return Update(*m_modeler, sm::Input::EventType::kUp, pt, outResults);
+  return Update(*m_modeler, sm::Input::EventType::kUp, pt, m_zoom, outResults);
 }
 
 // The modeler works on a copy of its state, so asking does not disturb the stroke.
 bool InkPhysicsBridge::Predict(std::vector<sm::Result>& outPredictions) {
   outPredictions.clear();
-  return m_modeler->Predict(outPredictions).ok() && !outPredictions.empty();
+  const bool isDone = m_modeler->Predict(outPredictions).ok();
+  ToPage(m_zoom, outPredictions);
+  return isDone && !outPredictions.empty();
 }
 
 }  // namespace Folio

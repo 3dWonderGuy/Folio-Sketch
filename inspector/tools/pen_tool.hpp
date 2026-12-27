@@ -4,6 +4,7 @@
 #define FOLIO_INSPECTOR_PEN_TOOL_HPP_
 
 #include <deque>
+#include <memory>
 #include <vector>
 
 #include "folio_sketch.hpp"
@@ -37,7 +38,7 @@ class PenTool : public Tool {
 
   // What the pen did, on its way to the library. Held back by the simulated latency.
   struct Action {
-    enum class Kind { Down, Move, Up } kind;
+    enum class Kind { Down, Move, Lift, Return, Up } kind;
     Folio::StylusInputPoint sample;
     float zoom = 1.0f;
   };
@@ -51,13 +52,17 @@ class PenTool : public Tool {
   Recording m_recording;
   std::deque<Recording> m_others;  // Of earlier strokes, for when undo brings them back
   bool m_redrawLast = true;        // When a setting or the brush changes
-  bool m_isShownLive = false;      // See DrawLive
+  bool m_isShownLive = false;      // See MakeLiveInk
+  bool m_isLifted = false;         // Finished, but the pen may still come back
 
   void Send(const Action& action);  // Now, or later if there is simulated latency
   void Do(const Action& action);
   void StartStroke(const Folio::StylusInputPoint& sample, float zoom);
   void ContinueStroke(const Folio::StylusInputPoint& sample);
-  void FinishStroke();
+  void FinishStroke();  // On the page, but the change is still open
+  void LiftPen();
+  void ReturnPen();  // Goes on with the stroke that LiftPen finished
+  void OpenPage();   // For the change that the stroke makes
 
   void RecordProgress();                     // For the marks and graphs
   const Folio::Ink& MakeInk(double nowSec);  // Of the stroke being written
@@ -111,6 +116,8 @@ class PenTool : public Tool {
   // Whether a stroke is being written, and is shown that way. With simulated latency it goes on for
   // a while after the real pen has lifted.
   [[nodiscard]] bool IsShownLive() const { return m_isShownLive && m_pen.IsDown(); }
+  // The stroke that was written last, once it is on the page. Null while writing.
+  [[nodiscard]] std::shared_ptr<const PageStroke> GetFinished() const;
   // The brush of the stroke being written
   [[nodiscard]] const Folio::Brush& GetLiveBrush() const { return m_recording.brush; }
 
@@ -119,6 +126,8 @@ class PenTool : public Tool {
   void Move(const Folio::StylusInputPoint& sample) override;
   void Up() override;
   void Cancel() override;
+  void Lift() override;
+  void Return() override;
   void Draw(Screen& screen, Folio::Point2D pointer, double nowSec) override;
 };
 

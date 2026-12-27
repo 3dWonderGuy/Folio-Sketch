@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
 #include <vector>
 
@@ -39,9 +40,31 @@ struct CoatDraw {
   return IsSeeThrough(brush) || brush.blend != CoatBlendMode::Normal;
 }
 
+// Whether all of it has the same color. How see-through it is may differ: the guessed ink at the
+// tip of a live stroke fades out, and on the layer the stronger of two pieces wins anyway.
 [[nodiscard]] inline bool IsOneColor(std::span<const CapsuleInstance> capsules) noexcept {
+  const auto alphaOf = [](uint32_t color) { return static_cast<int>(color >> 24); };
+  if (capsules.empty()) return true;
+  // The most solid one says the most about the color
+  const uint32_t solid = std::max_element(capsules.begin(), capsules.end(),
+                                          [&](const CapsuleInstance& a, const CapsuleInstance& b) {
+                                            return alphaOf(a.colorRgba) < alphaOf(b.colorRgba);
+                                          })
+                             ->colorRgba;
+
+  const auto isSame = [&](uint32_t color) {
+    if (color == solid) return true;  // Nearly always
+    // Red, green and blue were multiplied by alpha and rounded, so undo that and allow for it
+    const int alpha = alphaOf(color), solidAlpha = alphaOf(solid);
+    for (int shift = 0; shift < 24; shift += 8) {
+      const int part = static_cast<int>(color >> shift & 0xFF);
+      const int solidPart = static_cast<int>(solid >> shift & 0xFF);
+      if (std::abs(part * solidAlpha - solidPart * alpha) > alpha + solidAlpha) return false;
+    }
+    return true;
+  };
   return std::all_of(capsules.begin(), capsules.end(), [&](const CapsuleInstance& c) {
-    return c.colorRgba == capsules.front().colorRgba && c.colorRgbaEnd == c.colorRgba;
+    return isSame(c.colorRgba) && isSame(c.colorRgbaEnd);
   });
 }
 

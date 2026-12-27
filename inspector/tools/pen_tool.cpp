@@ -81,6 +81,10 @@ void PenTool::Move(const Folio::StylusInputPoint& sample) {
 
 void PenTool::Up() { Send({Action::Kind::Up, m_lastSample}); }
 
+void PenTool::Lift() { Send({Action::Kind::Lift, m_lastSample}); }
+
+void PenTool::Return() { Send({Action::Kind::Return, m_lastSample}); }
+
 void PenTool::Send(const Action& action) {
   if (m_latencyMs <= 0.0f && m_waiting.empty())
     Do(action);
@@ -115,15 +119,27 @@ void PenTool::Do(const Action& action) {
     case Action::Kind::Move:
       ContinueStroke(action.sample);
       break;
+    case Action::Kind::Lift:
+      LiftPen();
+      break;
+    case Action::Kind::Return:
+      if (m_isLifted) ReturnPen();
+      break;
     case Action::Kind::Up:
-      FinishStroke();
+      if (!m_isLifted) FinishStroke();
+      m_isLifted = false;
+      m_page.Commit();
       break;
   }
 }
 
-void PenTool::StartStroke(const Folio::StylusInputPoint& sample, float zoom) {
+void PenTool::OpenPage() {
   m_page.Begin();
   if (m_keepsOneStroke) m_page.RemoveAll();
+}
+
+void PenTool::StartStroke(const Folio::StylusInputPoint& sample, float zoom) {
+  OpenPage();
 
   constexpr size_t kMostOthers = 100;
   std::erase_if(m_others, [](const Recording& r) { return r.onPage.expired(); });
@@ -176,12 +192,36 @@ void PenTool::FinishStroke() {
     return;
   }
   m_page.Add(std::move(stroke), m_recording.smoothed.size());
-  m_page.Commit();
   m_recording.onPage = m_page.GetStrokes().back();
+}
+
+// The stroke is finished right away. If it waited for the pen to come back, the guess at its end
+// would become too old and go away, and then the end would come back: a flicker after every flick.
+void PenTool::LiftPen() {
+  if (m_pen.GetEngine().IsStrokeSnapped()) return;  // A shape has no guess, and can wait
+  FinishStroke();
+  m_isLifted = true;
+}
+
+// Rare, so it may cost more: the stroke is taken off the page and made again from its samples.
+void PenTool::ReturnPen() {
+  m_isLifted = false;
+  m_page.Cancel();
+  OpenPage();
+  m_recording.onPage.reset();
+  m_recording.isWriting = true;
+  m_isShownLive = false;
+  m_pen.Down(m_recording.samples.front(), m_recording.brush, m_recording.zoom);
+  m_pen.Move(std::span(m_recording.samples).subspan(1));
+}
+
+std::shared_ptr<const PageStroke> PenTool::GetFinished() const {
+  return m_recording.isWriting ? nullptr : m_recording.onPage.lock();
 }
 
 void PenTool::Cancel() {
   m_waiting.clear();
+  m_isLifted = false;
   m_pen.Cancel();
   m_page.Cancel();
   m_recording = {};

@@ -39,7 +39,8 @@ bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out)
 
   // A limit of 0 turns this off: every sample is passed on with its real timing
   if (limit > 0.0) {
-    if (std::hypot(pt.x - m_restX, pt.y - m_restY) < m_config.physics.restRadiusMm) {
+    // On the screen: zoomed in, a normal movement is tiny on the page, but it is no rest
+    if (std::hypot(pt.x - m_restX, pt.y - m_restY) * m_zoomScale < m_config.physics.restRadiusMm) {
       // Still resting: pass on only what is left of the allowance
       step = std::clamp(limit - m_restUsedSec, 0.0, step);
       feed = step > 1e-6;
@@ -124,7 +125,8 @@ void InkEngine::UpdateTurnAngle(const sm::Result& res) {
   if (m_liveModeledPoints.empty()) return;
   const float dx = static_cast<float>(res.position.x - m_liveModeledPoints.back().x);
   const float dy = static_cast<float>(res.position.y - m_liveModeledPoints.back().y);
-  if (std::hypot(dx, dy) <= 0.03f) return;  // Too short a step to tell a direction from jitter
+  // Too short a step on the screen to tell a direction from jitter
+  if (std::hypot(dx, dy) * m_zoomScale <= 0.03f) return;
 
   // Direction of this step, in radians
   const float heading = std::atan2(dy, dx);

@@ -56,7 +56,7 @@ struct EdgeStyle {
   float softEdgePx = 2.0f;
   // Ink is never drawn thinner than this, 0 to 3. A thinner line would hit some pixels and miss
   // others, and look broken. 0 always draws the true width.
-  float thinnestPx = 1.0f;
+  float thinnestPx = 2.5f;
   // Such a line gets paler instead, down to this share of its opacity, 0 to 1. 1 never gets paler,
   // which makes a page full of writing dark when it is zoomed far out.
   float palest = 0.55f;

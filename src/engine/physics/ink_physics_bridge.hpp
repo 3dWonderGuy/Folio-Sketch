@@ -23,9 +23,13 @@ struct Result;
 namespace Folio {
 
 // Wraps one stroke modeler. InkEngine owns one and calls it for every pen sample.
+//
+// Samples and results are in mm on the page, but the modeler itself works in mm on the screen. So
+// its limits on speed and distance fit the hand, and writing feels the same at every zoom.
 class InkPhysicsBridge {
  private:
   std::unique_ptr<ink::stroke_model::StrokeModeler> m_modeler;  // Google's modeler, never null
+  float m_zoom = 1.0f;  // Of this stroke: mm on the screen to a mm on the page
 
  public:
   InkPhysicsBridge();
@@ -39,8 +43,9 @@ class InkPhysicsBridge {
   // between strokes. If the modeler rejects them, it is set up again with its simplest predictor.
   void UpdateConfig(const InkingConfig& config);
 
-  // Forgets the last stroke and keeps the settings. Call before each new stroke.
-  void Reset();
+  // Forgets the last stroke and keeps the settings. Call before each new stroke, with the zoom it
+  // is written at (above 0).
+  void Reset(float zoom);
 
   // Pen down, pen moved, pen lifted. Each replaces outResults with the smoothed points that the
   // sample produced, which may be none or several. False if the modeler refused the sample, for
