@@ -444,7 +444,8 @@ class InkEngine {
                                                  bool isClosedShape = false);
 
   // The same with the colors of the brush, for SVG and PDF: layers of plain colors, bottom first.
-  // Brush::opacity is not in them; apply it to all layers together. Paper grain is not included.
+  // Brush::opacity is not in them; apply it to all layers together. Paper grain
+  // becomes an even, lighter tone.
   [[nodiscard]] static std::vector<OutlineLayer> BuildBrushOutlineLayers(
       std::span<const StrokePoint> points, const Brush& brush, const InkingConfig* config = nullptr,
       CapType capType = CapType::Round, bool isClosedShape = false);

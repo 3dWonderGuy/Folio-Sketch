@@ -8,6 +8,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "engine/brush/brush_serialization.hpp"
 #include "engine/physics/ink_stroke_finisher.hpp"
 #include "engine/post_processing/shape_recognizer.hpp"
+#include "engine/post_processing/stroke_post_processor.hpp"
 #include "pipelines/vector/ink_generator.hpp"
 
 namespace Folio {
@@ -38,15 +40,13 @@ std::vector<CapsuleInstance> SettledBrushCapsules(std::span<const StrokePoint> p
   return capsules;
 }
 
-// A dashed or dotted line
-bool IsBroken(const Brush& brush) {
-  return brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
-}
-
 // True if the outline is simply the edge of the line, which is smaller and smoother than the
-// outline of every piece of ink
+// outline of every piece of ink. Not for a dashed or dotted line: outlining its pieces puts every
+// dash where it is on the screen.
 bool HasCleanEdge(const Brush& brush) {
-  return IsBroken(brush) || (InkEngine::IsPlainPen(brush) && !brush.emitsSnow);
+  const bool isBroken =
+      brush.pattern != StrokePattern::Solid && brush.pattern != StrokePattern::Custom;
+  return !isBroken && InkEngine::IsPlainPen(brush) && !brush.emitsSnow;
 }
 
 bool IsInvisible(const CapsuleInstance& c) {
@@ -58,7 +58,9 @@ bool IsInvisible(const CapsuleInstance& c) {
 // overlap they join instead of cancelling out.
 void AddOutline(InkPath& path, std::span<const CapsuleInstance> capsules, double toleranceMm) {
   const auto continues = [](const CapsuleInstance& a, const CapsuleInstance& b) {
-    return a.pointB.x == b.pointA.x && a.pointB.y == b.pointA.y && a.radii.y == b.radii.x;
+    constexpr float kSame = 1e-4f;  // mm. A dash may be off by a rounding error.
+    return std::abs(a.pointB.x - b.pointA.x) < kSame && std::abs(a.pointB.y - b.pointA.y) < kSame &&
+           std::abs(a.radii.y - b.radii.x) < kSame;
   };
   std::vector<StrokePoint> line;
   for (size_t i = 0; i < capsules.size(); ++i) {
@@ -85,13 +87,20 @@ ColorRgba MiddleColor(const CapsuleInstance& c) {
   return {full(0), full(8), full(16), static_cast<uint8_t>(alpha + 0.5f)};
 }
 
+// Paper grain leaves holes in the ink, far too many to outline. The export has an even tone
+// instead, as dark as the ink with its holes is on average. `grain` is how empty a hole is, 0 to 1.
+constexpr float kHoleShare = 0.55f;  // How much of the paper is a hole
+float ToneWithHoles(float tone, float toneInHole) {
+  return tone + (toneInHole - tone) * kHoleShare;
+}
+
 // Adds one coat, which may change color and opacity along the way, as layers of plain colors.
 //
 // On screen a see-through coat does not get darker where it overlaps itself. A layer keeps that,
 // because its opacity applies to the layer as a whole. Where the opacity changes along the stroke
 // (a pencil pressed harder), the coat becomes a few layers on top of each other: the first has all
 // of it, the next only what is darker than that, and so on.
-void AddCoatLayers(std::span<const CapsuleInstance> capsules, CoatBlendMode blend,
+void AddCoatLayers(std::span<const CapsuleInstance> capsules, CoatBlendMode blend, float grain,
                    double toleranceMm, std::vector<OutlineLayer>& layers) {
   constexpr int kMostSteps = 6;     // Of opacity
   constexpr int kSmallestStep = 6;  // Out of 255. Smaller differences do not show.
@@ -122,10 +131,11 @@ void AddCoatLayers(std::span<const CapsuleInstance> capsules, CoatBlendMode blen
   float below = 0.0f;  // The opacity that the layers so far add up to
   for (int step = 0; step < steps; ++step) {
     // The middle of this step, and what this layer has to add to reach it
-    const float wanted = (static_cast<float>(lightest) + static_cast<float>(range) *
-                                                             (static_cast<float>(step) + 0.5f) /
-                                                             static_cast<float>(steps)) /
-                         255.0f;
+    const float tone = (static_cast<float>(lightest) + static_cast<float>(range) *
+                                                           (static_cast<float>(step) + 0.5f) /
+                                                           static_cast<float>(steps)) /
+                       255.0f;
+    const float wanted = ToneWithHoles(tone, tone * (1.0f - grain));
     OutlineLayer layer;
     layer.opacity = below < 1.0f ? (wanted - below) / (1.0f - below) : 0.0f;
     layer.blend = blend;
@@ -148,6 +158,168 @@ void AddCoatLayers(std::span<const CapsuleInstance> capsules, CoatBlendMode blen
       first = end;
     }
     layers.push_back(std::move(layer));
+  }
+}
+
+// How dark the lead of a pencil makes the paper, measured at points in rows and columns. Its many
+// faint touches add up where they overlap, so no single one says how dark it gets.
+class LeadTones {
+ private:
+  double m_left = 0.0, m_top = 0.0;  // Where the first point is, mm
+  double m_cell = 0.0;               // From one point to the next, mm
+  int m_columns = 0, m_rows = 0;
+  std::vector<float> m_tones;  // Row by row, 0 is clean paper and 1 is solid
+
+  [[nodiscard]] float At(int x, int y) const {
+    return m_tones[static_cast<size_t>(y) * static_cast<size_t>(m_columns) +
+                   static_cast<size_t>(x)];
+  }
+
+  // The touches at each point, as an amount of graphite that can be added up
+  void AddTouch(const CapsuleInstance& c, float softEdge) {
+    const float reach = std::max(c.radii.x, c.radii.y);
+    const auto column = [&](float x) { return static_cast<int>((x - m_left) / m_cell); };
+    const auto row = [&](float y) { return static_cast<int>((y - m_top) / m_cell); };
+    const float dx = c.pointB.x - c.pointA.x, dy = c.pointB.y - c.pointA.y;
+    const float lengthSquared = dx * dx + dy * dy;
+    const float startAlpha = static_cast<float>(c.colorRgba >> 24) / 255.0f;
+    const float endAlpha = static_cast<float>(c.colorRgbaEnd >> 24) / 255.0f;
+    for (int y = row(std::min(c.pointA.y, c.pointB.y) - reach);
+         y <= row(std::max(c.pointA.y, c.pointB.y) + reach) + 1; ++y) {
+      for (int x = column(std::min(c.pointA.x, c.pointB.x) - reach);
+           x <= column(std::max(c.pointA.x, c.pointB.x) + reach) + 1; ++x) {
+        const float px = static_cast<float>(m_left + x * m_cell) - c.pointA.x;
+        const float py = static_cast<float>(m_top + y * m_cell) - c.pointA.y;
+        const float t = lengthSquared > 0.0f
+                            ? std::clamp((px * dx + py * dy) / lengthSquared, 0.0f, 1.0f)
+                            : 0.0f;
+        const float radius = c.radii.x + (c.radii.y - c.radii.x) * t;
+        const float inside = radius - std::hypot(px - t * dx, py - t * dy);
+        if (inside <= 0.0f) continue;
+        // The lead presses less toward its edge
+        const float press = std::min(inside / std::max(radius * softEdge, 1e-4f), 1.0f);
+        const float alpha = (startAlpha + (endAlpha - startAlpha) * t) * press;
+        m_tones[static_cast<size_t>(y) * static_cast<size_t>(m_columns) + static_cast<size_t>(x)] -=
+            std::log(1.0f - std::min(alpha, 0.99f));
+      }
+    }
+  }
+
+ public:
+  LeadTones(std::span<const CapsuleInstance> touches, const PencilLead& lead, float grain,
+            float widthMm) {
+    double right = -1e30, bottom = -1e30;
+    m_left = m_top = 1e30;
+    for (const CapsuleInstance& c : touches) {
+      const double reach = std::max(c.radii.x, c.radii.y);
+      m_left = std::min(m_left, std::min(c.pointA.x, c.pointB.x) - reach);
+      m_top = std::min(m_top, std::min(c.pointA.y, c.pointB.y) - reach);
+      right = std::max(right, std::max(c.pointA.x, c.pointB.x) + reach);
+      bottom = std::max(bottom, std::max(c.pointA.y, c.pointB.y) + reach);
+    }
+    // Fine enough for the shape of the line, but never more points than this
+    constexpr double kMostPoints = 1e6;
+    m_cell = std::max(widthMm / 12.0, std::sqrt((right - m_left) * (bottom - m_top) / kMostPoints));
+    // Clean paper all around, so that every outline closes
+    m_left -= 2.0 * m_cell;
+    m_top -= 2.0 * m_cell;
+    m_columns = static_cast<int>((right - m_left) / m_cell) + 4;
+    m_rows = static_cast<int>((bottom - m_top) / m_cell) + 4;
+    m_tones.assign(static_cast<size_t>(m_columns) * static_cast<size_t>(m_rows), 0.0f);
+
+    for (const CapsuleInstance& c : touches) AddTouch(c, lead.GetSoftEdge());
+    // More graphite makes less and less difference, and a hole in the paper takes little of it
+    const float inHole = 1.0f - std::min(grain * lead.GetHoles(), 1.0f);
+    for (float& amount : m_tones) {
+      amount = lead.GetDarkest() *
+               ToneWithHoles(1.0f - std::exp(-amount), 1.0f - std::exp(-amount * inHole));
+    }
+  }
+
+  [[nodiscard]] float GetDarkest() const {
+    return *std::max_element(m_tones.begin(), m_tones.end());
+  }
+
+  // The outline of everything that is darker than `tone`
+  [[nodiscard]] InkPath Outline(float tone, double toleranceMm) const {
+    // Between four neighboring points the outline is a straight line from one side to another. A
+    // side has a number, so that the lines of all these squares can be joined up.
+    std::unordered_map<int, int> next;  // From where a line starts to where it ends
+    constexpr int kCornerX[] = {0, 1, 1, 0}, kCornerY[] = {0, 0, 1, 1};
+    // A side is above or left of a point: twice the number of that point, and one more for left
+    const auto side = [&](int x, int y, int which) {
+      const int point = (y + (which == 2)) * m_columns + x + (which == 1);
+      return 2 * point + (which == 1 || which == 3);
+    };
+    for (int y = 0; y + 1 < m_rows; ++y) {
+      for (int x = 0; x + 1 < m_columns; ++x) {
+        const auto isDark = [&](int i) {
+          return At(x + kCornerX[i & 3], y + kCornerY[i & 3]) > tone;
+        };
+        // Going around the square: from each side where the dark ends, back to where it began
+        for (int i = 0; i < 4; ++i) {
+          if (!isDark(i) || isDark(i + 1)) continue;
+          int began = i + 3;
+          while (isDark(began)) --began;
+          next[side(x, y, i)] = side(x, y, began & 3);
+        }
+      }
+    }
+
+    // Where on that side the tone is exactly this one
+    const auto place = [&](int number) {
+      const int x = number / 2 % m_columns, y = number / 2 / m_columns;
+      const bool goesDown = number % 2 == 1;
+      const float a = At(x, y), b = At(x + !goesDown, y + goesDown);
+      const double share = (tone - a) / (b - a);
+      return Point2D{m_left + (x + (goesDown ? 0.0 : share)) * m_cell,
+                     m_top + (y + (goesDown ? share : 0.0)) * m_cell};
+    };
+    InkPath path;
+    while (!next.empty()) {
+      std::vector<StrokePoint> loop;
+      for (auto at = next.begin(); at != next.end();) {
+        const Point2D point = place(at->first);
+        loop.emplace_back(point.x, point.y, 1.0f);
+        const int end = at->second;
+        next.erase(at);
+        at = next.find(end);
+      }
+      // Most of these points lie on a straight line, or nearly
+      loop = StrokePostProcessor::Simplify(
+          loop, static_cast<float>(std::max(toleranceMm, 0.1 * m_cell)), 90.0f, 1.0f);
+      if (loop.size() < 3) continue;
+      path.moveTo(loop.front().x, loop.front().y);
+      for (size_t i = 1; i < loop.size(); ++i) path.lineTo(loop[i].x, loop[i].y);
+      path.close();
+    }
+    return path;
+  }
+};
+
+// Adds the coat of a pencil as a few layers on top of each other, each a little smaller and darker.
+void AddLeadLayers(std::span<const CapsuleInstance> touches, const PencilLead& lead, float grain,
+                   float widthMm, double toleranceMm, std::vector<OutlineLayer>& layers) {
+  constexpr int kSteps = 8;  // Of darkness
+  if (touches.empty()) return;
+  const LeadTones tones(touches, lead, grain, widthMm);
+  // The most solid touch says the most about the color
+  ColorRgba color = MiddleColor(*std::max_element(
+      touches.begin(), touches.end(), [](const CapsuleInstance& a, const CapsuleInstance& b) {
+        return (a.colorRgba >> 24) < (b.colorRgba >> 24);
+      }));
+  color.a = 255;
+
+  const float darkest = tones.GetDarkest();
+  float below = 0.0f;  // How dark the layers so far are together
+  for (int step = 0; step < kSteps; ++step) {
+    const float from = darkest * (static_cast<float>(step) + 0.5f) / kSteps;
+    const float wanted = darkest * static_cast<float>(step + 1) / kSteps;
+    OutlineLayer layer;
+    layer.opacity = (wanted - below) / std::max(1.0f - below, 0.01f);
+    layer.parts.push_back({tones.Outline(from, toleranceMm), color});
+    layers.push_back(std::move(layer));
+    below = wanted;
   }
 }
 
@@ -215,9 +387,8 @@ InkPath InkEngine::BuildBrushOutline(std::span<const StrokePoint> points, const 
                                      bool isClosedShape) {
   const double toleranceMm = config ? config->vectorExport.toleranceMm : kDefaultOutlineToleranceMm;
   if (HasCleanEdge(brush)) {
-    const StrokePattern pattern = IsBroken(brush) ? brush.pattern : StrokePattern::Solid;
-    return InkGenerator::GenerateStroke({points.begin(), points.end()}, capType, pattern,
-                                        isClosedShape, toleranceMm);
+    return InkGenerator::GenerateStroke({points.begin(), points.end()}, capType,
+                                        StrokePattern::Solid, isClosedShape, toleranceMm);
   }
   std::vector<CapsuleInstance> capsules = SettledBrushCapsules(points, brush, config);
   std::erase_if(capsules, IsInvisible);
@@ -251,11 +422,15 @@ std::vector<OutlineLayer> InkEngine::BuildBrushOutlineLayers(std::span<const Str
   const double toleranceMm = config ? config->vectorExport.toleranceMm : kDefaultOutlineToleranceMm;
   size_t first = 0;
   for (size_t i = 0; i < coatEnds.size(); ++i) {
+    const auto coat = std::span(capsules).subspan(first, coatEnds[i] - first);
+    first = coatEnds[i];
+    if (i < brush.coats.size() && brush.coats[i].paintMethod == PaintMethod::Lead) {
+      AddLeadLayers(coat, brush.coats[i].lead, brush.grain, brush.widthMm, toleranceMm, layers);
+      continue;
+    }
     const CoatBlendMode blend =
         i < brush.coats.size() ? brush.coats[i].blendMode : CoatBlendMode::Normal;
-    AddCoatLayers(std::span(capsules).subspan(first, coatEnds[i] - first), blend, toleranceMm,
-                  layers);
-    first = coatEnds[i];
+    AddCoatLayers(coat, blend, brush.grain, toleranceMm, layers);
   }
   return layers;
 }

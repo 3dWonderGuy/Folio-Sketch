@@ -162,7 +162,7 @@ class Pen {
 
 // The stroke at rest as filled outlines, for SVG, PDF or printing: sharp at any size. Layers go
 // bottom first. Fill the paths with the non-zero rule; InkPath::toSvgPath gives the text for SVG.
-// Apply Brush::opacity to all layers together. Paper grain is not included.
+// Apply Brush::opacity to all layers together. Paper grain becomes an even, lighter tone.
 [[nodiscard]] std::vector<OutlineLayer> DrawVector(const Stroke& stroke,
                                                    const InkingConfig& settings = {});
 

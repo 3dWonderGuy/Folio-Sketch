@@ -981,6 +981,33 @@ int main() {
             return 1.0f - clear;
         };
         for (const double x : {5.0, 30.0, 55.0, 95.0}) assert(std::abs(opacityAt(x) - (0.2 + 0.006 * x)) < 0.07);
+
+        // A pencil gets darker where it goes again, also in the export
+        const auto pencil = Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::GraphitePencil);
+        const auto darkest = [&](int times) {
+            std::vector<Folio::StrokePoint> rubbed;
+            for (int i = 0; i <= 40 * times; ++i) {
+                rubbed.emplace_back(std::abs((i + 40) % 80 - 40), 0.0, 1.25f, 0.4f, 0.0f, 0.0f, 1.0 + 0.01 * i);
+            }
+            float clear = 1.0f;
+            const auto drawn = Folio::InkEngine::BuildBrushOutlineLayers(rubbed, pencil);
+            for (const auto& layer : drawn) {
+                clear *= 1.0f - layer.opacity;
+                assert(!layer.parts[0].path.empty());
+            }
+            return 1.0f - clear;
+        };
+        assert(darkest(1) > 0.1f && darkest(3) > darkest(1) + 0.1f && darkest(3) < 1.0f);
+
+        // The dots of a dotted line are exported where they are on the screen
+        Folio::Brush dotted;
+        dotted.pattern = Folio::StrokePattern::Dotted;
+        for (auto& point : line) point.r = static_cast<float>(0.2 + 0.01 * point.x);  // Ever thicker
+        std::vector<Folio::CapsuleInstance> dots;
+        Folio::InkEngine::BuildBrushCapsules(line, dotted, 0.0, dots);
+        const auto exported = Folio::InkEngine::BuildBrushOutline(line, dotted);
+        assert(std::count(exported.verbs().begin(), exported.verbs().end(), Folio::PathVerb::Close) ==
+               static_cast<std::ptrdiff_t>(dots.size()));
         std::cout << "  ✓ Export: brushes keep their colors and opacity." << std::endl;
     }
 

@@ -211,9 +211,9 @@
 4 brush.Music Staff.bounds.count
 155.287158966 brush.Music Staff.bounds.order
 209.875432968 brush.Music Staff.bounds.sum
-42701 brush.Music Staff.outline.count
-1088659.6427 brush.Music Staff.outline.order
-2177236 brush.Music Staff.outline.sum
+42556 brush.Music Staff.outline.count
+1085006.57762 brush.Music Staff.outline.order
+2169908 brush.Music Staff.outline.sum
 10257 brush.Music Staff.saved.count
 315494.754412 brush.Music Staff.saved.order
 712744 brush.Music Staff.saved.sum
@@ -474,21 +474,21 @@
 153805.082641 pattern0.sum
 1694 pattern1.count
 56103.2854376 pattern1.order
-8833 pattern1.outline.count
-225345.842862 pattern1.outline.order
-450680 pattern1.outline.sum
+5924 pattern1.outline.count
+151173.311951 pattern1.outline.order
+302203 pattern1.outline.sum
 108067.902457 pattern1.sum
 308 pattern2.count
 10272.7415944 pattern2.order
-7589 pattern2.outline.count
-188576.636447 pattern2.outline.order
-376870 pattern2.outline.sum
+3625 pattern2.outline.count
+89992.2587586 pattern2.outline.order
+179887 pattern2.outline.sum
 19558.9196232 pattern2.sum
 1554 pattern3.count
 51374.0216112 pattern3.order
-8919 pattern3.outline.count
-226316.054827 pattern3.outline.order
-452343 pattern3.outline.sum
+5653 pattern3.outline.count
+143856.513886 pattern3.outline.order
+287464 pattern3.outline.sum
 99009.0885693 pattern3.sum
 2408 pattern4.count
 79723.8417858 pattern4.order
