@@ -13,6 +13,7 @@
 #include "engine/post_processing/shape_recognizer.hpp"
 #include "engine/post_processing/stroke_post_processor.hpp"
 #include <iostream>
+#include <numbers>
 #include <set>
 #include <tuple>
 #include <cassert>
