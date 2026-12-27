@@ -78,6 +78,11 @@ void BrushFields(F&& field, R& r) {
   field("usePressure", r.usePressure);
   field("useVelocity", r.useVelocity);
   field("useTilt", r.useTilt);
+  field("speedThinning", r.speedThinning);
+
+  // The ends
+  field("startPointWidths", r.startPointWidths);
+  field("endPointWidths", r.endPointWidths);
 
   // Effects
   field("emitsSnow", r.emitsSnow);

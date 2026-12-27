@@ -313,6 +313,32 @@ int main() {
         }
         for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
 
+        // The fountain pen is pointed at both ends, and full in the middle
+        {
+            Folio::InkEngine engine;
+            engine.BeginStroke(0.0, 0.0, 0.6f, 0.0, Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::FountainPen));
+            for (int i = 1; i <= 200; ++i) engine.AppendPoint(0.2 * i, 0.0, 0.6f, 0.004 * i);
+            const auto line = engine.FinishStroke().modeledPoints;
+            float fullest = 0.0f;
+            for (const auto& p : line) fullest = std::max(fullest, p.r);
+            assert(line.front().r < 0.3f * fullest && line.back().r < 0.3f * fullest);
+            for (const auto& p : line) assert(p.x < 6.0 || p.x > 34.0 || p.r > 0.95f * fullest);
+        }
+
+        // It gets a little thinner when it is fast
+        {
+            const auto fullest = [](double stepMm) {
+                Folio::InkEngine engine;
+                engine.BeginStroke(0.0, 0.0, 0.6f, 0.0, Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::FountainPen));
+                for (int i = 1; i * stepMm <= 150.0; ++i) engine.AppendPoint(stepMm * i, 0.0, 0.6f, 0.004 * i);
+                float r = 0.0f;
+                for (const auto& p : engine.FinishStroke().modeledPoints) if (p.x > 100.0) r = std::max(r, p.r);
+                return r;
+            };
+            const float ratio = fullest(2.0) / fullest(0.2);  // 500 mm/s and 50 mm/s
+            assert(ratio > 0.7f && ratio < 0.9f);
+        }
+
         // A pencil leaning to the right: wide going down, thin going right, only the tip when upright
         {
             const Folio::Brush pencil = Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::GraphitePencil);

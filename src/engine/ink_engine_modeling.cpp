@@ -21,6 +21,33 @@ namespace Folio {
 
 namespace sm = ink::stroke_model;
 
+namespace {
+
+// Makes the first part of a line thin. At its tip it keeps `tipRatio` of its width.
+void ThinFirstPart(std::vector<StrokePoint>& points, double lengthMm, float tipRatio) {
+  if (points.size() < 2 || lengthMm <= 0.0) return;
+
+  const auto stepMm = [&](size_t i) {
+    return std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  };
+  double lineMm = 0.0;  // No further than needed
+  for (size_t i = 1; i < points.size() && lineMm < lengthMm; ++i) lineMm += stepMm(i);
+  // A line shorter than the thin part gets less of it
+  const double strength =
+      std::min(1.0, lineMm / lengthMm) * (1.0 - std::clamp(tipRatio, 0.0f, 1.0f));
+
+  double travelled = 0.0;
+  for (size_t i = 0; i < points.size(); ++i) {
+    if (i > 0) travelled += stepMm(i);
+    if (travelled >= lengthMm) break;
+    // From 1 at the tip to 0: quickly at first, then gently into the full width
+    const double left = 1.0 - travelled / lengthMm;
+    points[i].r *= static_cast<float>(1.0 - strength * left * left);
+  }
+}
+
+}  // namespace
+
 // Stops the modeler's clock while the pen rests, so that a pause does not draw a hook.
 bool InkEngine::ToModelSample(const StylusInputPoint& pt, StylusInputPoint& out) {
   // A pen that stops mid-stroke lets the modeler's spring carry the tip back onto it, and leaving
@@ -152,28 +179,18 @@ void InkEngine::UpdateThinStart() {
 // Thins the start of a line that has its full width everywhere.
 void InkEngine::ThinStart(std::vector<StrokePoint>& points) const {
   const auto& dynamics = m_evalConfig.dynamics;
-  if (!dynamics.usePressure || points.size() < 2) return;
+  if (!dynamics.usePressure) return;
   const double lengthMm = std::max(0.0f, dynamics.startTaperWidths) * m_activeBrush.widthMm +
                           std::max(0.0f, dynamics.startTaperMs) * 0.001 * m_landingSpeed;
-  if (lengthMm <= 0.0) return;
+  ThinFirstPart(points, lengthMm, dynamics.startTaperMinRatio);
+}
 
-  const auto stepMm = [&](size_t i) {
-    return std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-  };
-  double lineMm = 0.0;  // No further than needed
-  for (size_t i = 1; i < points.size() && lineMm < lengthMm; ++i) lineMm += stepMm(i);
-  // A line shorter than the thin part gets less of it
-  const double strength = std::min(1.0, lineMm / lengthMm) *
-                          (1.0 - std::clamp(dynamics.startTaperMinRatio, 0.0f, 1.0f));
-
-  double travelled = 0.0;
-  for (size_t i = 0; i < points.size(); ++i) {
-    if (i > 0) travelled += stepMm(i);
-    if (travelled >= lengthMm) break;
-    // From 1 at the tip to 0: quickly at first, then gently into the full width
-    const double left = 1.0 - travelled / lengthMm;
-    points[i].r *= static_cast<float>(1.0 - strength * left * left);
-  }
+// The same at the other end, for a brush that asks for it.
+void InkEngine::SharpenEnd(std::vector<StrokePoint>& points) const {
+  const double lengthMm = std::max(0.0f, m_activeBrush.endPointWidths) * m_activeBrush.widthMm;
+  std::reverse(points.begin(), points.end());
+  ThinFirstPart(points, lengthMm, m_evalConfig.dynamics.startTaperMinRatio);
+  std::reverse(points.begin(), points.end());
 }
 
 // Smoothed over time, so the result does not depend on how often the pen reports. Uneven event

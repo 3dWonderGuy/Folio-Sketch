@@ -211,6 +211,7 @@ class InkEngine {
   void SpreadZoomedWidth(StrokePoint& pt) const noexcept;
   void UpdateThinStart();
   void ThinStart(std::vector<StrokePoint>& points) const;
+  void SharpenEnd(std::vector<StrokePoint>& points) const;
 
   // One modeler point as a stroke point, with tilt smoothed and width from pressure and tilt.
   StrokePoint ToStrokePoint(const ink::stroke_model::Result& res) const;

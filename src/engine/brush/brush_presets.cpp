@@ -381,16 +381,16 @@ Brush MakeCalligraphyChisel() {
   return brush;
 }
 
-// Thicker when pressed, thinner when fast, because less ink reaches the paper.
+// Thicker when pressed, a little thinner when fast, and pointed at both ends. It needs no coat: it
+// is the plain line, and as fast to draw.
 Brush MakeFountainPen() {
   Brush brush = NewPreset();
   brush.name = "Fountain Pen";
-  brush.description = "Pressure and speed sensitive line: thick when slow, thin when fast.";
-  brush.usePressure = true;
+  brush.description = "Follows the pressure of your hand, with a sharp start and end.";
   brush.useVelocity = true;
-  brush.AddCoat("Nib", 0.80f)
-      .BindRange(ModulatorSource::Pressure, ModulatorTarget::RadiusScale, 0.3f, 1.4f)
-      .BindRange(ModulatorSource::InkFlow, ModulatorTarget::RadiusScale, 0.35f, 1.0f);
+  brush.speedThinning = 0.3f;
+  brush.startPointWidths = 2.2f;
+  brush.endPointWidths = 2.2f;
   return brush;
 }
 

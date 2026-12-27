@@ -45,6 +45,7 @@ out vec2 vWorldPos;
 flat out vec2 vPointA;
 flat out vec2 vPointB;
 flat out vec2 vRadii;
+flat out float vFurther;                 // How much further on, for each mm beside the line
 flat out vec4 vColor;
 flat out vec4 vColorEnd;
 void main() {
@@ -73,6 +74,9 @@ void main() {
     vPointA     = aPointA;
     vPointB     = aPointB;
     vRadii      = radii;
+    // How much thicker it gets for each mm along. At 1 the thick end covers all of the rest.
+    float growth = clamp((radii.y - radii.x) / max(segLen, 1e-5), -0.999, 0.999);
+    vFurther    = growth / sqrt(1.0 - growth * growth);
     vColor      = aColor * strength.x;  // The color is premultiplied, so this is its opacity too
     vColorEnd   = aColorEnd * strength.y;
 }
@@ -84,6 +88,7 @@ in vec2 vWorldPos;
 flat in vec2 vPointA;
 flat in vec2 vPointB;
 flat in vec2 vRadii;
+flat in float vFurther;
 flat in vec4 vColor;
 flat in vec4 vColorEnd;
 uniform vec4 uTransform;                 // panX, panY, zoom, soft edge in pixels
@@ -105,10 +110,14 @@ float vnoise(vec2 p) {
 }
 
 void main() {
-    // The nearest place on the line in the middle: t is 0 at its start and 1 at its end
+    // The place on the line in the middle that this pixel belongs to: t is 0 at its start and 1 at
+    // its end. If the line gets thicker along the way, that is a little further on than the nearest
+    // place. Without this the round ends stick out of the edge, and a sharp point gets bumps.
     vec2 ab = vPointB - vPointA;
+    vec2 ap = vWorldPos - vPointA;
     float lenSq = dot(ab, ab);
-    float t = (lenSq > 1e-8) ? clamp(dot(vWorldPos - vPointA, ab) / lenSq, 0.0, 1.0) : 0.0;
+    float across = abs(ap.x * ab.y - ap.y * ab.x);
+    float t = (lenSq > 1e-8) ? clamp((dot(ap, ab) + across * vFurther) / lenSq, 0.0, 1.0) : 0.0;
     vec2 closestPt = vPointA + t * ab;
     float dist = length(vWorldPos - closestPt);
 

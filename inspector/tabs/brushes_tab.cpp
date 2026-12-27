@@ -77,6 +77,19 @@ bool ShowNib(Folio::Brush& brush, size_t& chosenCoat) {
   return true;
 }
 
+// The sharp ends, and how much speed matters
+bool ShowEnds(Folio::Brush& brush) {
+  ImGui::SeparatorText("Ends");
+  bool changed = Slider("Sharp start", brush.startPointWidths, 0.0f, 8.0f, "%.1f line widths",
+                        "0: the thin start that is set in the Width tab.");
+  changed |= Slider("Sharp end", brush.endPointWidths, 0.0f, 8.0f, "%.1f line widths",
+                    "Made when the pen lifts. 0: none.");
+  changed |= Slider("Thinner when fast", brush.speedThinning, 0.0f, 1.0f, "%.2f",
+                    "How much of the thinning by speed from the Width tab this brush uses. 1 is "
+                    "all of it.");
+  return changed;
+}
+
 // The lead of a pencil. Shows nothing for other brushes.
 bool ShowLead(Folio::Brush& brush) {
   const auto coat =
@@ -224,6 +237,7 @@ class BrushesTab : public Tab {
     changed |= ShowPattern(brush);
     ImGui::SeparatorText("Nib");
     changed |= ShowNib(brush, m_nibCoat);
+    changed |= ShowEnds(brush);
     ImGui::SeparatorText("Paper");
     changed |= Slider("Paper grain", brush.grain, 0.0f, 1.0f, "%.2f",
                       "How much of the paper's roughness shows, as with a pencil.");

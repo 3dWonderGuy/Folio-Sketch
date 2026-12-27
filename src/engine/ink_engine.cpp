@@ -62,6 +62,13 @@ void InkEngine::UpdateEvalConfig() noexcept {
   dynamics.usePressure = dynamics.usePressure && m_activeBrush.usePressure;
   dynamics.useVelocity = dynamics.useVelocity && m_activeBrush.useVelocity;
   dynamics.useTilt = dynamics.useTilt || m_activeBrush.useTilt;
+
+  // A brush may want less thinning by speed than the settings, and its own thin start
+  const float thinning = std::clamp(m_activeBrush.speedThinning, 0.0f, 1.0f);
+  dynamics.velocityMinWidthRatio = 1.0f - thinning * (1.0f - dynamics.velocityMinWidthRatio);
+  if (m_activeBrush.startPointWidths > 0.0f) {
+    dynamics.startTaperWidths = m_activeBrush.startPointWidths;
+  }
 }
 
 // Only when the settings change: it restarts the modeler. Each stroke just resets it.
@@ -205,9 +212,9 @@ FinishedStrokeData InkEngine::FinishSnappedStroke() {
   return data;
 }
 
-// The order matters. The taper sets widths, the smoothing then evens them. The thin start waits
-// until after that, or the smoothing would make it thick again. Dropping points comes last, when
-// nothing changes any more.
+// The order matters. The taper sets widths, the smoothing then evens them. The thin start and the
+// sharp end wait until after that, or the smoothing would make them thick again. Dropping points
+// comes last, when nothing changes any more.
 void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
   // Back to the full width at the start
   const size_t thinned = std::min(points.size(), m_startFullRadiiMm.size());
@@ -224,6 +231,7 @@ void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
   }
 
   ThinStart(points);
+  SharpenEnd(points);
 
   // Drops points that add nothing to a straight run
   const auto& post = m_config.postProcessing;

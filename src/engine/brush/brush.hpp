@@ -348,9 +348,15 @@ struct Brush {
   StrokePattern pattern = StrokePattern::Solid;
 
   // How the pen changes the width
-  bool usePressure = true;  // Only if InkingConfig allows it too
-  bool useVelocity = true;  // Faster is thinner; only if the config allows it too
-  bool useTilt = false;     // On if this or the config asks for it
+  bool usePressure = true;     // Only if InkingConfig allows it too
+  bool useVelocity = true;     // Faster is thinner; only if the config allows it too
+  bool useTilt = false;        // On if this or the config asks for it
+  float speedThinning = 1.0f;  // How much of the config's thinning by speed: 0 none, 1 all of it
+
+  // Sharp points at the ends, this many line widths long. They are the same whatever the width of
+  // the brush. The end gets its point when the pen lifts.
+  float startPointWidths = 0.0f;  // 0: the thin start that the config asks for
+  float endPointWidths = 0.0f;    // 0: no point
 
   // How it is painted. A brush with no coats draws as a plain line.
   bool isAnimated = false;           // Keeps moving, so the app must keep redrawing it
