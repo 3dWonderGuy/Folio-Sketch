@@ -107,6 +107,7 @@ void PerformanceTab::ShowLive() {
     ImGui::EndTable();
   }
   ImGui::TextWrapped("60 Hz allows 16.7 ms a frame, 120 Hz 8.3 ms.");
+  ImGui::TextWrapped("Drawn by %s.", m_inspected.screen.GetPainter().GetChipName());
 }
 
 void PerformanceTab::ShowStressTest() {

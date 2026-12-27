@@ -1,7 +1,6 @@
 #include "inspector/screen.hpp"
 
 #include <imgui.h>
-#include "inspector/opengl.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,14 +10,6 @@
 
 namespace Inspector {
 namespace {
-
-// The pictures here have their first row at the bottom, as is usual in OpenGL. On Android the
-// renderers put it at the top, as the screen does, so there it is turned over.
-#ifdef __ANDROID__
-constexpr float kPictureTurn[16] = {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-#else
-constexpr const float* kPictureTurn = nullptr;
-#endif
 
 // Ink that several strokes can be drawn with in one go, because nothing in it needs a layer
 bool IsPlain(const Folio::Ink& ink, const Look& look) {
@@ -40,45 +31,13 @@ bool IsVisible(const Folio::BoundingBox2D& box, const View& view, ImVec2 size) {
 // Pictures
 // -------------------------------------------------------------------------------------------------
 
-// If one of them cannot start, its log says why, and it draws nothing
-Screen::Screen() {
-  m_inkRenderer.Init();
-  m_fillRenderer.Init();
-}
-
-Screen::~Screen() { DeletePictures(); }
-
-void Screen::DeletePictures() {
-  for (Picture* picture : {&m_finished, &m_page}) {
-    glDeleteFramebuffers(1, &picture->framebuffer);
-    glDeleteTextures(1, &picture->texture);
-    *picture = {};
-  }
-}
-
 void Screen::MakePictures(int width, int height) {
-  DeletePictures();
+  m_painter.MakePictures(width, height);
   m_width = width;
   m_height = height;
   m_inPicture.clear();
   m_isEmpty = true;
   m_changed = {};
-
-  GLint textureBefore = 0;
-  glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBefore);
-  for (Picture* picture : {&m_finished, &m_page}) {
-    glGenTextures(1, &picture->texture);
-    glBindTexture(GL_TEXTURE_2D, picture->texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glGenFramebuffers(1, &picture->framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, picture->framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture->texture,
-                           0);
-  }
-  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textureBefore));
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 void Screen::SetPaper(Folio::ColorRgba color) {
@@ -95,7 +54,7 @@ void Screen::SetCurveSmoothing(bool isOn, float maxTurnDeg) {
 }
 
 void Screen::SetEdgeStyle(const Folio::Backends::EdgeStyle& edge) {
-  m_inkRenderer.SetEdgeStyle(edge);
+  m_painter.SetEdgeStyle(edge);
   m_isEmpty = true;
 }
 
@@ -108,9 +67,7 @@ void Screen::Begin(const View& view) {
   m_view = view;
   m_moving.clear();
   m_marks = ImGui::GetBackgroundDrawList();
-  // OpenGL counts rows from the bottom, so the picture is turned over
-  m_marks->AddImage(static_cast<ImTextureID>(m_page.texture), {0.0f, 0.0f}, io.DisplaySize,
-                    {0.0f, 1.0f}, {1.0f, 0.0f});
+  m_painter.AddPageTo(*m_marks, io.DisplaySize.x, io.DisplaySize.y);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -124,27 +81,12 @@ Folio::Backends::CanvasTransform Screen::GetTransform() const {
           static_cast<float>(-m_view.corner.y * scale), static_cast<float>(scale)};
 }
 
-void Screen::DrawTo(const Picture& target) const {
-  glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-  glViewport(0, 0, m_width, m_height);
-}
-
-void Screen::DrawFillTo(const Picture& target, const Folio::FillGeometry& fill) {
-  if (!fill.mesh.indices.empty()) {
-    DrawTo(target);
-    m_fillRenderer.Render(fill.mesh, GetTransform(), m_width, m_height, kPictureTurn);
-  }
-  if (!fill.lines.empty()) {
-    Look look;
-    look.opacity = fill.lineOpacity;
-    DrawInkTo(target, {fill.lines, {}}, look);
-  }
-}
-
-void Screen::DrawInkTo(const Picture& target, const Folio::Ink& ink, const Look& look) {
-  DrawTo(target);
-  m_inkRenderer.Render(ink.capsules, ink.coatEnds, GetTransform(), m_width, m_height,
-                       look.ForRenderer(), look.coats, kPictureTurn);
+void Screen::PaintFill(Folio::FillGeometry fill) {
+  m_painter.DrawFill(std::move(fill.mesh));
+  if (fill.lines.empty()) return;
+  Look look;
+  look.opacity = fill.lineOpacity;
+  m_painter.DrawInk({std::move(fill.lines), {}}, look);
 }
 
 Folio::FillGeometry Screen::MakeFill(const PageStroke& item) const {
@@ -189,15 +131,15 @@ Screen::Box Screen::FindBox(std::span<const Folio::CapsuleInstance> capsules) co
           std::ceil(std::min(box.x1, window.x)), std::ceil(std::min(box.y1, window.y))};
 }
 
-void Screen::ToPicture(const Box& box, int& x, int& y, int& width, int& height) const {
+SDL_Rect Screen::ToPicture(const Box& box) const {
   const ImVec2 window = ImGui::GetIO().DisplaySize;
   const float columns = static_cast<float>(m_width) / window.x;
   const float rows = static_cast<float>(m_height) / window.y;
-  // OpenGL counts rows from the bottom
-  x = static_cast<int>(box.x0 * columns);
-  y = static_cast<int>((window.y - box.y1) * rows);
-  width = std::min(m_width - x, static_cast<int>(std::ceil((box.x1 - box.x0) * columns)) + 1);
-  height = std::min(m_height - y, static_cast<int>(std::ceil((box.y1 - box.y0) * rows)) + 1);
+  const int x0 = static_cast<int>(std::floor(box.x0 * columns));
+  const int y0 = static_cast<int>(std::floor(box.y0 * rows));
+  const int x1 = std::min(m_width, static_cast<int>(std::ceil(box.x1 * columns)));
+  const int y1 = std::min(m_height, static_cast<int>(std::ceil(box.y1 * rows)));
+  return {x0, y0, x1 - x0, y1 - y0};
 }
 
 void Screen::DrawInk(Folio::Ink ink, const Look& look) {
@@ -319,23 +261,21 @@ void Screen::Render(const Page& page, const Playback& playback, double nowSec) {
 
   // The ink that moves goes on a copy. First take away what was drawn there in the last frame.
   if (!m_changed.IsEmpty()) {
-    int x = 0, y = 0, width = 0, height = 0;
-    ToPicture(m_changed, x, y, width, height);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_finished.framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_page.framebuffer);
-    glBlitFramebuffer(x, y, x + width, y + height, x, y, x + width, y + height, GL_COLOR_BUFFER_BIT,
-                      GL_NEAREST);
+    m_painter.CopyToPage(ToPicture(m_changed));
     m_changed = {};
   }
-  for (const MovingInk& moving : m_moving) {
-    DrawFillTo(m_page, moving.fill);
-    DrawInkTo(m_page, moving.ink, moving.look);
+  if (m_moving.empty()) return;
+  m_painter.StartDrawing(Painter::Picture::Page, GetTransform());
+  for (MovingInk& moving : m_moving) {
     for (const Box& box :
          {FindBox(moving.fill.mesh), FindBox(moving.fill.lines), FindBox(moving.ink.capsules)}) {
       m_changed = Join(m_changed, box);
     }
+    PaintFill(std::move(moving.fill));
+    m_painter.DrawInk(std::move(moving.ink), moving.look);
   }
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  m_painter.FinishDrawing();
+  m_moving.clear();
 }
 
 void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, double nowSec) {
@@ -355,11 +295,8 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
   if (onlyAdded && first == wanted.size()) return;
   m_changed = {0.0f, 0.0f, ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y};
 
-  if (!onlyAdded) {
-    glBindFramebuffer(GL_FRAMEBUFFER, m_finished.framebuffer);
-    glClearColor(m_paper.r / 255.0f, m_paper.g / 255.0f, m_paper.b / 255.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-  }
+  m_painter.StartDrawing(Painter::Picture::Finished, GetTransform());
+  if (!onlyAdded) m_painter.Clear(m_paper);
 
   // Plain strokes of one color are collected and drawn together, which is much faster than one by
   // one
@@ -367,18 +304,18 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
   Folio::Ink together;
   const auto drawTogether = [&] {
     if (together.capsules.empty()) return;
-    DrawInkTo(m_finished, together, {});
-    together.capsules.clear();
+    m_painter.DrawInk(std::move(together), {});
+    together = {};
   };
   for (size_t i = first; i < wanted.size(); ++i) {
     if (!IsVisible(wanted[i]->bounds, m_view, ImGui::GetIO().DisplaySize)) continue;
     const Folio::Stroke& stroke = wanted[i]->stroke;
     if (wanted[i]->fill.type != Folio::InfillType::None) {
       drawTogether();
-      DrawFillTo(m_finished, MakeFill(*wanted[i]));
+      PaintFill(MakeFill(*wanted[i]));
     }
     if (stroke.points.empty()) continue;
-    const Folio::Ink ink = Folio::Draw(stroke, m_drawSettings);
+    Folio::Ink ink = Folio::Draw(stroke, m_drawSettings);
     const Look look(stroke.brush);
     if (IsPlain(ink, look) && !ink.capsules.empty()) {
       const bool isSameColor = together.capsules.empty() || together.capsules.front().colorRgba ==
@@ -388,10 +325,11 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
       if (together.capsules.size() > kMostTogether) drawTogether();
     } else {
       drawTogether();
-      DrawInkTo(m_finished, ink, look);
+      m_painter.DrawInk(std::move(ink), look);
     }
   }
   drawTogether();
+  m_painter.FinishDrawing();
 
   m_inPicture = std::move(wanted);
   m_drawnView = m_view;

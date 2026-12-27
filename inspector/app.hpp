@@ -15,6 +15,7 @@
 #include "inspector/live_data.hpp"
 #include "inspector/live_ink.hpp"
 #include "inspector/page.hpp"
+#include "inspector/painter.hpp"
 #include "inspector/panel.hpp"
 #include "inspector/playback.hpp"
 #include "inspector/screen.hpp"
@@ -68,7 +69,7 @@ class App {
  public:
   // `scale` is how large the system shows things: 1 on an ordinary screen. `pixelsPerMm` is how
   // large a millimeter on the page is at 100%.
-  App(SDL_Window* window, float scale, double pixelsPerMm);
+  App(SDL_Window* window, Painter& painter, float scale, double pixelsPerMm);
   App(const App&) = delete;  // Its parts point to each other
   App& operator=(const App&) = delete;
 

@@ -25,8 +25,8 @@ double GetRefreshMs(SDL_Window* window) {
 
 }  // namespace
 
-App::App(SDL_Window* window, float scale, double pixelsPerMm)
-    : m_scale(scale), m_liveInk(window), m_refreshMs(GetRefreshMs(window)) {
+App::App(SDL_Window* window, Painter& painter, float scale, double pixelsPerMm)
+    : m_scale(scale), m_screen(painter), m_liveInk(window), m_refreshMs(GetRefreshMs(window)) {
   m_view.pixelsPerMm = pixelsPerMm;
   ApplyTheme(m_panel.IsDark());
 

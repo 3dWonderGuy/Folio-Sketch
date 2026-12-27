@@ -29,7 +29,9 @@ bool LiveInk::CanDraw(const Folio::Brush& brush) const {
 
 void LiveInk::Draw(Screen& screen, const Folio::Ink& ink, const Folio::Brush& brush,
                    const Folio::Backends::PixelBox& limit, double nowSec) {
-  m_front.Draw(screen.GetInkRenderer(), ink.capsules, ink.coatEnds, screen.GetTransform(),
+  auto* renderer = screen.GetPainter().GetFrontRenderer();
+  if (!renderer) return;
+  m_front.Draw(*renderer, ink.capsules, ink.coatEnds, screen.GetTransform(),
                Look(brush).ForRenderer(), brush.coats, limit);
   m_isDrawing = true;
   m_lastUsedSec = nowSec;

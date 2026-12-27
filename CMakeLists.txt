@@ -269,6 +269,8 @@ if(TARGET SDL3::SDL3)
 endif()
 if(ANDROID)
     target_compile_definitions(imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+else()
+    target_sources(imgui PRIVATE "${FOLIO_IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp")
 endif()
 
 # ==============================================================================
@@ -341,14 +343,15 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT (ANDROID AND FOLIO_SKETCH_BUILD_OLD_INSP
     )
     if(ANDROID)
         add_library(main SHARED ${FOLIO_NEW_INSPECTOR_SOURCES}
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/painter_opengl.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/pen_input.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/inspector/android/screen_times.cpp")
         target_link_libraries(main PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui GLESv3 EGL log)
         target_include_directories(main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
-        find_package(OpenGL REQUIRED)
-        add_executable(folio_inspector ${FOLIO_NEW_INSPECTOR_SOURCES})
-        target_link_libraries(folio_inspector PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui OpenGL::GL)
+        add_executable(folio_inspector ${FOLIO_NEW_INSPECTOR_SOURCES}
+            "${CMAKE_CURRENT_SOURCE_DIR}/inspector/painter_sdl_gpu.cpp")
+        target_link_libraries(folio_inspector PRIVATE folio_sketch folio_backends SDL3::SDL3 imgui)
         target_include_directories(folio_inspector PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
 endif()

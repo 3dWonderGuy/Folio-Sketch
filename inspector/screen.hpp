@@ -1,9 +1,9 @@
-// Draws the page. Only this and live_ink know how ink gets onto the display.
+// Decides what is drawn of the page, and when. Painter then draws it.
 //
 // Finished ink is drawn once into a picture, and each frame shows that picture. So writing stays
 // just as fast on a full page as on an empty one.
 //
-// The ink itself is drawn by folio_backends. The UI library only draws the marks on top.
+// The marks on top of the ink are drawn by the UI library.
 
 #ifndef FOLIO_INSPECTOR_SCREEN_HPP_
 #define FOLIO_INSPECTOR_SCREEN_HPP_
@@ -13,10 +13,9 @@
 #include <span>
 #include <vector>
 
-#include "folio_backends/common/gl_capsule_renderer.hpp"
-#include "folio_backends/common/gl_fill_renderer.hpp"
 #include "folio_sketch.hpp"
 #include "inspector/page.hpp"
+#include "inspector/painter.hpp"
 #include "inspector/playback.hpp"
 #include "inspector/view.hpp"
 
@@ -25,42 +24,13 @@ struct ImVec2;
 
 namespace Inspector {
 
-// What a brush leaves to whoever draws its ink
-struct Look {
-  float opacity = 1.0f;     // Of the stroke as a whole
-  float grain = 0.0f;       // How much of the paper's roughness shows
-  float grainScale = 1.0f;  // How fine that is, in cells to the mm
-  bool unionOverlap = false;
-  std::vector<Folio::BrushCoatSpec> coats;
-
-  Look() = default;
-  explicit Look(const Folio::Brush& brush)
-      : opacity(brush.opacity),
-        grain(brush.grain),
-        grainScale(brush.grainScale),
-        unionOverlap(brush.unionOverlap),
-        coats(brush.coats) {}
-
-  [[nodiscard]] Folio::Backends::CapsuleBrush ForRenderer() const {
-    return {opacity, grain, grainScale, unionOverlap};
-  }
-};
-
 class Screen {
  private:
-  // As large as the window
-  struct Picture {
-    unsigned int texture = 0;
-    unsigned int framebuffer = 0;
-  };
-  Picture m_finished;  // The paper and the finished ink
-  Picture m_page;      // The same with the ink that moves: this one is shown
-  Folio::Backends::GlCapsuleRenderer m_inkRenderer;
-  Folio::Backends::GlFillRenderer m_fillRenderer;
+  Painter& m_painter;
 
-  int m_width = 0;  // Pixels
+  int m_width = 0;  // Of the pictures, pixels
   int m_height = 0;
-  // What m_finished shows
+  // What the picture of the finished ink shows
   bool m_isEmpty = true;  // Not even the paper is drawn yet
   std::vector<std::shared_ptr<const PageStroke>> m_inPicture;
   View m_drawnView;
@@ -91,26 +61,22 @@ class Screen {
     float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
     [[nodiscard]] bool IsEmpty() const { return x0 >= x1 || y0 >= y1; }
   };
-  Box m_changed;  // Where m_page differs from m_finished. Only this is copied again.
+  Box m_changed;  // Where the two pictures differ. Only this is copied again.
 
   [[nodiscard]] ImVec2 Place(Folio::Point2D p) const;  // In the window, pixels
   void MakePictures(int width, int height);
-  void DeletePictures();
 
   [[nodiscard]] Folio::FillGeometry MakeFill(const PageStroke& item) const;
   [[nodiscard]] Box FindBox(std::span<const Folio::CapsuleInstance> capsules) const;
   [[nodiscard]] Box FindBox(const Folio::FillMesh& mesh) const;
   [[nodiscard]] static Box Join(const Box& a, const Box& b);
   // The same part in the rows and columns of a picture
-  void ToPicture(const Box& box, int& x, int& y, int& width, int& height) const;
-  void DrawTo(const Picture& target) const;  // What is drawn from now on goes there
-  void DrawFillTo(const Picture& target, const Folio::FillGeometry& fill);
-  void DrawInkTo(const Picture& target, const Folio::Ink& ink, const Look& look);
+  [[nodiscard]] SDL_Rect ToPicture(const Box& box) const;
+  void PaintFill(Folio::FillGeometry fill);
   void DrawFinishedStrokes(const Page& page, const Playback& playback, double nowSec);
 
  public:
-  Screen();
-  ~Screen();
+  explicit Screen(Painter& painter) : m_painter(painter) {}
   Screen(const Screen&) = delete;
   Screen& operator=(const Screen&) = delete;
 
@@ -123,7 +89,7 @@ class Screen {
   // How finished strokes are drawn: with straight pieces or a curve
   void SetCurveSmoothing(bool isOn, float maxTurnDeg);
 
-  [[nodiscard]] Folio::Backends::GlCapsuleRenderer& GetInkRenderer() { return m_inkRenderer; }
+  [[nodiscard]] Painter& GetPainter() const { return m_painter; }
   // Which part of the page is shown, in pixels of the picture
   [[nodiscard]] Folio::Backends::CanvasTransform GetTransform() const;
 
@@ -135,7 +101,7 @@ class Screen {
   // How all ink looks at its edge. Fills only use the soft edge.
   void SetEdgeStyle(const Folio::Backends::EdgeStyle& edge);
   [[nodiscard]] const Folio::Backends::EdgeStyle& GetEdgeStyle() const {
-    return m_inkRenderer.GetEdgeStyle();
+    return m_painter.GetEdgeStyle();
   }
   [[nodiscard]] double GetSoftEdgeMm() const { return GetEdgeStyle().softEdgePx / m_view.Scale(); }
   [[nodiscard]] const View& GetView() const { return m_view; }

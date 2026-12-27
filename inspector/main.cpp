@@ -2,14 +2,14 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <backends/imgui_impl_opengl3.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <imgui.h>
 
 #include <cstdint>
+#include <string>
 
 #include "inspector/app.hpp"
-#include "inspector/opengl.hpp"
+#include "inspector/painter.hpp"
 
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -22,7 +22,7 @@
 
 namespace {
 
-void RunLoop(SDL_Window* window, Inspector::App& app) {
+void RunLoop(Inspector::Painter& painter, Inspector::App& app) {
   // After the last event a few more frames are shown, because the UI reacts one frame later
   constexpr int kFramesAfterEvent = 3;
   // For effects that play by themselves. More would only cost battery and heat.
@@ -69,18 +69,14 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
     if (isLive && SDL_GetTicks() - frameStartMs < kPanelFrameMs) continue;
     frameStartMs = SDL_GetTicks();
 
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
+    painter.StartFrame();
     pace = app.Frame(static_cast<double>(SDL_GetTicksNS()) * 1e-9);
     if (pace == Inspector::Pace::Fastest)
       framesLeft = kFramesAfterEvent;
     else if (framesLeft > 0)
       --framesLeft;
 
-    int width = 0, height = 0;
-    SDL_GetWindowSizeInPixels(window, &width, &height);
-    glViewport(0, 0, width, height);
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    painter.DrawWindow();
 
     uint64_t frameId = 0;
 #ifdef __ANDROID__
@@ -88,8 +84,8 @@ void RunLoop(SDL_Window* window, Inspector::App& app) {
     frameId = screenTimes.GetNextFrameId();
 #endif
     liveInk.BeforeSwap();
-    SDL_GL_SwapWindow(window);
-    if (app.IsWriting() && !isLive) glFinish();  // To know when the ink is really drawn
+    painter.ShowWindow();
+    if (app.IsWriting() && !isLive) painter.WaitUntilDrawn();  // For the latency
     app.FrameIsDrawn(frameId);
   }
 }
@@ -106,6 +102,21 @@ double GetPixelsPerMm(float scale) {
   return scale * 96.0 / 25.4;  // 96 pixels to the inch is a scale of 1
 }
 
+// Runs the app in this window until it is closed. Returns false if the graphics chip cannot be
+// used.
+bool Run(SDL_Window* window) {
+  Inspector::Painter painter;
+  if (!painter.Start(window)) return false;
+#ifdef __ANDROID__
+  Inspector::StartPenInput(window);
+#endif
+  // Window sizes are in the system's own units, which may already include part of the scaling
+  const float scale = SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
+  Inspector::App app(window, painter, scale, GetPixelsPerMm(scale));
+  RunLoop(painter, app);
+  return true;
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -117,51 +128,31 @@ int main(int, char**) {
     SDL_Log("Could not start SDL: %s", SDL_GetError());
     return 1;
   }
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-#ifdef __ANDROID__
-  constexpr const char* kShaderVersion = "#version 300 es";
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-#else
-  constexpr const char* kShaderVersion = "#version 330 core";
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-#endif
-  SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  SDL_WindowFlags flags = Inspector::Painter::PrepareWindow() | SDL_WINDOW_RESIZABLE |
+                          SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __ANDROID__
   flags |= SDL_WINDOW_FULLSCREEN;
 #endif
   SDL_Window* window = SDL_CreateWindow("Folio Inspector", 1400, 900, flags);
-  SDL_GLContext context = window ? SDL_GL_CreateContext(window) : nullptr;
-  if (!context) {
+  if (!window) {
     SDL_Log("Could not open a window: %s", SDL_GetError());
     SDL_Quit();
     return 1;
   }
-  SDL_GL_SetSwapInterval(1);
-
-  // Window sizes are in the system's own units, which may already include part of the scaling
-  const float scale = SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
 
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr;  // Do not leave a settings file behind
   ImGui::GetIO().Fonts->AddFontDefaultVector();
-  ImGui_ImplSDL3_InitForOpenGL(window, context);
-  ImGui_ImplOpenGL3_Init(kShaderVersion);
-#ifdef __ANDROID__
-  Inspector::StartPenInput(window);
-#endif
-
-  {
-    Inspector::App app(window, scale, GetPixelsPerMm(scale));
-    RunLoop(window, app);
+  const bool isShown = Run(window);
+  if (!isShown) {
+    // Someone who starts it by its icon has no terminal to read
+    const std::string reason = SDL_GetError();
+    SDL_Log("The graphics chip cannot be used: %s", reason.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "The graphics chip cannot be used",
+                             reason.c_str(), window);
   }
-
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
-  SDL_GL_DestroyContext(context);
   SDL_DestroyWindow(window);
   SDL_Quit();
-  return 0;
+  return isShown ? 0 : 1;
 }
