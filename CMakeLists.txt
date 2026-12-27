@@ -309,6 +309,12 @@ endif()
 # ==============================================================================
 # Inspector: a small drawing app that uses only the public API (see inspector/README.md)
 # ==============================================================================
+if(FOLIO_SKETCH_BUILD_INSPECTOR AND NOT ANDROID AND NOT IOS)
+    # The smallest app that writes
+    add_executable(folio_tiny_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/tiny_app.cpp")
+    target_link_libraries(folio_tiny_app PRIVATE folio_sketch folio_backends SDL3::SDL3)
+endif()
+
 option(FOLIO_SKETCH_BUILD_OLD_INSPECTOR "Also build the old inspector, inspectorV2.0" ON)
 
 # On Android an app has one library called main, so there it is either this one or the old one

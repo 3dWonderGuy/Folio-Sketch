@@ -23,7 +23,8 @@ The code behind `shape_geometry.hpp` is in `src/engine/shapes/`.
 
 ## Erasing
 
-The host decides which strokes to test and when. The library only answers the question:
+The app decides which strokes to test and when, and calls `Folio::Touches` or `Folio::Erase`
+(`src/folio_sketch.hpp`). The tools underneath:
 
 1. `InkEngine::BuildHitTestSegments` turns a stroke into straight pieces.
 2. `StrokeCollisionEngine::HitTestStrokeSwept` says whether the eraser touched any of them on its way

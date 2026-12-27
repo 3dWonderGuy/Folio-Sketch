@@ -5,7 +5,7 @@ wrote. It makes all its ink through `folio_sketch.hpp`, so it is
 also an example of how to use the library.
 
 ```
-pen / finger / mouse -> Input -> Tool -> Page -> Screen -> display
+pen / finger / mouse -> Input -> Tool -> Page -> Screen -> Painter -> display
                                   ^
                                 Panel (tabs)
 ```
@@ -20,7 +20,8 @@ pen / finger / mouse -> Input -> Tool -> Page -> Screen -> display
 | `tools/` | What the pen can do on the page: write, erase, draw shapes and fill |
 | `tabs/` | One file for each thing to inspect: its settings, values, graphs and marks |
 | `page` | The strokes, and undo and redo |
-| `screen` | Draws the page, with the renderers of `folio_backends` |
+| `screen` | Decides what of the page is drawn again, and when |
+| `painter.hpp` | Draws it, with `folio_backends`: `painter_sdl_gpu.cpp` on computers, `painter_opengl.cpp` on Android |
 | `live_ink` | Zero latency: puts the stroke being written straight on the screen. Only on Android |
 | `panel` | The tabs on top, and the places for what the chosen tab shows |
 | `live_data` | The values and graphs that tabs pick from |

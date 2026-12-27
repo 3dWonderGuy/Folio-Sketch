@@ -23,8 +23,7 @@ The first configure downloads libtess2, so it needs a network connection.
 Android inspector (needs the Android SDK and a JDK):
 
 ```sh
-cd inspectorV2.0/android
-./gradlew assembleDebug
+inspectorV2.0/android/gradlew -p inspector/android assembleDebug
 ```
 
 If you edit a shader in `folio_backends/sdl_gpu/shaders/`, run `generate.py` there. It

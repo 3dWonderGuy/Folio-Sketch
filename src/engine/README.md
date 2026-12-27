@@ -1,7 +1,7 @@
 # Engine (`src/engine`)
 
-Turns pen samples into ink. `InkEngine` is the only class an app needs; everything else here is a
-part it uses.
+Turns pen samples into ink. Apps use it through `Folio::Pen` in `src/folio_sketch.hpp`. Behind that
+is `InkEngine`, and everything else here is a part it uses.
 
 ```
 pen sample -> smoothing (physics/) -> width (stylus_dynamics.hpp) -> the line so far
@@ -26,12 +26,14 @@ pen sample -> smoothing (physics/) -> width (stylus_dynamics.hpp) -> the line so
 | Folder | What it does |
 |---|---|
 | `physics/` | Talks to Google's ink stroke modeler, and finishes the end of a stroke |
-| `post_processing/` | Clean-up after pen up, and shape recognition |
+| [`post_processing/`](post_processing/) | Clean-up after pen up, and shape recognition |
 | `shapes/` | Turns a `ShapeDefinition` into points |
-| `brush/` | What a brush is, the built-in ones, saving and loading |
+| [`brush/`](brush/) | What a brush is, the built-in ones, saving and loading |
 | `effects/` | Falling snow for the Snow Cloud brush. Separate from the engine; the host runs it |
 
-## What the host does
+## Using InkEngine directly
+
+`Folio::Pen` does this for you. Without it:
 
 - Call `UpdateHoldToSnap` and `DropStalePrediction` every frame while the pen is down.
 - Ask for `LiveCapsuleSpan` and `PredictedCapsuleSpan` once a frame, and draw both.

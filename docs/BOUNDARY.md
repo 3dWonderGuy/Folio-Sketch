@@ -20,15 +20,8 @@ library.
 
 ## Cases on the line
 
-- **Grid snapping:** the app owns the grid. The library should let it adjust a snapped shape.
+- **Grid snapping:** the app owns the grid. It lines a snapped shape up with it through
+  `Pen::SetShapeAdjuster`.
 - **Effects that react to other strokes** (snow piling up): the app hands in the strokes, the
   library does the math.
 - **Inspector:** it is an app, so it follows the same rule and only uses the library.
-
-## Not there yet
-
-- Cutting a stroke (`StrokeSlicer`) returns bare segments, so the two halves lose pressure, tilt,
-  speed and time.
-- There is no hook for an app to adjust a snapped shape.
-- The inspector includes the library's internal headers. It should use only the public API once
-  that exists.
