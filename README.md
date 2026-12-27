@@ -73,7 +73,7 @@ ctest --test-dir build       # The tests
 - [How the ink is made](docs/01_CORE_ARCHITECTURE.md)
 - [How the ink gets on the screen](docs/02_BACKENDS_AND_SCANOUT.md), with zero latency on Android
 - [What belongs in the library and what in the app](docs/BOUNDARY.md)
-- [The inspector](inspector/README.md)
+- [How to use the inspector](docs/04_INSPECTOR_GUIDE.md), and [how its code is laid out](inspector/README.md)
 - Each folder in `src/` has a README that says what every file does:
   [core](src/core/README.md), [engine](src/engine/README.md),
   [brushes](src/engine/brush/README.md), [clean-up and shapes](src/engine/post_processing/README.md),
