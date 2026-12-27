@@ -90,6 +90,9 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
       pt.r *= m_speedWidthFactor;
     }
 
+    SpreadZoomedWidth(pt);
+    m_fullRadiusMm = pt.r;
+
     // A point on top of the last one replaces it, so the newest width and pen data are kept
     if (m_liveModeledPoints.empty() || std::hypot(pt.x - m_liveModeledPoints.back().x,
                                                   pt.y - m_liveModeledPoints.back().y) >= 1e-4) {
@@ -97,10 +100,80 @@ void InkEngine::ProcessPhysicsResults(const std::vector<sm::Result>& results) {
     } else {
       m_liveModeledPoints.back() = pt;
     }
+    if (m_isStarting) UpdateThinStart();
   }
 
   // There is new ink to draw
   if (!results.empty() && !m_liveModeledPoints.empty()) m_capsulesDirty = true;
+}
+
+// Zoomed in, moves the width from that of the last point toward the new one along the way.
+void InkEngine::SpreadZoomedWidth(StrokePoint& pt) const noexcept {
+  // The share grows from 0 at a zoom of 1, so that zooming in never changes the feel at once
+  const float share = std::max(0.0f, 1.0f - 1.0f / m_zoomScale);
+  const float distance = m_evalConfig.dynamics.zoomedWidthSmoothing * m_activeBrush.widthMm * share;
+  if (distance <= 0.0f || m_liveModeledPoints.empty()) return;
+
+  const StrokePoint& last = m_liveModeledPoints.back();
+  const float travelled = static_cast<float>(std::hypot(pt.x - last.x, pt.y - last.y));
+  pt.r = m_fullRadiusMm + (1.0f - std::exp(-travelled / distance)) * (pt.r - m_fullRadiusMm);
+}
+
+// Keeps the start of the live line thin. How fast the pen landed is only known after a few samples,
+// so until then this changes the points that are already there. Call it after every new point,
+// while m_isStarting.
+void InkEngine::UpdateThinStart() {
+  constexpr double kLandingSec = 0.012;     // The landing speed is measured in this time
+  constexpr double kLeastTimeSec = 0.0015;  // Two samples closer than this give no useful speed
+
+  // The newest point is a new one, or it took the place of the last
+  m_startFullRadiiMm.resize(m_liveModeledPoints.size(), m_liveModeledPoints.front().r);
+  m_startFullRadiiMm.back() = m_fullRadiusMm;
+
+  const StylusInputPoint& down = m_activeStrokePoints.front();
+  const StylusInputPoint& now = m_activeStrokePoints.back();
+  const double sinceDownSec = now.timestampSec - down.timestampSec;
+  const double wayMm = std::hypot(now.x - down.x, now.y - down.y);
+  if (sinceDownSec > kLeastTimeSec && sinceDownSec <= kLandingSec) {
+    m_landingSpeed = std::max(m_landingSpeed, static_cast<float>(wayMm / sinceDownSec));
+  }
+
+  for (size_t i = 0; i < m_liveModeledPoints.size(); ++i) {
+    m_liveModeledPoints[i].r = m_startFullRadiiMm[i];
+  }
+  ThinStart(m_liveModeledPoints);
+  m_validLiveSegments = 0;  // Points that were drawn already have changed
+
+  // Once a point beyond the thin part has its full width, nothing changes any more
+  const bool isFull = m_liveModeledPoints.back().r >= m_fullRadiusMm;
+  if (sinceDownSec > kLandingSec && isFull && m_liveModeledPoints.size() > 1) m_isStarting = false;
+}
+
+// Thins the start of a line that has its full width everywhere.
+void InkEngine::ThinStart(std::vector<StrokePoint>& points) const {
+  const auto& dynamics = m_evalConfig.dynamics;
+  if (!dynamics.usePressure || points.size() < 2) return;
+  const double lengthMm = std::max(0.0f, dynamics.startTaperWidths) * m_activeBrush.widthMm +
+                          std::max(0.0f, dynamics.startTaperMs) * 0.001 * m_landingSpeed;
+  if (lengthMm <= 0.0) return;
+
+  const auto stepMm = [&](size_t i) {
+    return std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  };
+  double lineMm = 0.0;  // No further than needed
+  for (size_t i = 1; i < points.size() && lineMm < lengthMm; ++i) lineMm += stepMm(i);
+  // A line shorter than the thin part gets less of it
+  const double strength = std::min(1.0, lineMm / lengthMm) *
+                          (1.0 - std::clamp(dynamics.startTaperMinRatio, 0.0f, 1.0f));
+
+  double travelled = 0.0;
+  for (size_t i = 0; i < points.size(); ++i) {
+    if (i > 0) travelled += stepMm(i);
+    if (travelled >= lengthMm) break;
+    // From 1 at the tip to 0: quickly at first, then gently into the full width
+    const double left = 1.0 - travelled / lengthMm;
+    points[i].r *= static_cast<float>(1.0 - strength * left * left);
+  }
 }
 
 // Smoothed over time, so the result does not depend on how often the pen reports. Uneven event

@@ -108,6 +108,12 @@ class InkEngine {
   std::vector<ink::stroke_model::Result> m_physicsResultsBuffer;  // Reused for every sample
   float m_modeledSpeedMmPerSec = 0.0f;
   float m_speedWidthFactor = 1.0f;  // From speed thinning, 1 = full width
+  float m_fullRadiusMm = 0.0f;      // Of the newest point, before the thin start
+
+  // The thin start, see UpdateThinStart
+  bool m_isStarting = false;              // Its points may still change
+  float m_landingSpeed = 0.0f;            // Of the pen as it touched down, on-screen mm/s
+  std::vector<float> m_startFullRadiiMm;  // Of the points in the thin part, before it was thinned
   double m_lastModeledTimeSec = 0.0;
   double m_lastPointTimeSec = 0.0;  // Time of the newest pen sample
   float m_lastHeadingRad = 0.0f;    // Direction the line was last going
@@ -202,6 +208,9 @@ class InkEngine {
   // The pen's speed and how sharply it turned, from the modeler's newest point.
   void UpdateSpeed(const ink::stroke_model::Result& res);
   void UpdateTurnAngle(const ink::stroke_model::Result& res);
+  void SpreadZoomedWidth(StrokePoint& pt) const noexcept;
+  void UpdateThinStart();
+  void ThinStart(std::vector<StrokePoint>& points) const;
 
   // One modeler point as a stroke point, with tilt smoothed and width from pressure and tilt.
   StrokePoint ToStrokePoint(const ink::stroke_model::Result& res) const;

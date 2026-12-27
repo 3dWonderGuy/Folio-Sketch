@@ -97,6 +97,8 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
   m_liveModeledPoints.push_back(StrokePoint(sample.x, sample.y,
                                             WidthForPressure(startPressure) * 0.5f, startPressure,
                                             sample.tiltX, sample.tiltY, timeSec));
+  m_fullRadiusMm = m_liveModeledPoints.back().r;
+  m_isStarting = m_evalConfig.dynamics.usePressure;
   m_capsulesDirty = true;
 
   // Last, give the touch-down to the modeler, which starts its own state for this stroke
@@ -203,9 +205,14 @@ FinishedStrokeData InkEngine::FinishSnappedStroke() {
   return data;
 }
 
-// The order matters. The taper sets widths, the smoothing then evens them, and dropping points
-// comes last, when nothing changes any more.
+// The order matters. The taper sets widths, the smoothing then evens them. The thin start waits
+// until after that, or the smoothing would make it thick again. Dropping points comes last, when
+// nothing changes any more.
 void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
+  // Back to the full width at the start
+  const size_t thinned = std::min(points.size(), m_startFullRadiiMm.size());
+  for (size_t i = 0; i < thinned; ++i) points[i].r = m_startFullRadiiMm[i];
+
   // Thins the end of the stroke, if the settings ask for it
   InkStrokeFinisher::ApplyTailTaper(m_config, m_activeBrush, points);
 
@@ -215,6 +222,8 @@ void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
     StrokePostProcessor::SmoothRadiiGaussian(points, dynamics.radiusSmoothingKernelSigmaMm,
                                              dynamics.radiusSmoothingPasses);
   }
+
+  ThinStart(points);
 
   // Drops points that add nothing to a straight run
   const auto& post = m_config.postProcessing;
@@ -236,6 +245,10 @@ void InkEngine::CancelStroke() {
   // What the next stroke would otherwise inherit
   m_modeledSpeedMmPerSec = 0.0f;
   m_speedWidthFactor = 1.0f;
+  m_fullRadiusMm = 0.0f;
+  m_isStarting = false;
+  m_landingSpeed = 0.0f;
+  m_startFullRadiiMm.clear();
   m_lastPointTimeSec = 0.0;
   m_lastHeadingRad = 0.0f;
   m_hasHeading = false;

@@ -88,6 +88,7 @@ flat in vec4 vColor;
 flat in vec4 vColorEnd;
 uniform vec4 uTransform;                 // panX, panY, zoom, soft edge in pixels
 uniform vec2 uGrain;                     // How strong, 0 to 1, and cells to the mm
+uniform float uSoftness;                 // How much of the capsule fades out, 0 to 1
 out vec4 fragColor;
 
 // A number from 0 to 1 that looks random, but is always the same for the same place
@@ -123,6 +124,11 @@ void main() {
     float edgeAlpha = smoothstep(-0.5 * aaWidthWorld, 0.5 * aaWidthWorld, sdfWorld);
     if (edgeAlpha <= 0.0) {
         discard;
+    }
+
+    // The tip of a pencil presses less toward its edge
+    if (uSoftness > 0.0) {
+        edgeAlpha *= clamp(sdfWorld / max(r * uSoftness, 1e-4), 0.0, 1.0);
     }
 
     // Paper: coarse and fine roughness together. The pen skips the low places, sooner near its edge.
@@ -201,6 +207,7 @@ bool GlCapsuleRenderer::Init() {
   m_viewPlace = glGetUniformLocation(m_program, "uTransform");
   m_sizePlace = glGetUniformLocation(m_program, "uViewport");
   m_grainPlace = glGetUniformLocation(m_program, "uGrain");
+  m_softnessPlace = glGetUniformLocation(m_program, "uSoftness");
   m_thinPlace = glGetUniformLocation(m_program, "uThin");
   m_surfacePlace = glGetUniformLocation(m_program, "uSurfaceTransform");
   m_layerPicturePlace = glGetUniformLocation(m_layerProgram, "uLayer");
@@ -312,6 +319,7 @@ void GlCapsuleRenderer::DrawCapsules(const Target& target, const CoatDraw& coat)
   glUniform2f(m_thinPlace, m_edge.thinnestPx, m_edge.palest);
   glUniform2f(m_sizePlace, static_cast<float>(target.widthPx), static_cast<float>(target.heightPx));
   glUniform2f(m_grainPlace, coat.brush.grain, coat.brush.grainScale);
+  glUniform1f(m_softnessPlace, coat.brush.softness);
   glUniformMatrix4fv(m_surfacePlace, 1, GL_FALSE,
                      target.surfaceTransform ? target.surfaceTransform : kIdentityMatrix4x4.data());
 
@@ -347,15 +355,15 @@ void GlCapsuleRenderer::DrawThroughLayer(const Target& target, const CoatDraw& c
   if (box.IsEmpty()) return;  // Not on the screen
   PrepareLayer(viewport[2], viewport[3]);
 
-  // On the layer, a pixel keeps the most solid ink that any capsule gave it
+  // On the layer, a pixel keeps the most solid ink that any capsule gave it. Only a pencil adds up.
   glBindFramebuffer(GL_FRAMEBUFFER, m_layer);
   glViewport(0, 0, viewport[2], viewport[3]);
   glEnable(GL_SCISSOR_TEST);
   glScissor(box.x, box.y, box.width, box.height);
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
-  glBlendEquation(GL_MAX);
-  glBlendFunc(GL_ONE, GL_ONE);
+  glBlendEquation(coat.brush.addsUp ? GL_FUNC_ADD : GL_MAX);
+  glBlendFunc(GL_ONE, coat.brush.addsUp ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
   DrawCapsules(target, coat);
   glBlendEquation(GL_FUNC_ADD);
 

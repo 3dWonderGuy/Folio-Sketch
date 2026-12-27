@@ -182,6 +182,20 @@ struct InkingConfig {
     float thinningDistanceMm = 10.0f;  // To get thinner: short reacts fast
     float recoveryDistanceMm = 20.0f;  // To get wide again: long avoids blobs after corners
 
+    // Zoomed in, the hand moves a short way along a thick line, so every change of the width would
+    // look sharp. There it is spread over this many line widths. At a zoom of 1 or less it changes
+    // nothing. 0 = off
+    float zoomedWidthSmoothing = 4.0f;
+
+    // Every stroke starts thin and grows to its real width, like that of a fountain pen. A pen
+    // presses hard from its first sample, so without this a flick starts with a blob. The thin part
+    // is this many line widths long, and longer for a pen that lands while it moves: by the way it
+    // goes in startTaperMs. A mark shorter than that is thinned less, so a dot stays a dot. Only
+    // with usePressure. Both 0 = off
+    float startTaperWidths = 1.5f;
+    float startTaperMs = 18.0f;
+    float startTaperMinRatio = 0.15f;  // How thin it starts, as a fraction of the width
+
     // Applied at pen up: smooths bumps in the width along the stroke.
     bool enableGaussianRadiusSmoothing = true;
     float radiusSmoothingKernelSigmaMm = 1.0f;  // How far along the stroke it averages, mm

@@ -209,6 +209,26 @@ bool ShowSpeed(Folio::InkingConfig& s) {
   return changed;
 }
 
+bool ShowStartAndZoom(Folio::InkingConfig& s) {
+  auto& d = s.dynamics;
+  bool changed = false;
+  changed |= Slider("Thin Start", d.startTaperWidths, 0.0f, 8.0f, "%.1f line widths",
+                    "Every stroke starts thin, like with a fountain pen, and grows to its width "
+                    "over this much of the line. A dot stays a dot. 0 = none.\n\n"
+                    "dynamics.startTaperWidths");
+  changed |= Slider("Longer For A Fast Pen", d.startTaperMs, 0.0f, 60.0f, "%.0f ms",
+                    "For a flick: makes the thin part longer by the way the pen goes in this "
+                    "time as it lands. 0 = always equally long.\n\ndynamics.startTaperMs");
+  changed |= Slider("Start Width", d.startTaperMinRatio, 0.0f, 1.0f, "%.2f",
+                    "How thin it starts, as a part of its width.\n\ndynamics.startTaperMinRatio");
+  changed |=
+      Slider("Smoothing When Zoomed In", d.zoomedWidthSmoothing, 0.0f, 15.0f, "%.1f line widths",
+             "Zoomed in, a change of the width is spread over this much of the line, so "
+             "that writing feels the same. It changes nothing at 100 % or less. 0 = "
+             "off.\n\ndynamics.zoomedWidthSmoothing");
+  return changed;
+}
+
 bool ShowTilt(Folio::InkingConfig& s) {
   auto& d = s.dynamics;
   bool changed = false;
@@ -257,6 +277,9 @@ class WidthTab : public Tab {
           if (ImGui::CollapsingHeader("Velocity Thinning##settings",
                                       ImGuiTreeNodeFlags_DefaultOpen)) {
             changed |= ShowSpeed(s);
+          }
+          if (ImGui::CollapsingHeader("Start And Zoom##settings", ImGuiTreeNodeFlags_DefaultOpen)) {
+            changed |= ShowStartAndZoom(s);
           }
           if ((s.dynamics.useTilt || brush.useTilt) &&
               ImGui::CollapsingHeader("Tilt##settings", ImGuiTreeNodeFlags_DefaultOpen)) {

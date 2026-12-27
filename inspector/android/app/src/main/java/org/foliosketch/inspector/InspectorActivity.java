@@ -102,13 +102,16 @@ public class InspectorActivity extends SDLActivity {
                     event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pen, i), timeNs);
         }
 
-        /** Tilt is from upright; orientation is its direction, 0 is up and it turns clockwise. */
+        /**
+         * Tilt is from upright. Orientation is where the tip points: 0 is up, and it turns
+         * clockwise. The pen itself leans the other way, and that is what we pass on.
+         */
         private static void send(int action, float x, float y, float pressure, float tilt,
                 float orientation, long timeNs) {
             final float degrees = (float) Math.toDegrees(tilt);
             onPenSample(action, x, y, Math.min(pressure, 1.0f),
-                    degrees * (float) Math.sin(orientation),
-                    -degrees * (float) Math.cos(orientation), timeNs);
+                    -degrees * (float) Math.sin(orientation),
+                    degrees * (float) Math.cos(orientation), timeNs);
         }
     }
 }

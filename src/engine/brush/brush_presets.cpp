@@ -445,6 +445,22 @@ Brush MakePencil() {
   return brush;
 }
 
+// Upright it writes, leaning it shades with the side of its lead.
+Brush MakeGraphitePencil() {
+  Brush brush = NewPreset();
+  brush.name = "Pencil";
+  brush.description =
+      "Lean it to shade with the side of the lead. Press harder, or go over it again, for darker.";
+  brush.useVelocity = false;  // A pencil does not get thinner when it is fast
+  brush.useTilt = true;
+  brush.grain = 0.9f;
+  brush.grainScale = 3.0f;
+
+  auto& graphite = brush.AddCoat("Graphite", 0.45f);
+  graphite.paintMethod = PaintMethod::Lead;
+  return brush;
+}
+
 // Five staff lines, a clef, and a tune that starts over when it is finished.
 // Google Cahier: music
 Brush MakeMusicStaff() {
@@ -584,16 +600,17 @@ Brush BuiltInBrush(BrushPreset preset) {
     case BrushPreset::JellyWobble:       return MakeJellyWobble();
     case BrushPreset::Groovy:            return MakeGroovy();
     case BrushPreset::LaceRibbon:        return MakeLaceRibbon();
+    case BrushPreset::GraphitePencil:    return MakeGraphitePencil();
   }
   // clang-format on
   return MakeStandardSolid();
 }
 
-// For a brush menu. A preset added after LaceRibbon needs the loop's end changed.
+// For a brush menu. A preset added after GraphitePencil needs the loop's end changed.
 std::vector<Brush> BuiltInBrushes() {
   std::vector<Brush> brushes;
   // Every BrushPreset, in order
-  for (int i = 0; i <= static_cast<int>(BrushPreset::LaceRibbon); ++i) {
+  for (int i = 0; i <= static_cast<int>(BrushPreset::GraphitePencil); ++i) {
     brushes.push_back(BuiltInBrush(static_cast<BrushPreset>(i)));
   }
   return brushes;

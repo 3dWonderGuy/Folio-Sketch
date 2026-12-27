@@ -10,10 +10,11 @@
  *   4. Paint          each coat, bottom first:
  *                       PaintLine    a round line       one capsule from each point to the next
  *                       PaintNib     a flat nib         the nib's shape, at every point
+ *                       PaintLead    a pencil           the side of the lead, close together
  *                       PaintStamps  separate marks     one shape every so often
  *   5. WeaveStrands   puts coats that cross over and under each other in the right order
  *
- * All three ask LookAt how the coat looks at a spot: where, how thick, which colour. That is where
+ * All four ask LookAt how the coat looks at a spot: where, how thick, which colour. That is where
  * the coat's rules (brush_modulator.hpp) come in.
  */
 
@@ -221,6 +222,7 @@ class BrushPainter {
     double y = 0.0;
     float radius = 0.0f;  // Half the line's thickness, mm
     CapsuleVec2 along;    // The way the pen was moving, 1 long
+    CapsuleVec2 tilt;     // How far the pen leans along x and y, radians
     double timestampSec = 0.0;
     PointContext context;  // What the coat's rules can react to
   };
@@ -229,7 +231,9 @@ class BrushPainter {
   struct Look {
     CapsuleVec2 center;
     float radius = 0.0f;
-    uint32_t color = 0;
+    uint32_t color = 0;  // From the two below
+    ColorRgba fullColor;
+    float opacity = 1.0f;
     EvaluatedMods mods;
   };
 
@@ -238,6 +242,7 @@ class BrushPainter {
   float m_sinceStrokeEndSec = 0.0f;  // 0 while the pen is down
   std::vector<Spot> m_spots;         // One per point of the line
   float m_length = 0.0f;             // Of the whole line, mm
+  float m_widestTilt = 1.0f;         // How many times as thick a fully tilted pen made the line
   std::vector<CapsuleInstance>& m_out;
 
   // Seconds since a point was drawn. Points without a time count as old: they have settled.
@@ -254,6 +259,8 @@ class BrushPainter {
     InkingConfig tilt = tiltConfig ? *tiltConfig : InkingConfig{};
     tilt.dynamics.useTilt = tiltConfig && (tilt.dynamics.useTilt || m_brush.useTilt);
 
+    m_widestTilt = std::max(1.0f, tilt.dynamics.maxTiltWidthMultiplier);
+
     const size_t count = points.size();
     m_spots.resize(count);
     for (size_t i = 0; i < count; ++i) {
@@ -264,6 +271,7 @@ class BrushPainter {
       // Some imported lines have no thickness: use the brush's
       spot.radius = point.r > 0.01f ? point.r : 0.5f * m_brush.widthMm;
       spot.timestampSec = point.timestampSec;
+      if (tiltConfig) spot.tilt = {point.tiltX, point.tiltY};
       spot.context.pressure = point.pressure;
       spot.context.tilt = StylusDynamics::MeasureTilt(point.tiltX, point.tiltY, tilt).magnitude;
       if (i == 0) continue;
@@ -316,6 +324,7 @@ class BrushPainter {
     spot.y = mix(a.y, b.y);
     spot.radius = mix(a.radius, b.radius);
     spot.along = {mix(a.along.x, b.along.x), mix(a.along.y, b.along.y)};
+    spot.tilt = {mix(a.tilt.x, b.tilt.x), mix(a.tilt.y, b.tilt.y)};
     spot.timestampSec = mix(a.timestampSec, b.timestampSec);
     spot.context.pressure = mix(a.context.pressure, b.context.pressure);
     spot.context.tilt = mix(a.context.tilt, b.context.tilt);
@@ -338,9 +347,10 @@ class BrushPainter {
                    static_cast<float>(spot.y) + spot.along.x * side + look.mods.worldOffsetY};
 
     float alpha = 1.0f;
-    const ColorRgba color = ModulatorEvaluator::ComputeCoatColor(
+    look.fullColor = ModulatorEvaluator::ComputeCoatColor(
         coat, m_brush.color, look.mods.hueShiftDeg, look.mods.lightnessShift, alpha);
-    look.color = PackPremultipliedGpuColor(color, alpha * look.mods.opacityScale);
+    look.opacity = alpha * look.mods.opacityScale;
+    look.color = PackPremultipliedGpuColor(look.fullColor, look.opacity);
     return look;
   }
 
@@ -410,6 +420,50 @@ class BrushPainter {
           bar(shortHalf - longHalf, 0.0f, longHalf - shortHalf, 0.0f, shortHalf, shortHalf);
           break;
       }
+    }
+  }
+
+  // The lead of a pencil: where it touches the paper, put down again and again as it moves. Each
+  // one is faint, and where they overlap they add up to a line.
+  void PaintLead(const BrushCoatSpec& coat) {
+    const PencilLead& lead = coat.lead;
+    const float leanRange = std::max(lead.widestAtRad - lead.wideFromRad, 0.01f);
+    // Never more than this many in one stroke
+    constexpr float kMostTouches = 40000.0f;
+    const float leastStep = std::max(0.02f * m_brush.widthMm, m_length / kMostTouches);
+
+    size_t i = 0;  // The lead is between spots i and i + 1
+    uint32_t touch = 0;
+    for (float distance = 0.0f; distance <= m_length; ++touch) {
+      while (i + 2 < m_spots.size() && m_spots[i + 1].context.arcLength < distance) ++i;
+      Spot spot = SpotBetween(i, distance, touch);
+      // The lead gets wider in its own way, so take out what tilt did to the thickness of the line
+      spot.radius /= 1.0f + spot.context.tilt * (m_widestTilt - 1.0f);
+      const Look look = LookAt(coat, spot);
+
+      // How much of the side lies on the paper: 0 only the tip, 1 all of it
+      const float lean = std::hypot(spot.tilt.x, spot.tilt.y);
+      const float share = std::clamp((lean - lead.wideFromRad) / leanRange, 0.0f, 1.0f);
+      const float side = share * share * (3.0f - 2.0f * share);  // Starts and stops gently
+      const float reach = lean > 0.0f ? side * lead.sideRatio * m_brush.widthMm / lean : 0.0f;
+      const CapsuleVec2 farEnd{look.center.x + spot.tilt.x * reach,
+                               look.center.y + spot.tilt.y * reach};
+
+      // Lying on its side, the same pressure is spread over more paper
+      const float pressure = spot.context.pressure;
+      const float graphite = lead.darkness * lead.GetFlow() * (0.05f + pressure * pressure) *
+                             (1.0f - 0.35f * side) * look.opacity;
+      const auto colorFor = [&](float amount) {
+        return PackPremultipliedGpuColor(look.fullColor, 1.0f - std::exp(-amount));
+      };
+      m_out.push_back({look.center,
+                       farEnd,
+                       {look.radius, look.radius},
+                       colorFor(graphite),
+                       colorFor(graphite * (1.0f - lead.fade * side))});
+
+      // Close enough together that the single touches cannot be seen
+      distance += std::max(0.35f * look.radius, leastStep);
     }
   }
 
@@ -513,6 +567,8 @@ class BrushPainter {
         PaintStamps(coat, woven ? &strands.back() : nullptr);
         // That was the last coat of the weave
         if (woven && !WeavesWithNext(i)) WeaveStrands(strands, m_out);
+      } else if (coat.paintMethod == PaintMethod::Lead) {
+        PaintLead(coat);
       } else if (coat.nib.shape == NibShape::Round) {
         PaintLine(coat);
       } else {

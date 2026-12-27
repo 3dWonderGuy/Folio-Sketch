@@ -8,6 +8,9 @@
 //
 // Only a solid coat of several colors goes straight onto the page. On the layer the brighter color
 // would win where two overlap, instead of the later one.
+//
+// A pencil is the opposite of all this: its touches are meant to add up. It goes straight onto the
+// page too, unless there is a limit to how dark it gets: then the layer is what holds that limit.
 
 #ifndef FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
 #define FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
@@ -79,10 +82,14 @@ inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const
   };
 
   // Without coats it is all one part. So it is if the stroke is see-through as a whole, unless a
-  // coat mixes with the page in its own way: that only works if it reaches the page by itself.
+  // coat mixes in its own way: that only works if it reaches the page by itself.
+  const auto isLead = [&](size_t coat) {
+    return coat < coats.size() && coats[coat].paintMethod == PaintMethod::Lead;
+  };
   bool hasOwnMixing = false;
   for (size_t i = 0; i < coatEnds.size(); ++i) {
-    hasOwnMixing |= blendOf(i) == CoatBlendMode::Multiply || blendOf(i) == CoatBlendMode::Add;
+    hasOwnMixing |=
+        blendOf(i) == CoatBlendMode::Multiply || blendOf(i) == CoatBlendMode::Add || isLead(i);
   }
   if (coatEnds.empty() || (!hasOwnMixing && IsSeeThrough(brush))) {
     out.push_back({0, capsules.size(), brush, NeedsLayer(brush) || IsOneColor(capsules)});
@@ -97,6 +104,17 @@ inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const
 
     CapsuleBrush coat = brush;
     coat.blend = blendOf(i);
+    if (isLead(i)) {
+      const PencilLead& lead = coats[i].lead;
+      coat.addsUp = true;
+      coat.unionOverlap = false;
+      coat.softness = lead.GetSoftEdge();
+      coat.opacity *= lead.GetDarkest();
+      coat.grain = std::min(coat.grain * lead.GetHoles(), 1.0f);
+      out.push_back({first, part.size(), coat, NeedsLayer(coat)});
+      first = end;
+      continue;
+    }
     coat.unionOverlap |= coat.blend != CoatBlendMode::Normal;
     // Also if only some of its colors are see-through
     coat.unionOverlap |= std::any_of(part.begin(), part.end(), [](const CapsuleInstance& c) {

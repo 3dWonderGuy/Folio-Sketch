@@ -17,13 +17,13 @@ namespace {
 
 // The shape of the pen tip. A plain pen has no coats, and only a coat has a nib, so it gets one.
 bool ShowNib(Folio::Brush& brush, size_t& chosenCoat) {
-  // Coats of stamps have no nib
+  // Only lines have a nib
   std::vector<Folio::BrushCoatSpec*> lines;
   for (Folio::BrushCoatSpec& coat : brush.coats) {
     if (coat.paintMethod == Folio::PaintMethod::Line) lines.push_back(&coat);
   }
   if (lines.empty() && !brush.coats.empty()) {
-    ImGui::TextDisabled("This brush only has stamps.");
+    ImGui::TextDisabled("This brush has no nib.");
     return false;
   }
 
@@ -75,6 +75,31 @@ bool ShowNib(Folio::Brush& brush, size_t& chosenCoat) {
     lines[chosenCoat]->nib = nib;
   }
   return true;
+}
+
+// The lead of a pencil. Shows nothing for other brushes.
+bool ShowLead(Folio::Brush& brush) {
+  const auto coat =
+      std::ranges::find(brush.coats, Folio::PaintMethod::Lead, &Folio::BrushCoatSpec::paintMethod);
+  if (coat == brush.coats.end()) return false;
+  Folio::PencilLead& lead = coat->lead;
+
+  ImGui::SeparatorText("Lead");
+  bool changed = Slider("Hardness", lead.hardness, 0.0f, 1.0f, "%.2f",
+                        "0 is soft: fills the holes in the paper and gets dark fast. 1 is hard: "
+                        "stays light, but sharper. 0.5 is an ordinary HB.");
+  changed |=
+      Slider("Darkness", lead.darkness, 0.1f, 5.0f, "%.2f x",
+             "How much graphite it leaves each time it passes.", ImGuiSliderFlags_Logarithmic);
+  changed |= Slider("Tip", coat->widthScale, 0.1f, 1.0f, "%.2f x width",
+                    "How thick the line of an upright pencil is.");
+  changed |= Slider("Side of the lead", lead.sideRatio, 0.0f, 4.0f, "%.1f x width",
+                    "How wide it shades when the pen leans all the way.");
+  changed |= Slider("Fade across the side", lead.fade, 0.0f, 1.0f, "%.2f",
+                    "How much lighter it is far from the tip. 0 is the same all over.");
+  changed |= DegreeSlider("Starts to widen at", lead.wideFromRad, 0.0f, 60.0f, "%.0f deg");
+  changed |= DegreeSlider("Widest at", lead.widestAtRad, 10.0f, 80.0f, "%.0f deg");
+  return changed;
 }
 
 // Makes everything that repeats along the line this many times as far apart
@@ -194,8 +219,9 @@ class BrushesTab : public Tab {
     }
 
     if (brush.isAnimated || brush.emitsSnow) ShowMovement(brush);
+    bool changed = ShowLead(brush);
     ImGui::SeparatorText("Pattern");
-    bool changed = ShowPattern(brush);
+    changed |= ShowPattern(brush);
     ImGui::SeparatorText("Nib");
     changed |= ShowNib(brush, m_nibCoat);
     ImGui::SeparatorText("Paper");

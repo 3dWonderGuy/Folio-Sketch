@@ -130,6 +130,8 @@ Folio::FinishedStrokeData Draw(const std::vector<Sample>& path, const Folio::Bru
     Folio::InkingConfig config = engine.GetConfig();
     config.postProcessing.keepRawPoints = true;  // The line before the clean-up is recorded too
     config.postProcessing.enableSimplification = false;  // Compare every point
+    // The widths were recorded without the thin start
+    config.dynamics.startTaperWidths = config.dynamics.startTaperMs = 0.0f;
     engine.SetConfig(config);
     engine.BeginStroke(path[0].x, path[0].y, path[0].pressure, 0.0, style);
     for (size_t i = 1; i < path.size(); ++i) {

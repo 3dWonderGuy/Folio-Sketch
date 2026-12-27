@@ -125,7 +125,7 @@ void CoatFields(F&& field, C& c) {
 
   // Choices from a list
   field("blendMode", Ranged{c.blendMode, CoatBlendMode::MaxUnion});
-  field("paintMethod", Ranged{c.paintMethod, PaintMethod::Stamps});
+  field("paintMethod", Ranged{c.paintMethod, PaintMethod::Lead});
   field("stampDirection", Ranged{c.stampDirection, StampDirection::NormalHangDown});
   field("colorMode", Ranged{c.colorMode, CoatColorMode::InvertBase});
 
@@ -135,6 +135,14 @@ void CoatFields(F&& field, C& c) {
   field("nib.angleRad", c.nib.angleRad);
   field("nib.followPath", c.nib.followPath);
   field("nib.roundness", c.nib.roundness);
+
+  // The lead of a pencil
+  field("lead.wideFromRad", c.lead.wideFromRad);
+  field("lead.widestAtRad", c.lead.widestAtRad);
+  field("lead.sideRatio", c.lead.sideRatio);
+  field("lead.fade", c.lead.fade);
+  field("lead.darkness", c.lead.darkness);
+  field("lead.hardness", c.lead.hardness);
 }
 
 // One rule.

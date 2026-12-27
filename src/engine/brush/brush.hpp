@@ -30,6 +30,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -58,7 +59,8 @@ enum class BrushPreset : uint8_t {
   SnowCloud,          // A cloud that it snows from
   JellyWobble,        // A wobbling line
   Groovy,             // Four stripes, 1970s style
-  LaceRibbon          // Four thin strands crossing
+  LaceRibbon,         // Four thin strands crossing
+  GraphitePencil      // Shades with the side of its lead, and gets darker where it goes again
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -69,6 +71,7 @@ enum class BrushPreset : uint8_t {
 enum class PaintMethod : uint8_t {
   Line = 0,    // One unbroken line along the stroke
   Stamps = 1,  // A separate mark every so often: a short line, or the coat's own `stamps`
+  Lead = 2,    // The lead of a pencil, rubbed along the line. See PencilLead.
 };
 
 // Which way each stamp points.
@@ -110,6 +113,33 @@ struct BrushNib {
   float angleRad = 0.0f;     // Its slant on the page; pi/4 is 45 degrees
   bool followPath = false;   // Turn with the line instead of keeping that slant
   float roundness = 1.0f;    // Corners: 0 sharp, 1 fully round
+};
+
+// The lead of a pencil, for coats painted as a Lead.
+//
+// Upright, only the tip touches the paper. Leaning, the side of the lead lies on it too, from the
+// tip outward to where the pen leans. So a line across that direction is wide, and one along it is
+// thin. The lead leaves a little graphite as it goes, so going over it again makes it darker, also
+// within one stroke.
+struct PencilLead {
+  float wideFromRad = 0.38f;  // Up to this lean only the tip touches; about 22 degrees
+  float widestAtRad = 1.05f;  // From this lean on, all of the side does; about 60 degrees
+  float sideRatio = 1.6f;     // How long that side is, in line widths
+  float fade = 0.85f;         // How much lighter it is at the far end than at the tip, 0 to 1
+  float darkness = 1.0f;      // How much graphite it leaves. More pressure leaves more too.
+  // 0 is soft like a 6B, 0.5 an ordinary HB, 1 hard like a 6H. A soft lead crumbles: it fills the
+  // holes in the paper and gets dark fast. A hard one stays light, but its line is sharper.
+  float hardness = 0.5f;
+
+  // What follows from the hardness:
+  // How much graphite comes off, compared to an HB
+  [[nodiscard]] float GetFlow() const { return std::exp2(1.0f - 2.0f * hardness); }
+  // The darkest one stroke can get, 0 to 1, however often it goes over the same place
+  [[nodiscard]] float GetDarkest() const { return 1.0f - 0.45f * hardness * hardness; }
+  // How much of the paper's holes stays empty, times Brush::grain
+  [[nodiscard]] float GetHoles() const { return 0.7f + 0.5f * hardness; }
+  // How much of the tip fades out toward its edge, 0 to 1
+  [[nodiscard]] float GetSoftEdge() const { return 1.0f - 0.6f * hardness; }
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -186,8 +216,9 @@ struct BrushCoatSpec {
   CoatBlendMode blendMode = CoatBlendMode::Normal;
   PaintMethod paintMethod = PaintMethod::Line;
 
-  // Size. A Line draws with the nib; Stamps are always round-ended lines.
+  // Size. A Line draws with the nib, a Lead with the lead; Stamps are always round-ended lines.
   BrushNib nib;
+  PencilLead lead;
   float widthScale = 1.0f;  // Times the line's width
 
   // Stamps: how far apart, how long, and which way they point

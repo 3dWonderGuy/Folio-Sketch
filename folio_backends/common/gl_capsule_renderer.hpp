@@ -46,6 +46,10 @@ struct CapsuleBrush {
   bool unionOverlap = false;  // See-through ink does not get darker where the stroke crosses itself
   // How it mixes with what is below. Only for ink without coats: each coat has its own.
   CoatBlendMode blend = CoatBlendMode::Normal;
+
+  // The next two are for the lead of a pencil, and follow from the coat: no need to set them.
+  bool addsUp = false;    // Ink on ink gets darker, also within the stroke
+  float softness = 0.0f;  // How much of the capsule fades out toward its edge, 0 to 1
 };
 
 // How ink looks at its edge, and when it is very thin. All in pixels of the screen, so it is the
@@ -88,6 +92,7 @@ class GlCapsuleRenderer {
   int m_viewPlace = -1;  // Where the shader expects each value
   int m_sizePlace = -1;
   int m_grainPlace = -1;
+  int m_softnessPlace = -1;
   int m_thinPlace = -1;
   int m_surfacePlace = -1;
 

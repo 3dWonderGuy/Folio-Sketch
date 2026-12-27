@@ -313,6 +313,31 @@ int main() {
         }
         for (const auto& r : presets) assert(r.name != "Ballpoint Pen");
 
+        // A pencil leaning to the right: wide going down, thin going right, only the tip when upright
+        {
+            const Folio::Brush pencil = Folio::InkEngine::GetBrushPreset(Folio::BrushPreset::GraphitePencil);
+            const Folio::InkingConfig config;
+            const auto width = [&](double toX, double toY, float tilt) {
+                std::vector<Folio::StrokePoint> line{ { 0.0, 0.0, 1.0f, 0.5f, tilt }, { toX, toY, 1.0f, 0.5f, tilt } };
+                std::vector<Folio::CapsuleInstance> out;
+                Folio::InkEngine::BuildBrushCapsules(line, pencil, 0.0, out, 0.0, nullptr, &config);
+                assert(out.size() > 40);
+                float least = 1e9f, most = -1e9f;
+                for (const auto& c : out) {
+                    for (const auto& p : { c.pointA, c.pointB }) {
+                        const float across = toX > 0.0 ? p.y : p.x;
+                        least = std::min(least, across - c.radii.x);
+                        most = std::max(most, across + c.radii.x);
+                    }
+                }
+                return most - least;
+            };
+            const float upright = width(0.0, 20.0, 0.0f);
+            assert(upright < 1.0f);
+            assert(width(0.0, 20.0, 1.05f) > upright + 3.0f);
+            assert(width(20.0, 0.0, 1.05f) < 1.0f);
+        }
+
         // Every preset survives being saved and loaded, and its box and outline cover what it draws
         {
             std::vector<Folio::StrokePoint> line;
@@ -1005,6 +1030,68 @@ int main() {
             assert(std::hypot(tail.back().x - usualTail.back().x, tail.back().y - usualTail.back().y) < 0.05);
         }
         std::cout << "  ✓ Zoom: writing is the same at every zoom." << std::endl;
+    }
+
+    // Every line starts thin, also after the clean-up at pen up. A dot stays a dot.
+    {
+        const auto write = [](double speedMmPerSec, int samples, bool isThin, float zoom) {
+            Folio::InkEngine engine;
+            Folio::InkingConfig config = engine.GetConfig();
+            config.dynamics.useVelocity = false;
+            config.postProcessing.enableSimplification = false;
+            config.postProcessing.keepRawPoints = true;
+            if (!isThin) config.dynamics.startTaperWidths = config.dynamics.startTaperMs = 0.0f;
+            engine.SetConfig(config);
+            Folio::Brush brush;
+            brush.widthMm = 0.8f / zoom;
+            engine.BeginStroke(0.0, 0.0, 0.5f, 1.0, brush, zoom);
+            for (int i = 1; i < samples; ++i) {
+                engine.AppendPoint(speedMmPerSec * i * 0.002 / zoom, 0.0, 0.5f, 1.0 + i * 0.002);
+            }
+            return engine.FinishStroke();
+        };
+        for (const float zoom : {0.35f, 1.0f, 20.0f}) {
+            for (const double speed : {40.0, 300.0}) {
+                const auto thin = write(speed, 100, true, zoom);
+                const auto full = write(speed, 100, false, zoom).modeledPoints;
+                for (const auto* line : {&thin.rawModeledPoints, &thin.modeledPoints}) {
+                    assert(line->size() == full.size());
+                    assert(line->front().r < 0.25f * full.front().r);
+                    assert(std::abs(line->back().r - full.back().r) < 1e-4f / zoom);
+                    for (size_t i = 1; i < line->size(); ++i) {
+                        assert((*line)[i].r > (*line)[i - 1].r - 1e-4f / zoom);
+                    }
+                }
+            }
+        }
+        const auto dot = write(10.0, 10, true, 1.0f).modeledPoints;  // 0.2 mm long
+        assert(dot.front().r > 0.8f * write(10.0, 10, false, 1.0f).modeledPoints.front().r);
+        std::cout << "  ✓ Width: every line starts thin, a dot stays a dot." << std::endl;
+    }
+
+    // The same change of pressure over the same movement of the hand looks no sharper zoomed in
+    {
+        const auto sharpest = [](float zoom) {
+            Folio::InkEngine engine;
+            Folio::InkingConfig config = engine.GetConfig();
+            config.dynamics.useVelocity = false;
+            engine.SetConfig(config);
+            Folio::Brush brush;
+            brush.widthMm = 0.8f;
+            engine.BeginStroke(0.0, 0.0, 0.2f, 1.0, brush, zoom);
+            for (int i = 1; i < 300; ++i) {
+                engine.AppendPoint(i * 0.12 / zoom, 0.0, i < 150 ? 0.2f : 0.8f, 1.0 + i * 0.004);
+            }
+            double most = 0.0;  // Of the width, to a mm of line
+            const auto& line = engine.GetLiveModeledPoints();
+            for (size_t i = 1; i < line.size(); ++i) {
+                const double step = std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
+                if (step > 1e-4) most = std::max(most, std::abs(line[i].r - line[i - 1].r) / step);
+            }
+            return most;
+        };
+        assert(sharpest(20.0f) < sharpest(1.0f));
+        std::cout << "  ✓ Width: zooming in makes it no sharper." << std::endl;
     }
 
     std::cout << "[Folio-Sketch Tests] All regression tests passed successfully!" << std::endl;
