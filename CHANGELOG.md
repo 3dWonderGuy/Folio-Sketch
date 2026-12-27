@@ -29,6 +29,14 @@ The first release with the API planned for 1.0.
 - The eraser reaches all the ink a brush draws, such as the edge of a highlighter or a shadow
 - The library builds in an app that does not use SDL3. `folio_backends` is left out then
 
+### Known limits
+
+- The Snow Cloud brush draws its cloud, but the falling snow is not in the public API yet
+- After a cut, brushes with separate parts, such as Music Staff, lay out their pattern again on each
+  piece, so the parts can shift
+- `Touches` and `Erase` work out the ink of the stroke each time. Keep each stroke's `GetBounds`, and
+  skip strokes that are far away
+
 ### Platforms
 
 - Linux and Android: used and tested
