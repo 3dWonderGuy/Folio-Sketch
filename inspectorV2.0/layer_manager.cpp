@@ -17,7 +17,7 @@
 #if defined(__ANDROID__)
 #include <GLES3/gl3.h>
 #elif defined(_WIN32)
-#include "inspectorV2.0/gl_loader.hpp"
+#include "folio_backends/common/gl_loader.hpp"
 #else
 #define GL_GLEXT_PROTOTYPES 1
 #include <GL/gl.h>
@@ -638,20 +638,12 @@ void LayerManager::RenderLiveInking(int vpWidth, int vpHeight, const float* surf
         wetInstances.insert(wetInstances.end(), tail.begin(), tail.end());
         const auto coatEnds = m_liveEngine.LiveCoatEnds();
         const std::vector<uint32_t> wetEnds(coatEnds.begin(), coatEnds.end());
-        m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
-            transform, vpWidth, vpHeight,
-            m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, surfaceTransformMatrix, m_pen.coats
-        );
+        m_capsuleRenderer.Render(wetInstances, wetEnds, transform, vpWidth, vpHeight, m_activeBrush, m_pen.coats,
+                                 surfaceTransformMatrix);
     } else {
-        m_capsuleRenderer.RenderStroke(
-            combined,
-            Folio::InkEngine::PackGpuColor(m_pen.color),
-            transform,
-            vpWidth, vpHeight,
-            m_activeBrush,
-            /*singlePassWet=*/true,
-            surfaceTransformMatrix
-        );
+        std::vector<Folio::CapsuleInstance> line;
+        Folio::CapsuleBuilder::BuildCapsuleInstances(combined, Folio::InkEngine::PackGpuColor(m_pen.color), line);
+        m_capsuleRenderer.Render(line, {}, transform, vpWidth, vpHeight, m_activeBrush, {}, surfaceTransformMatrix);
     }
 
     glFlush();
@@ -724,8 +716,7 @@ void LayerManager::RenderGrid(int vpWidth, int vpHeight, const float* surfaceTra
     for (float y = first(m_canvasState.panY); y < vpHeight; y += stepPx) add(0.0f, y, static_cast<float>(vpWidth), y);
 
     const Folio::Backends::CanvasTransform transform(m_canvasState.panX, m_canvasState.panY, scale);
-    m_capsuleRenderer.UploadInstances(lines);
-    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, Folio::Backends::CapsuleBrush{}, false, surfaceTransformMatrix);
+    m_capsuleRenderer.Render(lines, {}, transform, vpWidth, vpHeight, {}, {}, surfaceTransformMatrix);
 }
 
 void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* surfaceTransformMatrix, bool renderStrokes) {
@@ -769,8 +760,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                     std::vector<Folio::CapsuleInstance> paint;
                     Folio::BuildSpreadInstances(m_spread, 1.0 - (1.0 - flowed) * (1.0 - flowed),
                                                 Folio::InkEngine::PackGpuColor(ink), paint);
-                    m_capsuleRenderer.UploadInstances(paint);
-                    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, layer, false, surfaceTransformMatrix);
+                    m_capsuleRenderer.Render(paint, {}, transform, vpWidth, vpHeight, layer, {}, surfaceTransformMatrix);
                     continue;
                 }
                 if (stroke.id == m_spreadId) m_spreadId = 0;
@@ -778,8 +768,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 if (!fill.lines.empty()) {
                     const Folio::Backends::CapsuleBrush layer{ .opacity = fill.lineOpacity,
                                                                .unionOverlap = fill.lineOpacity < 1.0f };
-                    m_capsuleRenderer.UploadInstances(fill.lines);
-                    m_capsuleRenderer.Render(transform, vpWidth, vpHeight, layer, false, surfaceTransformMatrix);
+                    m_capsuleRenderer.Render(fill.lines, {}, transform, vpWidth, vpHeight, layer, {}, surfaceTransformMatrix);
                 }
             }
             if (stroke.hideOutline) continue;
@@ -788,9 +777,8 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 std::vector<Folio::CapsuleInstance> frame;
                 std::vector<uint32_t> frameEnds;
                 Folio::InkEngine::BuildBrushCapsules(stroke.points, stroke.recipe, stroke.points.back().timestampSec + liveSec, frame, 0.0, &frameEnds, &m_liveEngine.GetConfig());
-                m_capsuleRenderer.RenderCoats(frame, frameEnds,
-                    transform, vpWidth, vpHeight, stroke.brush, /*singlePassWet=*/false,
-                                         surfaceTransformMatrix, stroke.recipe.coats);
+                m_capsuleRenderer.Render(frame, frameEnds, transform, vpWidth, vpHeight, stroke.brush,
+                                         stroke.recipe.coats, surfaceTransformMatrix);
                 continue;
             }
             if (stroke.isRasterStroke && !stroke.rasterDabs.empty()) {
@@ -800,10 +788,8 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                     stroke.rasterBrush, m_canvasMaterial, surfaceTransformMatrix
                 );
             } else if (!stroke.customInstances.empty()) {
-                m_capsuleRenderer.RenderCoats(stroke.customInstances, stroke.coatEnds,
-                    transform, vpWidth, vpHeight,
-                    stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix, stroke.recipe.coats
-                );
+                m_capsuleRenderer.Render(stroke.customInstances, stroke.coatEnds, transform, vpWidth, vpHeight,
+                                         stroke.brush, stroke.recipe.coats, surfaceTransformMatrix);
             } else if (stroke.pattern != Folio::StrokePattern::Solid) {
                 std::vector<Folio::CapsuleInstance> dashes;
                 Folio::Brush dashed;
@@ -813,21 +799,13 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
                 for (auto& capsule : dashes) { // The stored color is already packed for the GPU
                     capsule.colorRgba = capsule.colorRgbaEnd = stroke.color;
                 }
-                m_capsuleRenderer.UploadInstances(dashes);
-                m_capsuleRenderer.Render(
-                    transform, vpWidth, vpHeight,
-                    stroke.brush, /*singlePassWet=*/false, surfaceTransformMatrix
-                );
+                m_capsuleRenderer.Render(dashes, {}, transform, vpWidth, vpHeight, stroke.brush, {},
+                                         surfaceTransformMatrix);
             } else {
-                m_capsuleRenderer.RenderStroke(
-                    stroke.points,
-                    stroke.color,
-                    transform,
-                    vpWidth, vpHeight,
-                    stroke.brush,
-                    /*singlePassWet=*/false,
-                    surfaceTransformMatrix
-                );
+                std::vector<Folio::CapsuleInstance> line;
+                Folio::CapsuleBuilder::BuildCapsuleInstances(stroke.points, stroke.color, line);
+                m_capsuleRenderer.Render(line, {}, transform, vpWidth, vpHeight, stroke.brush, {},
+                                         surfaceTransformMatrix);
             }
         }
 
@@ -841,9 +819,7 @@ void LayerManager::RenderDocumentCanvas(int vpWidth, int vpHeight, const float* 
         std::vector<Folio::CapsuleInstance> snow;
         m_snow.BuildInstances(snow, /*falling=*/m_playLive);
         if (!snow.empty()) {
-            m_capsuleRenderer.UploadInstances(snow);
-            m_capsuleRenderer.Render(transform, vpWidth, vpHeight, Folio::Backends::CapsuleBrush{}, false,
-                                     surfaceTransformMatrix);
+            m_capsuleRenderer.Render(snow, {}, transform, vpWidth, vpHeight, {}, {}, surfaceTransformMatrix);
         }
     }
 
@@ -1267,12 +1243,11 @@ void LayerManager::RenderStateBWetScanout(int vpWidth, int vpHeight, const float
             m_rasterDabRenderer.UploadDabs(wetDabs);
             m_rasterDabRenderer.Render(transform, vpWidth, vpHeight, m_activeRasterBrush, m_canvasMaterial, mat);
         } else if (!wetInstances.empty()) {
-            m_capsuleRenderer.RenderCoats(wetInstances, wetEnds,
-                transform, vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat, m_pen.coats);
+            m_capsuleRenderer.Render(wetInstances, wetEnds, transform, vpWidth, vpHeight, m_activeBrush, m_pen.coats, mat);
         } else {
-            m_capsuleRenderer.RenderStroke(
-                combined, Folio::InkEngine::PackGpuColor(m_pen.color), transform,
-                vpWidth, vpHeight, m_activeBrush, /*singlePassWet=*/!m_activeBrush.unionOverlap, mat);
+            std::vector<Folio::CapsuleInstance> line;
+            Folio::CapsuleBuilder::BuildCapsuleInstances(combined, Folio::InkEngine::PackGpuColor(m_pen.color), line);
+            m_capsuleRenderer.Render(line, {}, transform, vpWidth, vpHeight, m_activeBrush, {}, mat);
         }
     };
 

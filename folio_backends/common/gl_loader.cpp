@@ -1,4 +1,4 @@
-#include "gl_loader.hpp"
+#include "folio_backends/common/gl_loader.hpp"
 
 #if defined(_WIN32)
 // Undefine the macro redirections from gl_loader.hpp so LOAD_GL can assign directly to g_gl member fields
@@ -43,16 +43,16 @@
 #undef glUniformMatrix4fv
 
 #include <SDL3/SDL_video.h>
-#include <iostream>
+#include "folio_backends/common/log.hpp"
 
-namespace Folio::Debug {
+namespace Folio::Backends {
 
 GlFuncs g_gl{};
 
 #define LOAD_GL(name, type) \
     g_gl.name = reinterpret_cast<type>(SDL_GL_GetProcAddress(#name)); \
     if (!g_gl.name) { \
-        std::cerr << "[gl_loader] Failed to load GL procedure: " #name << std::endl; \
+        Log(LogLevel::Error, "OpenGL", "this function is missing: " #name); \
         success = false; \
     }
 
@@ -105,6 +105,6 @@ bool InitGlLoader() {
     return success;
 }
 
-} // namespace Folio::Debug
+} // namespace Folio::Backends
 
 #endif

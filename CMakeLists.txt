@@ -395,7 +395,6 @@ if(FOLIO_SKETCH_BUILD_INSPECTOR AND FOLIO_SKETCH_BUILD_OLD_INSPECTOR)
     else()
         list(APPEND FOLIO_INSPECTOR_SOURCES
             "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/main.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/inspectorV2.0/gl_loader.cpp"
         )
         add_executable(folio_ink_inspector ${FOLIO_INSPECTOR_SOURCES})
         set(INSPECTOR_TARGET folio_ink_inspector)

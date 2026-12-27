@@ -377,7 +377,7 @@ bool SdlGpuInkRenderer::Render(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target
             firstIndex += batch.fill->indices.size();
             continue;
         }
-        PlanCoats(batch.capsules, batch.coatEnds, batch.coats, batch.brush, batch.singlePassWet, m_plan);
+        PlanCoats(batch.capsules, batch.coatEnds, batch.coats, batch.brush, m_plan);
         for (const CoatDraw& draw : m_plan) {
             if (!draw.layered) {
                 openPage();

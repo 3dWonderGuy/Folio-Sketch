@@ -26,7 +26,7 @@
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_opengl3.h>
 
-#include "inspectorV2.0/gl_loader.hpp"
+#include "folio_backends/common/gl_loader.hpp"
 #include "inspectorV2.0/app_brain.hpp"
 #include "inspectorV2.0/layer_manager.hpp"
 #include "inspectorV2.0/testbed/testbed_samples.hpp"
@@ -256,12 +256,6 @@ int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--diagnose") == 0) {
             std::cout << "[FolioInspectorV2] Running headless diagnostic suite...\n";
-            double capsuleMs = Folio::Backends::GlCapsuleRenderer::BenchmarkCpuIngestionMs(1000, 50);
-            std::cout << "=== GPU CAPSULE SDF 1,000-POINT CPU BENCHMARK ===\n"
-                      << "1,000-point BuildCapsuleInstances avg CPU time: "
-                      << std::fixed << std::setprecision(4) << capsuleMs
-                      << " ms (Target < 0.0500 ms: " << (capsuleMs < 0.05 ? "PASS" : "WARN") << ")\n";
-
             auto& layerManager = Folio::V2::AppBrain::Instance().GetLayerManager();
             Folio::V2::LoadRepro114(layerManager);
             std::cout << "[FolioInspectorV2] Repro114 loaded successfully ("
@@ -700,7 +694,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!Folio::Debug::InitGlLoader()) {
+    if (!Folio::Backends::InitGlLoader()) {
         std::cerr << "[FolioInspectorV2] Failed to initialize OpenGL loader!" << std::endl;
     }
 

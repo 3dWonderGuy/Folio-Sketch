@@ -10,7 +10,7 @@
 #if !defined(__ANDROID__) && !defined(__APPLE__)
 
 #if defined(_WIN32)
-#include "inspectorV2.0/gl_loader.hpp"
+#include "folio_backends/common/gl_loader.hpp"
 #else
 #ifndef GL_GLEXT_PROTOTYPES
 #define GL_GLEXT_PROTOTYPES 1

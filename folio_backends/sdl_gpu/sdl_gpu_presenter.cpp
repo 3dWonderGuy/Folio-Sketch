@@ -183,7 +183,6 @@ bool SdlGpuPresenter::RenderWetOverlay(SDL_GPUCommandBuffer* cmd,
     wet.capsules = wetInstances;
     wet.brush.grain = grainStrength;
     wet.brush.grainScale = grainDensity;
-    wet.singlePassWet = true;
 
     SDL_Rect clip{};
     if (scissorW > 0 && scissorH > 0) {
@@ -274,7 +273,6 @@ bool SdlGpuPresenter::RenderFrame(std::span<const CapsuleInstance> committedInst
         committed.brush.grainScale = grainDensity;
         InkBatch wet = committed;
         wet.capsules = wetInstances;
-        wet.singlePassWet = true;
         const InkBatch batches[] = { committed, wet };
         const SDL_FColor page{ 0.11f, 0.12f, 0.14f, 1.0f };
         m_renderer.Render(cmd, swapTex, swW, swH, transform, batches, &page);

@@ -56,8 +56,7 @@ class Page {
         .grain = brush.grain,
         .grainScale = brush.grainScale,
         .unionOverlap = brush.unionOverlap || brush.opacity < 1.0f};
-    m_renderer.RenderCoats(ink.capsules, ink.coatEnds, view, widthPx, heightPx, look,
-                           /*singlePassWet=*/false, /*surfaceTransform=*/nullptr, brush.coats);
+    m_renderer.Render(ink.capsules, ink.coatEnds, view, widthPx, heightPx, look, brush.coats);
   }
 };
 

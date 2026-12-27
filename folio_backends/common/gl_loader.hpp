@@ -1,7 +1,7 @@
 #pragma once
 /**
  * =========================================================================================
- * @file src/debug/gl_loader.hpp
+ * @file folio_backends/common/gl_loader.hpp
  * @brief Dynamic OpenGL Extension Function Loader for Windows and Desktop Platforms
  * =========================================================================================
  *
@@ -27,7 +27,7 @@
 
 #if defined(_WIN32)
 
-namespace Folio::Debug {
+namespace Folio::Backends {
 
 struct GlFuncs {
     PFNGLBINDBUFFERPROC glBindBuffer = nullptr;
@@ -75,53 +75,53 @@ extern GlFuncs g_gl;
 
 bool InitGlLoader();
 
-} // namespace Folio::Debug
+} // namespace Folio::Backends
 
 // Macro redirections for transparent drop-in OpenGL extension calls on Windows
-#define glBindBuffer                  (::Folio::Debug::g_gl.glBindBuffer)
-#define glDeleteBuffers               (::Folio::Debug::g_gl.glDeleteBuffers)
-#define glGenBuffers                  (::Folio::Debug::g_gl.glGenBuffers)
-#define glBufferData                  (::Folio::Debug::g_gl.glBufferData)
-#define glBufferSubData               (::Folio::Debug::g_gl.glBufferSubData)
-#define glStencilOpSeparate           (::Folio::Debug::g_gl.glStencilOpSeparate)
-#define glAttachShader                (::Folio::Debug::g_gl.glAttachShader)
-#define glCompileShader               (::Folio::Debug::g_gl.glCompileShader)
-#define glCreateProgram               (::Folio::Debug::g_gl.glCreateProgram)
-#define glCreateShader                (::Folio::Debug::g_gl.glCreateShader)
-#define glDeleteProgram               (::Folio::Debug::g_gl.glDeleteProgram)
-#define glDeleteShader                (::Folio::Debug::g_gl.glDeleteShader)
-#define glEnableVertexAttribArray     (::Folio::Debug::g_gl.glEnableVertexAttribArray)
-#define glGetProgramiv                (::Folio::Debug::g_gl.glGetProgramiv)
-#define glGetProgramInfoLog           (::Folio::Debug::g_gl.glGetProgramInfoLog)
-#define glGetShaderiv                 (::Folio::Debug::g_gl.glGetShaderiv)
-#define glGetShaderInfoLog            (::Folio::Debug::g_gl.glGetShaderInfoLog)
-#define glGetUniformLocation          (::Folio::Debug::g_gl.glGetUniformLocation)
-#define glLinkProgram                 (::Folio::Debug::g_gl.glLinkProgram)
-#define glShaderSource                (::Folio::Debug::g_gl.glShaderSource)
-#define glUseProgram                  (::Folio::Debug::g_gl.glUseProgram)
-#define glUniform1f                   (::Folio::Debug::g_gl.glUniform1f)
-#define glUniform1i                   (::Folio::Debug::g_gl.glUniform1i)
-#define glUniform2f                   (::Folio::Debug::g_gl.glUniform2f)
-#define glUniform4f                   (::Folio::Debug::g_gl.glUniform4f)
-#define glVertexAttribPointer         (::Folio::Debug::g_gl.glVertexAttribPointer)
-#define glBindVertexArray             (::Folio::Debug::g_gl.glBindVertexArray)
-#define glDeleteVertexArrays          (::Folio::Debug::g_gl.glDeleteVertexArrays)
-#define glGenVertexArrays             (::Folio::Debug::g_gl.glGenVertexArrays)
-#define glBlendEquation               (::Folio::Debug::g_gl.glBlendEquation)
-#define glActiveTexture               (::Folio::Debug::g_gl.glActiveTexture)
-#define glBindFramebuffer             (::Folio::Debug::g_gl.glBindFramebuffer)
-#define glBlitFramebuffer             (::Folio::Debug::g_gl.glBlitFramebuffer)
-#define glDeleteFramebuffers          (::Folio::Debug::g_gl.glDeleteFramebuffers)
-#define glGenFramebuffers             (::Folio::Debug::g_gl.glGenFramebuffers)
-#define glFramebufferTexture2D        (::Folio::Debug::g_gl.glFramebufferTexture2D)
-#define glDrawArraysInstanced         (::Folio::Debug::g_gl.glDrawArraysInstanced)
-#define glVertexAttribDivisor         (::Folio::Debug::g_gl.glVertexAttribDivisor)
-#define glUniformMatrix4fv            (::Folio::Debug::g_gl.glUniformMatrix4fv)
+#define glBindBuffer                  (::Folio::Backends::g_gl.glBindBuffer)
+#define glDeleteBuffers               (::Folio::Backends::g_gl.glDeleteBuffers)
+#define glGenBuffers                  (::Folio::Backends::g_gl.glGenBuffers)
+#define glBufferData                  (::Folio::Backends::g_gl.glBufferData)
+#define glBufferSubData               (::Folio::Backends::g_gl.glBufferSubData)
+#define glStencilOpSeparate           (::Folio::Backends::g_gl.glStencilOpSeparate)
+#define glAttachShader                (::Folio::Backends::g_gl.glAttachShader)
+#define glCompileShader               (::Folio::Backends::g_gl.glCompileShader)
+#define glCreateProgram               (::Folio::Backends::g_gl.glCreateProgram)
+#define glCreateShader                (::Folio::Backends::g_gl.glCreateShader)
+#define glDeleteProgram               (::Folio::Backends::g_gl.glDeleteProgram)
+#define glDeleteShader                (::Folio::Backends::g_gl.glDeleteShader)
+#define glEnableVertexAttribArray     (::Folio::Backends::g_gl.glEnableVertexAttribArray)
+#define glGetProgramiv                (::Folio::Backends::g_gl.glGetProgramiv)
+#define glGetProgramInfoLog           (::Folio::Backends::g_gl.glGetProgramInfoLog)
+#define glGetShaderiv                 (::Folio::Backends::g_gl.glGetShaderiv)
+#define glGetShaderInfoLog            (::Folio::Backends::g_gl.glGetShaderInfoLog)
+#define glGetUniformLocation          (::Folio::Backends::g_gl.glGetUniformLocation)
+#define glLinkProgram                 (::Folio::Backends::g_gl.glLinkProgram)
+#define glShaderSource                (::Folio::Backends::g_gl.glShaderSource)
+#define glUseProgram                  (::Folio::Backends::g_gl.glUseProgram)
+#define glUniform1f                   (::Folio::Backends::g_gl.glUniform1f)
+#define glUniform1i                   (::Folio::Backends::g_gl.glUniform1i)
+#define glUniform2f                   (::Folio::Backends::g_gl.glUniform2f)
+#define glUniform4f                   (::Folio::Backends::g_gl.glUniform4f)
+#define glVertexAttribPointer         (::Folio::Backends::g_gl.glVertexAttribPointer)
+#define glBindVertexArray             (::Folio::Backends::g_gl.glBindVertexArray)
+#define glDeleteVertexArrays          (::Folio::Backends::g_gl.glDeleteVertexArrays)
+#define glGenVertexArrays             (::Folio::Backends::g_gl.glGenVertexArrays)
+#define glBlendEquation               (::Folio::Backends::g_gl.glBlendEquation)
+#define glActiveTexture               (::Folio::Backends::g_gl.glActiveTexture)
+#define glBindFramebuffer             (::Folio::Backends::g_gl.glBindFramebuffer)
+#define glBlitFramebuffer             (::Folio::Backends::g_gl.glBlitFramebuffer)
+#define glDeleteFramebuffers          (::Folio::Backends::g_gl.glDeleteFramebuffers)
+#define glGenFramebuffers             (::Folio::Backends::g_gl.glGenFramebuffers)
+#define glFramebufferTexture2D        (::Folio::Backends::g_gl.glFramebufferTexture2D)
+#define glDrawArraysInstanced         (::Folio::Backends::g_gl.glDrawArraysInstanced)
+#define glVertexAttribDivisor         (::Folio::Backends::g_gl.glVertexAttribDivisor)
+#define glUniformMatrix4fv            (::Folio::Backends::g_gl.glUniformMatrix4fv)
 
 #else
 
-namespace Folio::Debug {
+namespace Folio::Backends {
 inline bool InitGlLoader() { return true; }
-} // namespace Folio::Debug
+} // namespace Folio::Backends
 
 #endif

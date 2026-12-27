@@ -168,7 +168,8 @@ Instead of triangulating variable-width ribbons on the CPU, `GlCapsuleRenderer` 
 - Derivative screen-space anti-aliasing (`fwidth`) with `smoothstep` edge falloff.
 - World-space multi-octave procedural paper grain (`uGrain`).
 - **`GL_MAX` Set-Union Highlighter Mode**: When `CapsuleBrush::unionOverlap` is true, renders the stroke into an offscreen layer using `glBlendEquation(GL_MAX)` so self-overlapping translucent capsules never create dark joint rings, then composites once with `uOpacity`.
-- **Incremental Uploads**: `UploadIncremental(fromIndex, newCapsules)` uses `glBufferSubData` to stream only newly generated capsules during live inking.
+- Layers are only cleared and copied where the stroke is.
+- Messages go to the terminal, or to logcat on Android. `SetLogFunction` in `common/log.hpp` sends them elsewhere.
 
 ### Pro Raster Dab Renderer (`GlRasterDabRenderer`)
 Renders textured, oriented raster stamps (`RasterDabInstance`) for natural media presets (pencil, charcoal, watercolor, oil bristle) interacting with `SurfaceMaterial` world-space paper tooth.

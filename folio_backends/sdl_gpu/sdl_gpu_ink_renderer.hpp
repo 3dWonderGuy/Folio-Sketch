@@ -27,7 +27,6 @@ struct InkBatch {
     std::span<const uint32_t> coatEnds{};         ///< From BuildBrushCapsules; empty for plain ink
     std::span<const BrushCoatSpec> coats{};       ///< The recipe's coats, for blend modes
     CapsuleBrush brush{};
-    bool singlePassWet = false;                   ///< Wet stroke: skip the layer for lowest latency
 
     std::span<const RasterDabInstance> dabs{};    ///< Raster brush stamps, with the two below
     const RasterBrushConfig* stamp = nullptr;

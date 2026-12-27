@@ -1,196 +1,130 @@
-#pragma once
-/**
- * =========================================================================================
- * @file folio_backends/common/gl_capsule_renderer.hpp
- * @brief Standalone OpenGL ES 3.0 / Core 3.3 Analytic Capsule SDF Instanced Renderer
- * =========================================================================================
- *
- * Optional hardware rendering plug for Folio-Sketch.
- * Translates CapsuleInstance streams into O(N) GPU-instanced Euclidean Signed Distance Field
- * quads with sub-pixel screen-space antialiasing, dynamic procedural paper tooth (grain),
- * and persistent streaming VBO memory reuse.
- */
+// Draws ink with OpenGL: version 3.3 on the desktop, OpenGL ES 3.0 on Android.
+//
+//   Folio::Backends::GlCapsuleRenderer renderer;
+//   renderer.Init();                                         // Once, with a current OpenGL context
+//   Folio::Ink ink = Folio::Draw(stroke);
+//   renderer.Render(ink.capsules, ink.coatEnds, view, widthPx, heightPx, look, brush.coats);
+//
+// It draws on whatever framebuffer is bound, on top of what is already there. Finished and live ink
+// are drawn the same way.
+//
+// How it works: for each capsule the graphics chip draws one rectangle, a little larger than the
+// capsule. For each pixel in it, a shader measures how far the pixel is from the line in the
+// middle. Nearer than the radius is ink. Right at the edge the ink fades over one pixel, so it is
+// smooth at any zoom, and there are no triangles or pictures to make first.
 
+#ifndef FOLIO_BACKENDS_COMMON_GL_CAPSULE_RENDERER_HPP_
+#define FOLIO_BACKENDS_COMMON_GL_CAPSULE_RENDERER_HPP_
+
+#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
-#include <cstdint>
-#include <cstddef>
-#include "core/ink_stroke_data.hpp"
-#include "pipelines/capsule/ink_capsule.hpp"
-#include "engine/brush/brush.hpp"
 
-#if __has_include(<imgui.h>)
-#include <imgui.h>
-#define FOLIO_BACKENDS_HAS_IMGUI 1
-#endif
+#include "engine/brush/brush.hpp"
+#include "pipelines/capsule/ink_capsule.hpp"
 
 namespace Folio::Backends {
 
-/**
- * @struct CanvasTransform
- * @brief 2D canvas pan & zoom mapping world millimetres to viewport pixels.
- */
+// Which part of the page is shown: pixel = mm * zoom + pan
 struct CanvasTransform {
-    float panX = 0.0f;
-    float panY = 0.0f;
-    float zoom = 1.0f;
+  float panX = 0.0f;  // Where the corner of the page is in the window, pixels
+  float panY = 0.0f;
+  float zoom = 1.0f;  // Pixels per mm
 
-    constexpr CanvasTransform() = default;
-    constexpr CanvasTransform(float px, float py, float z) : panX(px), panY(py), zoom(z) {}
-
-#if defined(FOLIO_BACKENDS_HAS_IMGUI)
-    [[nodiscard]] ImVec2 WorldToScreen(float wx, float wy) const noexcept {
-        return ImVec2(wx * zoom + panX, wy * zoom + panY);
-    }
-    [[nodiscard]] ImVec2 ScreenToWorld(float sx, float sy) const noexcept {
-        float invZ = (zoom > 1e-5f) ? (1.0f / zoom) : 1.0f;
-        return ImVec2((sx - panX) * invZ, (sy - panY) * invZ);
-    }
-#endif
+  constexpr CanvasTransform() = default;
+  constexpr CanvasTransform(float panX, float panY, float zoom)
+      : panX(panX), panY(panY), zoom(zoom) {}
 };
 
-/**
- * @struct CapsuleBrush
- * @brief Per-stroke visual parameters (pencil paper-grain tooth, opacity, blend union).
- */
+// How the ink of one stroke is put on the page. Copy the values from the Brush with the same names.
 struct CapsuleBrush {
-    float opacity      = 1.0f; ///< Composite opacity (e.g. 0.35 for highlighter)
-    float grain        = 0.0f; ///< Procedural paper tooth strength [0.0, 1.0]
-    float grainScale   = 1.5f; ///< Grain frequency in cells per millimetre
-    bool  unionOverlap = false; ///< true: set-union coverage via offscreen MAX layer
-    CoatBlendMode blend = CoatBlendMode::Normal; ///< How the stroke mixes with what is under it
+  float opacity = 1.0f;       // Of the stroke as a whole, such as 0.35 for a highlighter
+  float grain = 0.0f;         // How much of the paper's roughness shows, 0 to 1
+  float grainScale = 1.5f;    // How fine that is, in cells to the mm
+  bool unionOverlap = false;  // See-through ink does not get darker where the stroke crosses itself
+  // How it mixes with what is below. Only for ink without coats: each coat has its own.
+  CoatBlendMode blend = CoatBlendMode::Normal;
 };
 
-/**
- * @class GlCapsuleRenderer
- * @brief Standalone GLES 3.0 / GL 3.3 instanced capsule stroke renderer with persistent VBO streaming.
- */
+struct CoatDraw;  // See coat_plan.hpp
+
+// Not thread safe. Use it, and destroy it, where its OpenGL context is current.
 class GlCapsuleRenderer {
-public:
-    GlCapsuleRenderer();
-    ~GlCapsuleRenderer();
+ private:
+  // A part of a framebuffer in pixels, counted from the bottom left as OpenGL does
+  struct Box {
+    int x = 0, y = 0, width = 0, height = 0;
+    [[nodiscard]] bool IsEmpty() const { return width <= 0 || height <= 0; }
+  };
 
-    GlCapsuleRenderer(const GlCapsuleRenderer&) = delete;
-    GlCapsuleRenderer& operator=(const GlCapsuleRenderer&) = delete;
+  // Everything that stays the same during one call of Render
+  struct Target {
+    CanvasTransform view;
+    int widthPx = 0, heightPx = 0;
+    const float* surfaceTransform = nullptr;
+  };
 
-    /**
-     * @brief Compiles GLES 3.0 shaders, configures vertex array layouts, and allocates persistent dynamic VBO.
-     */
-    bool Init();
+  // Draws the capsules
+  unsigned int m_program = 0;
+  int m_viewPlace = -1;  // Where the shader expects each value
+  int m_sizePlace = -1;
+  int m_grainPlace = -1;
+  int m_surfacePlace = -1;
 
-    /**
-     * @brief Releases GPU shaders, buffers, and framebuffers.
-     */
-    void Shutdown();
+  unsigned int m_layout = 0;     // What the bytes in the two buffers mean
+  unsigned int m_rectangle = 0;  // The corners of one rectangle, used for all capsules
+  unsigned int m_capsules = 0;   // The capsules of this call. Grows, and is then used again.
+  size_t m_capacity = 0;         // How many fit in m_capsules
 
-    /**
-     * @brief Builds capsule instances from stroke points and uploads them via glBufferSubData.
-     */
-    void UploadStroke(std::span<const StrokePoint> points, uint32_t color);
+  // For see-through ink: a picture as large as the window, and the shader that puts it on the page
+  unsigned int m_layerProgram = 0;
+  int m_layerPicturePlace = -1;
+  int m_layerOpacityPlace = -1;
+  unsigned int m_layerLayout = 0;
+  unsigned int m_layer = 0;  // The framebuffer
+  unsigned int m_layerPicture = 0;
+  int m_layerWidth = 0;
+  int m_layerHeight = 0;
 
-    /**
-     * @brief Uploads an entire batch of pre-computed CapsuleInstance primitives using streaming glBufferSubData.
-     */
-    void UploadInstances(std::span<const CapsuleInstance> instances);
+  std::vector<CoatDraw> m_plan;  // Kept so that its memory is used again
 
-    /**
-     * @brief Incrementally appends new capsule instances to the active persistent VBO at fromIndex.
-     *        Zero per-frame buffer reallocations.
-     */
-    void AppendInstances(std::span<const CapsuleInstance> newInstances, size_t fromIndex);
+  void Upload(std::span<const CapsuleInstance> capsules);
+  void PrepareLayer(int width, int height);
+  void DrawCapsules(const Target& target, const CoatDraw& coat) const;
+  void DrawThroughLayer(const Target& target, const CoatDraw& coat,
+                        std::span<const CapsuleInstance> capsules);
+  [[nodiscard]] static Box FindBox(const Target& target, std::span<const CapsuleInstance> capsules,
+                                   int widthPx, int heightPx);
 
-    /**
-     * @brief Renders the currently uploaded capsule instances.
-     * @param transform 2D pan/zoom viewport transform.
-     * @param vpWidth Viewport pixel width.
-     * @param vpHeight Viewport pixel height.
-     * @param brush Brush parameters (grain, unionOverlap, opacity).
-     * @param singlePassWet When true, bypasses offscreen layer FBO allocations/clears for minimum latency live wet strokes.
-     */
-    void Render(const CanvasTransform& transform, int vpWidth, int vpHeight,
-                const CapsuleBrush& brush = {}, bool singlePassWet = false,
-                const float* surfaceTransform = nullptr);
+ public:
+  GlCapsuleRenderer();
+  ~GlCapsuleRenderer();
+  GlCapsuleRenderer(const GlCapsuleRenderer&) = delete;
+  GlCapsuleRenderer& operator=(const GlCapsuleRenderer&) = delete;
 
-    /**
-     * @brief Renders subset [firstInstance, firstInstance + instanceCount) from the currently uploaded VBO.
-     */
-    void RenderRange(size_t firstInstance, size_t instanceCount,
-                     const CanvasTransform& transform, int vpWidth, int vpHeight,
-                     const CapsuleBrush& brush = {}, bool singlePassWet = false,
-                     const float* surfaceTransform = nullptr);
+  // Prepares the graphics chip. Returns false if it cannot draw ink; the log then says why.
+  bool Init();
+  // Gives everything back. Init may be called again afterwards.
+  void Shutdown();
 
-    /**
-     * @brief Uploads and renders a recipe's instances coat by coat. A see-through coat is drawn as one
-     *        layer, so its overlapping segments do not darken into circles.
-     * @param coatEnds One past the last instance of each coat, from BuildBrushCapsules.
-     */
-    void RenderCoats(std::span<const CapsuleInstance> instances, std::span<const uint32_t> coatEnds,
-                     const CanvasTransform& transform, int vpWidth, int vpHeight,
-                     const CapsuleBrush& brush = {}, bool singlePassWet = false,
-                     const float* surfaceTransform = nullptr,
-                     std::span<const BrushCoatSpec> coats = {});
-
-    /**
-     * @brief Convenience helper: uploads points and immediately renders them.
-     */
-    void RenderStroke(std::span<const StrokePoint> points,
-                      uint32_t color,
-                      const CanvasTransform& transform,
-                      int vpWidth,
-                      int vpHeight,
-                      const CapsuleBrush& brush = {},
-                      bool singlePassWet = false,
-                      const float* surfaceTransform = nullptr);
-
-#if defined(FOLIO_BACKENDS_HAS_IMGUI)
-    /**
-     * @brief Renders debug wireframe bounding quads of the active capsule segments.
-     */
-    void RenderBoundingQuadsWireframe(ImDrawList* drawList, const CanvasTransform& transform) const;
-#endif
-
-    /**
-     * @brief Microbenchmark for CPU CapsuleInstance generation throughput.
-     */
-    static double BenchmarkCpuIngestionMs(size_t pointCount = 1000, int iterations = 20);
-
-    [[nodiscard]] const std::vector<CapsuleInstance>& GetInstances() const noexcept { return m_instances; }
-    [[nodiscard]] size_t GetInstanceCount() const noexcept { return m_instanceCount; }
-    [[nodiscard]] double GetLastCpuIngestionTimeMs() const noexcept { return m_lastCpuIngestionMs; }
-
-private:
-    static unsigned int CompileShader(unsigned int type, const char* src);
-    void EnsureCapacity(size_t requiredCount);
-    void EnsureLayer(int w, int h);
-    void DrawInstances(size_t firstInstance, size_t instanceCount,
-                       const CanvasTransform& transform, int vpWidth, int vpHeight,
-                       const CapsuleBrush& brush, const float* surfaceTransform = nullptr) const;
-
-    // Shader programs & locations
-    unsigned int m_program               = 0;
-    unsigned int m_vao                   = 0;
-    unsigned int m_quadVbo               = 0;
-    unsigned int m_instanceVbo           = 0;
-    size_t       m_vboCapacity           = 0;
-    size_t       m_instanceCount         = 0;
-    int          m_locTransform          = -1;
-    int          m_locViewport           = -1;
-    int          m_locGrain              = -1;
-    int          m_locSurfaceTransform   = -1;
-
-    // Stroke-layer FBO (for unionOverlap multi-pass composite)
-    unsigned int m_compositeProgram = 0;
-    unsigned int m_compositeQuadVbo = 0;
-    unsigned int m_compositeVao     = 0;
-    unsigned int m_layerFbo         = 0;
-    unsigned int m_layerTex         = 0;
-    int          m_layerW           = 0;
-    int          m_layerH           = 0;
-    int          m_locCompLayer     = -1;
-    int          m_locCompOpacity   = -1;
-
-    std::vector<CapsuleInstance> m_instances;
-    double m_lastCpuIngestionMs = 0.0;
+  // Draws one stroke.
+  //
+  // coatEnds, coats   Where each coat ends in `capsules`, and Brush::coats for how each one mixes
+  //                   with the page. Both may be empty, for a plain line.
+  // widthPx, heightPx The size of the page view, the same as the OpenGL viewport.
+  // surfaceTransform  Only for a tablet that is held turned: the 4 x 4 matrix, by column, that
+  //                   Android gives for its screen. Null means not turned.
+  //
+  // If the scissor test is on, nothing outside the scissor box changes. Afterwards the framebuffer,
+  // viewport and scissor box are as they were. Blending stays on, set for colors that are already
+  // multiplied by their opacity.
+  void Render(std::span<const CapsuleInstance> capsules, std::span<const uint32_t> coatEnds,
+              const CanvasTransform& view, int widthPx, int heightPx,
+              const CapsuleBrush& brush = {}, std::span<const BrushCoatSpec> coats = {},
+              const float* surfaceTransform = nullptr);
 };
 
-} // namespace Folio::Backends
+}  // namespace Folio::Backends
+
+#endif  // FOLIO_BACKENDS_COMMON_GL_CAPSULE_RENDERER_HPP_

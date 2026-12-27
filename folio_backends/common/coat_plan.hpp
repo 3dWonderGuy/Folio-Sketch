@@ -1,66 +1,79 @@
-#pragma once
-/**
- * =========================================================================================
- * @file folio_backends/common/coat_plan.hpp
- * @brief How a brush stroke splits into draws, shared by the OpenGL and SDL_GPU renderers.
- * =========================================================================================
- */
+// Splits a stroke into the parts that are drawn one after the other. All renderers use this, so
+// that a brush looks the same with each of them.
+//
+// A coat that is solid goes straight onto the page. A see-through one is first drawn on an empty
+// layer, where overlapping pieces do not add up, and then the layer goes onto the page as a whole.
+// Drawn directly, a highlighter would show a dark dot wherever two of its capsules overlap.
+
+#ifndef FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
+#define FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
-#include "folio_backends/common/gl_capsule_renderer.hpp" // CapsuleBrush
+
+#include "folio_backends/common/gl_capsule_renderer.hpp"  // CapsuleBrush
 
 namespace Folio::Backends {
 
+// Some capsules in a row that are drawn in the same way
 struct CoatDraw {
-    size_t first = 0;       ///< First capsule instance
-    size_t count = 0;
-    CapsuleBrush brush;
-    bool layered = false;   ///< Draw alone with MAX into an empty layer, then put that on the page
+  size_t first = 0;
+  size_t count = 0;
+  CapsuleBrush brush;
+  bool layered = false;  // Draw it on an empty layer first
 };
 
-/** A see-through or union draw must not darken where its own segments overlap. */
-[[nodiscard]] inline bool NeedsLayer(const CapsuleBrush& brush, bool singlePassWet) noexcept {
-    return !(brush.blend == CoatBlendMode::Normal &&
-             (singlePassWet || (!brush.unionOverlap && brush.opacity >= 0.999f)));
+[[nodiscard]] inline bool IsSeeThrough(const CapsuleBrush& brush) noexcept {
+  constexpr float kSolid = 0.999f;  // From here on the difference cannot be seen
+  return brush.unionOverlap || brush.opacity < kSolid;
 }
 
-/**
- * @param coatEnds One past the last instance of each coat, from BuildBrushCapsules; may be empty.
- * @param coats    The recipe's coats, for their blend modes; may be empty.
- */
-inline void PlanCoats(std::span<const CapsuleInstance> instances, std::span<const uint32_t> coatEnds,
-                      std::span<const BrushCoatSpec> coats, const CapsuleBrush& brush, bool singlePassWet,
+[[nodiscard]] inline bool NeedsLayer(const CapsuleBrush& brush) noexcept {
+  return IsSeeThrough(brush) || brush.blend != CoatBlendMode::Normal;
+}
+
+// Replaces `out`. For coatEnds and coats see GlCapsuleRenderer::Render.
+inline void PlanCoats(std::span<const CapsuleInstance> capsules, std::span<const uint32_t> coatEnds,
+                      std::span<const BrushCoatSpec> coats, const CapsuleBrush& brush,
                       std::vector<CoatDraw>& out) {
-    out.clear();
-    if (instances.empty()) return;
-    const auto blendOf = [&](size_t coat) {
-        return coat < coats.size() ? coats[coat].blendMode : CoatBlendMode::Normal;
-    };
-    bool mixed = false; // any coat that needs its own way of mixing with the page
-    for (size_t i = 0; i < coatEnds.size(); ++i) {
-        mixed |= blendOf(i) == CoatBlendMode::Multiply || blendOf(i) == CoatBlendMode::Add;
-    }
-    // A translucent or union brush already draws the whole stroke as one layer
-    if (coatEnds.empty() || (!mixed && (brush.unionOverlap || brush.opacity < 0.999f))) {
-        out.push_back({ 0, instances.size(), brush, NeedsLayer(brush, singlePassWet) });
-        return;
-    }
-    size_t first = 0;
-    for (size_t index = 0; index < coatEnds.size(); ++index) {
-        const size_t end = std::min<size_t>(coatEnds[index], instances.size());
-        if (end <= first) continue;
-        CapsuleBrush coat = brush;
-        coat.blend = blendOf(index);
-        coat.unionOverlap |= coat.blend != CoatBlendMode::Normal;
-        for (size_t i = first; i < end && !coat.unionOverlap; ++i) {
-            coat.unionOverlap = (instances[i].colorRgba >> 24) < 255u;
-        }
-        out.push_back({ first, end - first, coat,
-                        NeedsLayer(coat, !coat.unionOverlap && coat.opacity >= 0.999f) });
-        first = end;
-    }
+  out.clear();
+  if (capsules.empty()) return;
+  const auto blendOf = [&](size_t coat) {
+    return coat < coats.size() ? coats[coat].blendMode : CoatBlendMode::Normal;
+  };
+
+  // Without coats it is all one part. So it is if the stroke is see-through as a whole, unless a
+  // coat mixes with the page in its own way: that only works if it reaches the page by itself.
+  bool hasOwnMixing = false;
+  for (size_t i = 0; i < coatEnds.size(); ++i) {
+    hasOwnMixing |= blendOf(i) == CoatBlendMode::Multiply || blendOf(i) == CoatBlendMode::Add;
+  }
+  if (coatEnds.empty() || (!hasOwnMixing && IsSeeThrough(brush))) {
+    out.push_back({0, capsules.size(), brush, NeedsLayer(brush)});
+    return;
+  }
+
+  size_t first = 0;
+  for (size_t i = 0; i < coatEnds.size(); ++i) {
+    const size_t end = std::min<size_t>(coatEnds[i], capsules.size());
+    if (end <= first) continue;  // An empty coat
+    const auto part = capsules.subspan(first, end - first);
+
+    CapsuleBrush coat = brush;
+    coat.blend = blendOf(i);
+    coat.unionOverlap |= coat.blend != CoatBlendMode::Normal;
+    // Also if only some of its colors are see-through
+    coat.unionOverlap |= std::any_of(part.begin(), part.end(), [](const CapsuleInstance& c) {
+      return (c.colorRgba >> 24) < 255u;
+    });
+    out.push_back({first, part.size(), coat, NeedsLayer(coat)});
+    first = end;
+  }
 }
 
-} // namespace Folio::Backends
+}  // namespace Folio::Backends
+
+#endif  // FOLIO_BACKENDS_COMMON_COAT_PLAN_HPP_
