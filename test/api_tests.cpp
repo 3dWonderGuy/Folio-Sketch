@@ -477,6 +477,42 @@ void SmoothingCurves() {
   std::cout << "  ✓ API: curve smoothing keeps round lines round." << std::endl;
 }
 
+// A thin, light stroke is drawn as thin as its points are, also at its start
+void ThinStrokesStayThin() {
+  Folio::Brush brush = Folio::GetBrush(Folio::BrushPreset::StandardSolid);
+  brush.widthMm = 0.2f;
+  brush.usePressure = true;
+
+  StylusInputPoint s;
+  s.pressure = 0.1f;
+  s.timestampSec = 1.0;
+  Folio::Pen pen;
+  pen.Down(s, brush);
+  for (int i = 1; i < 60; ++i) {
+    s.x = 0.2 * i;
+    s.timestampSec = 1.0 + 0.004 * i;
+    pen.Move(s);
+  }
+  Folio::Stroke stroke = pen.Up();
+
+  const auto widest = [](const Folio::Stroke& drawn) {
+    float radius = 0.0f;
+    for (const auto& c : Folio::Draw(drawn).capsules) {
+      radius = std::max({radius, c.radii.x, c.radii.y});
+    }
+    return radius;
+  };
+  float saved = 0.0f;
+  for (const Folio::StrokePoint& p : stroke.points) saved = std::max(saved, p.r);
+  assert(stroke.points.front().r < 0.01f);  // Thin enough to matter
+  assert(widest(stroke) > 0.0f && widest(stroke) <= saved * 1.01f);
+
+  // Points with no thickness at all, as in some imported lines, get the brush's
+  for (Folio::StrokePoint& p : stroke.points) p.r = 0.0f;
+  assert(std::abs(widest(stroke) - 0.5f * brush.widthMm) < 1e-4f);
+  std::cout << "  ✓ API: thin strokes stay thin." << std::endl;
+}
+
 // Calls in an unusual order do nothing, instead of crashing
 void UnusualOrder() {
   Folio::Pen pen;
@@ -525,6 +561,7 @@ int main() {
   ShapesAndFill();
   AdjustingShapes();
   SmoothingCurves();
+  ThinStrokesStayThin();
   UnusualOrder();
   std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
 }
