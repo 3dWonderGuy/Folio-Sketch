@@ -233,7 +233,7 @@ struct DrawDetail {
 [[nodiscard]] std::vector<Stroke> MakeStrokes(const InkPath& centerline, const Brush& brush,
                                               double toleranceMm = 0.05);
 // For a drawing made of filled areas: one shape for each separate area, with its holes, to use with
-// Fill. Follows the non-zero rule, like SVG does. The outlines may not cross each other.
+// Fill. Follows the non-zero rule, like SVG does. Outlines may cross and touch.
 [[nodiscard]] std::vector<ShapeDefinition> MakeShapes(const InkPath& outline,
                                                       double toleranceMm = 0.05);
 

@@ -742,10 +742,12 @@ void ReadingSvgPaths() {
 
   // Filled areas: two apart from each other. A loop that turns the other way is a hole with an
   // island in it, and one that turns the same way changes nothing.
-  const auto shapes = Folio::MakeShapes(
+  auto shapes = Folio::MakeShapes(
       read("M0 0H20V20H0ZM5 5V15H15V5ZM8 8H12V12H8ZM1 1H3V3H1ZM30 0H40V10H30Z"));
   assert(shapes.size() == 3);
-  assert(shapes[0].unitHoles.size() == 1 && shapes[1].unitHoles.empty());
+  std::sort(shapes.begin(), shapes.end(),
+            [](const auto& a, const auto& b) { return a.width > b.width; });
+  assert(shapes[0].unitHoles.size() == 1 && shapes[2].unitHoles.empty());
   const auto area = [](const Folio::ShapeDefinition& shape) {
     const auto fill = Folio::Fill(shape, Folio::InfillStyle{.type = Folio::InfillType::Solid});
     double sum = 0.0;
@@ -758,7 +760,21 @@ void ReadingSvgPaths() {
     return sum;
   };
   assert(std::abs(area(shapes[0]) - 300.0) < 0.1);
-  assert(std::abs(area(shapes[1]) - 16.0) < 0.1 && std::abs(area(shapes[2]) - 100.0) < 0.1);
+  assert(std::abs(area(shapes[1]) - 100.0) < 0.1 && std::abs(area(shapes[2]) - 16.0) < 0.1);
+
+  // Outlines that cross, repeat or touch: what they fill together, counted once
+  const auto filled = [&](const char* text) {
+    double sum = 0.0;
+    for (const auto& shape : Folio::MakeShapes(read(text))) sum += area(shape);
+    return sum;
+  };
+  assert(std::abs(filled("M0 0H10V10H0ZM5 5H15V15H5Z") - 175.0) < 0.1);
+  assert(std::abs(filled("M0 0H10V10H0ZM0 0H10V10H0Z") - 100.0) < 0.1);
+  assert(std::abs(filled("M0 0H10V10H0ZM5 5V15H15V5Z") - 150.0) < 0.1);   // Turns the other way
+  assert(std::abs(filled("M0 0H10V10H0ZM0 2V8H5V2Z") - 70.0) < 0.1);      // A hole at the edge
+  assert(std::abs(filled("M0 0H10V10H0ZM0 5L5 8L5 2Z") - 85.0) < 0.1);    // That touches one side
+  assert(std::abs(filled("M0 0H5V5H0ZM5 5H10V10H5Z") - 50.0) < 0.1);      // At one corner
+  assert(Folio::MakeShapes(read("M0 0L9 9ZM1 1")).empty());
   std::cout << "  ✓ API: SVG paths become strokes and shapes." << std::endl;
 }
 

@@ -1,10 +1,16 @@
 // From an InkPath to points, see path_lines.hpp.
+//
+// Finding the edges of filled areas is done by the libtess2 library, as in pipelines/fill.
 
 #include "pipelines/vector/path_lines.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <memory>
+#include <utility>
+
+#include <tesselator.h>
 
 namespace Folio {
 namespace {
@@ -24,8 +30,8 @@ void AddCurve(std::vector<Point2D>& line, Point2D a, Point2D b, Point2D c, Point
   const double bend = std::max(std::hypot(a.x - 2.0 * b.x + c.x, a.y - 2.0 * b.y + c.y),
                                std::hypot(b.x - 2.0 * c.x + d.x, b.y - 2.0 * c.y + d.y));
   constexpr double kMostParts = 2000.0;
-  const int parts =
-      static_cast<int>(std::clamp(std::ceil(std::sqrt(0.75 * bend / toleranceMm)), 1.0, kMostParts));
+  const double needed = std::ceil(std::sqrt(0.75 * bend / toleranceMm));
+  const int parts = static_cast<int>(std::clamp(needed, 1.0, kMostParts));
   for (int i = 1; i < parts; ++i) {
     const double t = static_cast<double>(i) / parts, s = 1.0 - t;
     const double wa = s * s * s, wb = 3.0 * s * s * t, wc = 3.0 * s * t * t, wd = t * t * t;
@@ -35,7 +41,8 @@ void AddCurve(std::vector<Point2D>& line, Point2D a, Point2D b, Point2D c, Point
   AddPoint(line, d);
 }
 
-// Twice the area, above 0 if it goes round clockwise on the screen. Only the sign matters here.
+// Twice the area. The sign tells which way round it goes: libtess2 gives outer edges a plus
+// and holes a minus.
 double SignedArea(const std::vector<Point2D>& loop) {
   double area = 0.0;
   for (size_t i = 0, before = loop.size() - 1; i < loop.size(); before = i++) {
@@ -53,6 +60,63 @@ bool Contains(const std::vector<Point2D>& loop, Point2D p) {
     }
   }
   return isInside;
+}
+
+// The middle of the longest side. Edges may touch at their corners, but a side never lies on
+// another.
+Point2D MiddleOfLongestSide(const std::vector<Point2D>& loop) {
+  Point2D middle;
+  double longest = -1.0;
+  for (size_t i = 0, before = loop.size() - 1; i < loop.size(); before = i++) {
+    const Point2D &a = loop[before], &b = loop[i];
+    const double length = std::hypot(b.x - a.x, b.y - a.y);
+    if (length <= longest) continue;
+    longest = length;
+    middle = {(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
+  }
+  return middle;
+}
+
+// Frees a libtess2 object when it goes out of scope
+struct TessDeleter {
+  void operator()(TESStesselator* tess) const noexcept { tessDeleteTess(tess); }
+};
+using TessPtr = std::unique_ptr<TESStesselator, TessDeleter>;
+
+// The outer edges and the holes of what the loops fill together, with the non-zero rule. Loops may
+// cross, touch or repeat each other.
+std::vector<std::vector<Point2D>> FindEdges(const std::vector<std::vector<Point2D>>& loops) {
+  if (loops.empty()) return {};
+  const TessPtr tess(tessNewTess(nullptr));
+  if (!tess) return {};
+
+  // Counted from the first point, because libtess2 uses 32-bit numbers, which are less exact far
+  // from 0
+  const Point2D origin = loops.front().front();
+  std::vector<TESSreal> xy;
+  for (const std::vector<Point2D>& loop : loops) {
+    xy.clear();
+    for (const Point2D& p : loop) {
+      xy.push_back(static_cast<TESSreal>(p.x - origin.x));
+      xy.push_back(static_cast<TESSreal>(p.y - origin.y));
+    }
+    tessAddContour(tess.get(), 2, xy.data(), 2 * sizeof(TESSreal), static_cast<int>(loop.size()));
+  }
+  const TESSreal up[3] = {0.0f, 0.0f, 1.0f};
+  if (!tessTesselate(tess.get(), TESS_WINDING_NONZERO, TESS_BOUNDARY_CONTOURS, 3, 2, up)) return {};
+
+  const TESSreal* vertices = tessGetVertices(tess.get());
+  const TESSindex* contours = tessGetElements(tess.get());  // First point and number of points
+  std::vector<std::vector<Point2D>> edges;
+  for (int i = 0; i < tessGetElementCount(tess.get()); ++i) {
+    const int first = contours[2 * i], count = contours[2 * i + 1];
+    if (count < 3) continue;
+    std::vector<Point2D>& edge = edges.emplace_back();
+    for (int k = first; k < first + count; ++k) {
+      edge.push_back({origin.x + vertices[2 * k], origin.y + vertices[2 * k + 1]});
+    }
+  }
+  return edges;
 }
 
 }  // namespace
@@ -98,56 +162,37 @@ std::vector<std::vector<Point2D>> SplitIntoLines(const InkPath& path, double tol
 }
 
 std::vector<ShapeDefinition> FindFilledShapes(const InkPath& path, double toleranceMm) {
-  struct Loop {
-    std::vector<Point2D> points;
-    double area = 0.0;  // Signed
-    int outside = 0;    // How often the loops around this one go round it: 0 is not filled
-    bool isEdge = false;
-    bool isHole = false;
-  };
-  std::vector<Loop> loops;
-  for (std::vector<Point2D>& line : SplitIntoLines(path, toleranceMm)) {
-    if (line.size() > 1 && IsSame(line.front(), line.back())) line.pop_back();
-    if (line.size() < 3) continue;
-    const double area = SignedArea(line);
-    if (area != 0.0) loops.push_back({std::move(line), area});
-  }
+  std::vector<std::vector<Point2D>> loops = SplitIntoLines(path, toleranceMm);
+  std::erase_if(loops, [](const std::vector<Point2D>& loop) { return loop.size() < 3; });
 
-  // A loop is an edge of the filled area only if one side of it is filled and the other is not
-  for (Loop& loop : loops) {
-    for (const Loop& other : loops) {
-      if (&other != &loop && std::abs(other.area) > std::abs(loop.area) &&
-          Contains(other.points, loop.points.front())) {
-        loop.outside += other.area > 0.0 ? 1 : -1;
-      }
-    }
-    const int inside = loop.outside + (loop.area > 0.0 ? 1 : -1);
-    loop.isEdge = loop.outside == 0;  // Then the inside is always filled
-    loop.isHole = loop.outside != 0 && inside == 0;
+  struct Area {
+    std::vector<Point2D> edge;
+    double size = 0.0;
+  };
+  std::vector<Area> areas;
+  std::vector<std::vector<Point2D>> holes;
+  for (std::vector<Point2D>& edge : FindEdges(loops)) {
+    const double size = SignedArea(edge);
+    if (size > 0.0) areas.push_back({std::move(edge), size});
+    else if (size < 0.0) holes.push_back(std::move(edge));
   }
 
   std::vector<ShapeDefinition> shapes;
-  std::vector<const Loop*> edges;
-  for (const Loop& loop : loops) {
-    if (!loop.isEdge) continue;
-    shapes.push_back(ShapeFromPolygon(ShapeKind::Custom, loop.points));
-    edges.push_back(&loop);
+  for (const Area& area : areas) {
+    shapes.push_back(ShapeFromPolygon(ShapeKind::Custom, area.edge));
   }
-  for (const Loop& hole : loops) {
-    if (!hole.isHole) continue;
+  for (const std::vector<Point2D>& hole : holes) {
     // It belongs to the smallest area around it
-    size_t owner = edges.size();
-    for (size_t i = 0; i < edges.size(); ++i) {
-      if (std::abs(edges[i]->area) > std::abs(hole.area) &&
-          Contains(edges[i]->points, hole.points.front()) &&
-          (owner == edges.size() || std::abs(edges[i]->area) < std::abs(edges[owner]->area))) {
-        owner = i;
-      }
+    const Point2D inHole = MiddleOfLongestSide(hole);
+    size_t owner = areas.size();
+    for (size_t i = 0; i < areas.size(); ++i) {
+      const bool isSmaller = owner == areas.size() || areas[i].size < areas[owner].size;
+      if (isSmaller && Contains(areas[i].edge, inHole)) owner = i;
     }
-    if (owner == edges.size()) continue;
+    if (owner == areas.size()) continue;
     ShapeDefinition& shape = shapes[owner];
     std::vector<Point2D>& unit = shape.unitHoles.emplace_back();
-    for (const Point2D& p : hole.points) {
+    for (const Point2D& p : hole) {
       unit.push_back(
           {(p.x - shape.center.x) / shape.width, (p.y - shape.center.y) / shape.height});
     }

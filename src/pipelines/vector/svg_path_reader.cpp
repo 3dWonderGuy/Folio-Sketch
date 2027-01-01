@@ -1,8 +1,8 @@
 // InkPath::fromSvgPath: reads the text of the "d" attribute of an SVG <path>.
 //
 // The text is a list of commands, each a letter and its numbers: "M 0,0 L 5,0 Z". A small letter
-// counts from where the last command ended, a capital one from the corner of the page. InkPath knows
-// only straight lines and cubic curves, so the other curves are turned into cubic ones.
+// counts from where the last command ended, a capital one from the corner of the page. InkPath only
+// knows straight lines and cubic curves, so the other curves are turned into cubic ones.
 
 #include <algorithm>
 #include <cmath>
@@ -167,7 +167,8 @@ void AddArc(InkPath& path, Point2D from, double rx, double ry, double tiltDeg, b
   };
   for (int i = 0; i < parts; ++i) {
     const double a = start + step * i, b = a + step;
-    const Point2D first = place(std::cos(a) - handle * std::sin(a), std::sin(a) + handle * std::cos(a));
+    const Point2D first =
+        place(std::cos(a) - handle * std::sin(a), std::sin(a) + handle * std::cos(a));
     const Point2D second =
         place(std::cos(b) + handle * std::sin(b), std::sin(b) - handle * std::cos(b));
     const Point2D end = i + 1 == parts ? to : place(std::cos(b), std::sin(b));

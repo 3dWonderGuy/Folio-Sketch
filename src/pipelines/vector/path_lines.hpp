@@ -17,8 +17,8 @@ namespace Folio {
 [[nodiscard]] std::vector<std::vector<Point2D>> SplitIntoLines(const InkPath& path,
                                                                double toleranceMm);
 
-// The areas that the path fills with the non-zero rule, each with its holes. Its lines may lie
-// inside each other, but may not cross.
+// The areas that the path fills with the non-zero rule, each with its holes. Its lines may cross,
+// touch and lie inside each other.
 [[nodiscard]] std::vector<ShapeDefinition> FindFilledShapes(const InkPath& path,
                                                             double toleranceMm);
 
