@@ -269,7 +269,7 @@ class BrushPainter {
       spot.x = point.x;
       spot.y = point.y;
       // Some imported lines have no thickness: use the brush's
-      spot.radius = point.r > 0.01f ? point.r : 0.5f * m_brush.widthMm;
+      spot.radius = point.r > 0.0f ? point.r : 0.5f * m_brush.widthMm;
       spot.timestampSec = point.timestampSec;
       if (tiltConfig) spot.tilt = {point.tiltX, point.tiltY};
       spot.context.pressure = point.pressure;

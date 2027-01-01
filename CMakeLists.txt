@@ -97,8 +97,8 @@ if(NOT TARGET folio_tess2)
     FetchContent_Declare(
         libtess2
         GIT_REPOSITORY https://github.com/memononen/libtess2.git
-        GIT_TAG        v1.0.2
-        GIT_SHALLOW    TRUE
+        # Newer than the last release (1.0.2), which loses corners where two sides overlap
+        GIT_TAG        cb2755f65ef28b303d9b7c70477dee4f0deef4e0
         SOURCE_SUBDIR  no-cmake
     )
     FetchContent_MakeAvailable(libtess2)
@@ -124,6 +124,7 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_physics_bridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/physics/ink_stroke_finisher.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/visible_detail.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_polygons.cpp"
@@ -145,6 +146,8 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_ribbon.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_patterns.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/svg_path_reader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/path_lines.cpp"
 
     # Pipeline 3: Procreate-Style Raster Dab & Smudge Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster_builder.cpp"
@@ -166,6 +169,7 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ink_engine.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/stylus_dynamics.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/curve_smoothing.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/visible_detail.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/stroke_post_processor.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/post_processing/shape_recognizer.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/brush/brush.hpp"
@@ -179,6 +183,7 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_path.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/path_lines.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster.hpp"
 
     # Internal Headers

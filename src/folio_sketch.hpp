@@ -162,6 +162,20 @@ class Pen {
 // The stroke at rest: nothing drips, blinks or wobbles any more.
 [[nodiscard]] Ink Draw(const Stroke& stroke, const InkingConfig& settings = {});
 
+// How large a stroke will be shown. Zoomed out, most of its detail is too small to see, and leaving
+// that out makes pages with many strokes much faster.
+struct DrawDetail {
+  double pxPerMm = 0.0;     // Screen pixels to a mm on the page, zoom included. 0: every detail
+  double maxErrorPx = 0.2;  // How far the line may be off. Above 0.2, curves get corners
+};
+
+// The stroke at rest, with only the detail that can be seen at this size. Draw it again when the
+// zoom changes. From 100 % zoom on, ask for every detail, or the stroke changes a little when the
+// pen lifts. Only plain, solid lines get simpler. Dashes, and brushes with a texture or a nib,
+// depend on every point and are always drawn in full.
+[[nodiscard]] Ink Draw(const Stroke& stroke, const DrawDetail& detail,
+                       const InkingConfig& settings = {});
+
 // The stroke as it looks at this moment. Use it while IsMoving is true.
 [[nodiscard]] Ink Draw(const Stroke& stroke, double nowSec, const InkingConfig& settings = {});
 
@@ -210,6 +224,18 @@ class Pen {
 // enough together to look round. The app decides how it is drawn, with anchors or in several steps,
 // and calls this again whenever the line changes. To close it, end with the first point.
 [[nodiscard]] Stroke MakeStroke(std::span<const Point2D> line, const Brush& brush);
+
+// A vector drawing as ink, for example an SVG icon read with InkPath::fromSvgPath. Scale it to mm
+// first. Curves stay within toleranceMm.
+//
+// For a drawing made of lines: one stroke for each separate line, as wide as the brush. A closed
+// line ends at its first point.
+[[nodiscard]] std::vector<Stroke> MakeStrokes(const InkPath& centerline, const Brush& brush,
+                                              double toleranceMm = 0.05);
+// For a drawing made of filled areas: one shape for each separate area, with its holes, to use with
+// Fill. Follows the non-zero rule, like SVG does. Outlines may cross and touch.
+[[nodiscard]] std::vector<ShapeDefinition> MakeShapes(const InkPath& outline,
+                                                      double toleranceMm = 0.05);
 
 // The shape a finished stroke looks like. Its kind is None if it does not look like one. While
 // writing you do not need this: holding the pen still does it.

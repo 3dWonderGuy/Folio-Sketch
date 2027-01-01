@@ -19,8 +19,10 @@ The first release with the API planned for 1.0.
 - 17 ready-made brushes; build your own and save them as text
 - Hold the pen still to turn a stroke into a clean shape
 - Fills: color, gradient, hatching, dots and paint bucket
+- Zoomed out, `Draw` with a `DrawDetail` leaves out detail that is too small to see
 - Eraser for whole strokes or parts of them
 - Outlines for SVG and PDF export
+- SVG paths can be read back, as strokes or as shapes to fill
 - Renderers for OpenGL, SDL GPU, and low-latency Android
 - New inspector with a [guide](docs/04_INSPECTOR_GUIDE.md), and a small example app
 
@@ -28,6 +30,10 @@ The first release with the API planned for 1.0.
 
 - The eraser reaches all the ink a brush draws, such as the edge of a highlighter or a shadow
 - The library builds in an app that does not use SDL3. `folio_backends` is left out then
+- Thin, light strokes no longer get a big dot at their start when the pen lifts
+- Fills no longer miss a corner where two sides of the outlines overlap (newer libtess2)
+- While writing, a stroke starts thin and grows, instead of starting as a dot that shrinks. A pen that
+  rests where it touched down still makes a dot
 
 ### Known limits
 

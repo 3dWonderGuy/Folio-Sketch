@@ -12,6 +12,8 @@
 
 #include "core/segment_math.hpp"
 #include "engine/post_processing/curve_smoothing.hpp"
+#include "engine/post_processing/visible_detail.hpp"
+#include "pipelines/vector/path_lines.hpp"
 
 namespace Folio {
 
@@ -53,6 +55,9 @@ const Ink& Pen::Frame(double nowSec) {
 
   // Snap to a shape if the pen has been still for long enough
   m_holdProgress = m_engine->UpdateHoldToSnap(nowSec);
+
+  // A pen that touched down and rests makes a dot
+  m_engine->GrowRestingDot(nowSec);
 
   // A pen that stopped sends nothing, so take back a guess that has become too old
   m_engine->DropStalePrediction(nowSec);
@@ -110,18 +115,59 @@ std::span<const StrokePoint> GetDrawnPoints(const Stroke& stroke, const InkingCo
   return curve;
 }
 
-}  // namespace
-
-Ink Draw(const Stroke& stroke, const InkingConfig& settings) {
-  // As it would look an hour after the pen lifted
+// The ink of these points as it would look an hour after the pen lifted
+Ink DrawAtRest(const Stroke& stroke, std::span<const StrokePoint> points,
+               const InkingConfig& settings) {
   constexpr double kLongAfterSec = 3600.0;
   const double end = std::max(stroke.endTimeSec, 1e-3);  // 0 would mean the pen is still down
 
   Ink ink;
-  std::vector<StrokePoint> curve;
-  InkEngine::BuildBrushCapsules(GetDrawnPoints(stroke, settings, curve), stroke.brush,
-                                end + kLongAfterSec, ink.capsules, end, &ink.coatEnds, &settings);
+  InkEngine::BuildBrushCapsules(points, stroke.brush, end + kLongAfterSec, ink.capsules, end,
+                                &ink.coatEnds, &settings);
   return ink;
+}
+
+// How far the line may turn from one piece to the next, if straight pieces may miss the curve by
+// `errorMm`. A piece of length L that turns by a radians bulges out by about L * a / 8.
+float FindUnseenTurnDeg(std::span<const StrokePoint> points, double errorMm) {
+  constexpr double kDegreesPerRadian = 57.29577951308232;
+  double longest = 0.0;
+  for (size_t i = 1; i < points.size(); ++i) {
+    const double dx = points[i].x - points[i - 1].x, dy = points[i].y - points[i - 1].y;
+    longest = std::max(longest, dx * dx + dy * dy);
+  }
+  if (!(longest > 0.0)) return 0.0f;
+  return static_cast<float>(
+      std::min(180.0, 8.0 * errorMm / std::sqrt(longest) * kDegreesPerRadian));
+}
+
+// True if only the place and the thickness of the line matter, so that points can be left out
+bool IsPlainLine(const Brush& brush) {
+  return brush.pattern == StrokePattern::Solid && !brush.emitsSnow && InkEngine::IsPlainPen(brush);
+}
+
+}  // namespace
+
+Ink Draw(const Stroke& stroke, const InkingConfig& settings) {
+  std::vector<StrokePoint> curve;
+  return DrawAtRest(stroke, GetDrawnPoints(stroke, settings, curve), settings);
+}
+
+Ink Draw(const Stroke& stroke, const DrawDetail& detail, const InkingConfig& settings) {
+  if (!(detail.pxPerMm > 0.0) || !(detail.maxErrorPx > 0.0) || !IsPlainLine(stroke.brush)) {
+    return Draw(stroke, settings);
+  }
+  // A curve that is a little less round uses up a part of the error, the points left out the rest
+  const double errorMm = detail.maxErrorPx / detail.pxPerMm;
+  constexpr double kCurveShare = 0.25;
+  InkingConfig coarse = settings;
+  float& maxTurnDeg = coarse.postProcessing.curveSmoothingMaxTurnDeg;
+  if (maxTurnDeg > 0.0f) {
+    maxTurnDeg = std::max(maxTurnDeg, FindUnseenTurnDeg(stroke.points, kCurveShare * errorMm));
+  }
+  std::vector<StrokePoint> curve;
+  const auto points = GetDrawnPoints(stroke, coarse, curve);
+  return DrawAtRest(stroke, DropUnseenPoints(points, (1.0 - kCurveShare) * errorMm), coarse);
 }
 
 Ink Draw(const Stroke& stroke, double nowSec, const InkingConfig& settings) {
@@ -363,6 +409,19 @@ Stroke MakeStroke(std::span<const Point2D> line, const Brush& brush) {
   stroke.points.reserve(line.size());
   for (const Point2D& p : line) stroke.points.emplace_back(p.x, p.y, brush.widthMm * 0.5f);
   return stroke;
+}
+
+std::vector<Stroke> MakeStrokes(const InkPath& centerline, const Brush& brush,
+                                double toleranceMm) {
+  std::vector<Stroke> strokes;
+  for (const auto& line : SplitIntoLines(centerline, toleranceMm)) {
+    strokes.push_back(MakeStroke(line, brush));
+  }
+  return strokes;
+}
+
+std::vector<ShapeDefinition> MakeShapes(const InkPath& outline, double toleranceMm) {
+  return FindFilledShapes(outline, toleranceMm);
 }
 
 ShapeDefinition FindShape(const Stroke& stroke, const InkingConfig& settings) {

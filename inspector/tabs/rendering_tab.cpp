@@ -34,8 +34,9 @@ class RenderingTab : public Tab {
 
   void ShowSettings() override {
     EdgeStyle edge = m_inspected.screen.GetEdgeStyle();
-    bool changed = ImGui::Button("Reset this tab", ImVec2(-1.0f, 0.0f));
-    if (changed) edge = {};
+    const bool isReset = ImGui::Button("Reset this tab", ImVec2(-1.0f, 0.0f));
+    bool changed = isReset;
+    if (isReset) edge = {};
     ImGui::TextDisabled("For all ink, also while writing");
 
     ImGui::SeparatorText("Edge");
@@ -51,6 +52,15 @@ class RenderingTab : public Tab {
                       "A line that is too thin gets paler, down to this. 0 lets it fade away "
                       "completely, 1 keeps it at full strength.\n\nEdgeStyle::palest");
     if (changed) m_inspected.screen.SetEdgeStyle(edge);
+
+    float errorPx = static_cast<float>(m_inspected.screen.GetDetailError());
+    if (isReset) errorPx = static_cast<float>(Folio::DrawDetail{}.maxErrorPx);
+    const bool isMoved = Slider("Detail error", errorPx, 0.0f, 10.0f, "%.2f px",
+                                "Below 100 % zoom, finished plain strokes leave out points that "
+                                "nobody can see. This is how far the line may be off. More is "
+                                "faster, but curves get corners. 0 draws every detail.\n\n"
+                                "DrawDetail::maxErrorPx");
+    if (isMoved || isReset) m_inspected.screen.SetDetailError(errorPx);
   }
 
   void ShowData() override {

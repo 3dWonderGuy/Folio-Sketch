@@ -69,7 +69,7 @@ steps do not disturb what you tune. The other tabs run everything, as an app doe
 | Brushes | Change pattern, nib, ends and paper grain | Some brushes move; **Play again** restarts them |
 | Stroke Data | Read every sample of the last stroke | **Copy everything** puts it on the clipboard |
 | Vector | See the outline used for export | **Copy SVG** puts it on the clipboard |
-| Rendering | Tune the soft edge and very thin lines | Changes how all ink is drawn |
+| Rendering | Tune the soft edge, very thin lines, and detail when zoomed out | Changes how all ink is drawn |
 | Performance | Measure frame times and library speed | **Stress test** fills the page; Undo takes it away |
 
 ## Erase

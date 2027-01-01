@@ -24,17 +24,20 @@ namespace sm = ink::stroke_model;
 namespace {
 
 // Makes the first part of a line thin. At its tip it keeps `tipRatio` of its width.
-void ThinFirstPart(std::vector<StrokePoint>& points, double lengthMm, float tipRatio) {
-  if (points.size() < 2 || lengthMm <= 0.0) return;
+// `dotShare` is how much a line that is still short counts as a dot, which is not thinned: 1 for a
+// finished line, 0 for one that is expected to grow.
+void ThinFirstPart(std::vector<StrokePoint>& points, double lengthMm, float tipRatio,
+                   float dotShare) {
+  if (points.empty() || lengthMm <= 0.0) return;
 
   const auto stepMm = [&](size_t i) {
     return std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   };
   double lineMm = 0.0;  // No further than needed
   for (size_t i = 1; i < points.size() && lineMm < lengthMm; ++i) lineMm += stepMm(i);
-  // A line shorter than the thin part gets less of it
-  const double strength =
-      std::min(1.0, lineMm / lengthMm) * (1.0 - std::clamp(tipRatio, 0.0f, 1.0f));
+  // A line shorter than the thin part gets less of it, as far as it counts as a dot
+  const double missing = 1.0 - std::min(1.0, lineMm / lengthMm);
+  const double strength = (1.0 - dotShare * missing) * (1.0 - std::clamp(tipRatio, 0.0f, 1.0f));
 
   double travelled = 0.0;
   for (size_t i = 0; i < points.size(); ++i) {
@@ -168,7 +171,7 @@ void InkEngine::UpdateThinStart() {
   for (size_t i = 0; i < m_liveModeledPoints.size(); ++i) {
     m_liveModeledPoints[i].r = m_startFullRadiiMm[i];
   }
-  ThinStart(m_liveModeledPoints);
+  ThinStart(m_liveModeledPoints, m_dotShare);
   m_validLiveSegments = 0;  // Points that were drawn already have changed
 
   // Once a point beyond the thin part has its full width, nothing changes any more
@@ -176,20 +179,40 @@ void InkEngine::UpdateThinStart() {
   if (sinceDownSec > kLandingSec && isFull && m_liveModeledPoints.size() > 1) m_isStarting = false;
 }
 
+// A line starts thin right away, so a pen that only touches the page leaves a tiny mark. If it stays
+// there, a dot is what the user wants, and the mark grows into one.
+void InkEngine::GrowRestingDot(double nowSec) noexcept {
+  constexpr double kRestSec = 0.1;  // Shorter than this is only the start of a letter
+  constexpr double kGrowSec = 0.1;  // From thin to the full dot
+  constexpr double kStaysMm = 0.3;  // On the screen: further away, the pen is writing
+
+  if (!m_isStrokeActive || m_isSnapped || !m_isStarting) return;
+  const StylusInputPoint& down = m_activeStrokePoints.front();
+  const StylusInputPoint& pen = m_activeStrokePoints.back();
+  if (std::hypot(pen.x - down.x, pen.y - down.y) * m_zoomScale > kStaysMm) return;
+
+  const double restedSec = nowSec - down.timestampSec;
+  const float share = static_cast<float>(std::clamp((restedSec - kRestSec) / kGrowSec, 0.0, 1.0));
+  if (share <= m_dotShare) return;  // A dot does not shrink again because the pen moves on
+  m_dotShare = share;
+  UpdateThinStart();
+  m_capsulesDirty = true;
+}
+
 // Thins the start of a line that has its full width everywhere.
-void InkEngine::ThinStart(std::vector<StrokePoint>& points) const {
+void InkEngine::ThinStart(std::vector<StrokePoint>& points, float dotShare) const {
   const auto& dynamics = m_evalConfig.dynamics;
   if (!dynamics.usePressure) return;
   const double lengthMm = std::max(0.0f, dynamics.startTaperWidths) * m_activeBrush.widthMm +
                           std::max(0.0f, dynamics.startTaperMs) * 0.001 * m_landingSpeed;
-  ThinFirstPart(points, lengthMm, dynamics.startTaperMinRatio);
+  ThinFirstPart(points, lengthMm, dynamics.startTaperMinRatio, dotShare);
 }
 
 // The same at the other end, for a brush that asks for it.
 void InkEngine::SharpenEnd(std::vector<StrokePoint>& points) const {
   const double lengthMm = std::max(0.0f, m_activeBrush.endPointWidths) * m_activeBrush.widthMm;
   std::reverse(points.begin(), points.end());
-  ThinFirstPart(points, lengthMm, m_evalConfig.dynamics.startTaperMinRatio);
+  ThinFirstPart(points, lengthMm, m_evalConfig.dynamics.startTaperMinRatio, 1.0f);
   std::reverse(points.begin(), points.end());
 }
 

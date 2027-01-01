@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <cstdio>
 
 namespace Folio {
@@ -152,6 +154,10 @@ public:
         if (out) *out = m_bounds;
         return m_hasBounds;
     }
+
+    // Reads the text of the "d" attribute of an SVG <path>, with all its commands. Arcs become
+    // curves. One unit in the text is one unit here. Nothing if the text is not a valid path.
+    [[nodiscard]] static std::optional<InkPath> fromSvgPath(std::string_view d);
 
     // The outline as text for the "d" attribute of an SVG <path>, with two decimals
     [[nodiscard]] std::string toSvgPath() const {

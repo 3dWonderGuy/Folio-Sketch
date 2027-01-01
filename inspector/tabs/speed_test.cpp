@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "inspector/stopwatch.hpp"
+#include "inspector/view.hpp"
 
 namespace Inspector {
 namespace {
@@ -144,12 +145,39 @@ void SpeedTest::MeasurePage() {
       unused = Folio::Touches(stroke, {50.0, 50.0}, {52.0, 52.0}, 1.5);
     }
   });
+
+  // The same page zoomed out, with only the detail that can be seen
+  struct Size {
+    double zoom;
+    const char* timeName;
+    const char* capsulesName;
+  };
+  constexpr Size kSizes[] = {{1.0, "Ink at 100 %", "Capsules at 100 %"},
+                             {0.5, "Ink at 50 %", "Capsules at 50 %"},
+                             {0.25, "Ink at 25 %", "Capsules at 25 %"},
+                             {0.1, "Ink at 10 %", "Capsules at 10 %"},
+                             {0.05, "Ink at 5 %", "Capsules at 5 %"}};
+  std::vector<Result> sizes;
+  for (const Size& size : kSizes) {
+    const Folio::DrawDetail detail{size.zoom < 1.0 ? size.zoom * View{}.pixelsPerMm : 0.0};
+    size_t capsules = 0;
+    const double ms = MeasureMs([&] {
+      for (const Folio::Stroke& stroke : page) {
+        capsules += Folio::Draw(stroke, detail, m_settings).capsules.size();
+      }
+    });
+    sizes.push_back({size.timeName, ms, "%.1f ms", 0.0});
+    sizes.push_back({size.capsulesName, static_cast<double>(capsules) / kStrokes, "%.0f a stroke",
+                     0.0});
+  }
+
   size_t bytes = 0;
   for (const Folio::Stroke& stroke : page) bytes += GetMemoryUse(stroke);
 
   m_results.push_back({"Ink of 1,000 strokes", drawMs, "%.1f ms", 0.0});
   m_results.push_back({"Erase among 1,000", eraserMs, "%.2f ms", kFrameLimitMs});
   m_results.push_back({"Store 1,000 strokes", bytes / 1e6, "%.1f MB", 0.0});
+  m_results.insert(m_results.end(), sizes.begin(), sizes.end());
 }
 
 }  // namespace Inspector
