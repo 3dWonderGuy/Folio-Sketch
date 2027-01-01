@@ -112,6 +112,7 @@ class InkEngine {
 
   // The thin start, see UpdateThinStart
   bool m_isStarting = false;              // Its points may still change
+  float m_dotShare = 0.0f;                // 1 once the pen rested and its mark became a full dot
   float m_landingSpeed = 0.0f;            // Of the pen as it touched down, on-screen mm/s
   std::vector<float> m_startFullRadiiMm;  // Of the points in the thin part, before it was thinned
   double m_lastModeledTimeSec = 0.0;
@@ -210,7 +211,7 @@ class InkEngine {
   void UpdateTurnAngle(const ink::stroke_model::Result& res);
   void SpreadZoomedWidth(StrokePoint& pt) const noexcept;
   void UpdateThinStart();
-  void ThinStart(std::vector<StrokePoint>& points) const;
+  void ThinStart(std::vector<StrokePoint>& points, float dotShare) const;
   void SharpenEnd(std::vector<StrokePoint>& points) const;
 
   // One modeler point as a stroke point, with tilt smoothed and width from pressure and tilt.
@@ -305,6 +306,10 @@ class InkEngine {
   // nowSec is on the same clock as the pen samples. Call it every frame while the pen is down:
   // a pen that stops sends no events. True if a tail was removed, so the screen needs redrawing.
   bool DropStalePrediction(double nowSec) noexcept;
+
+  // Lets the mark under a pen that touched down and stays there grow into a full dot. nowSec is on
+  // the same clock as the pen samples. Call it every frame while the pen is down.
+  void GrowRestingDot(double nowSec) noexcept;
 
   // True from BeginStroke until the stroke is finished or cancelled.
   [[nodiscard]] bool IsStrokeActive() const noexcept { return m_isStrokeActive; }

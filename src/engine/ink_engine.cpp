@@ -99,13 +99,14 @@ void InkEngine::BeginStroke(double worldX, double worldY, float pressure, double
   const StylusInputPoint sample{{worldX, worldY}, pressure, timeSec, 0.0f, tiltX, tiltY};
   m_activeStrokePoints.push_back(sample);
 
-  // Put a dot down at once, so ink appears without waiting for the modeler
+  // Put a mark down at once, so ink appears without waiting for the modeler
   const float startPressure = sample.pressure >= 0.0f ? sample.pressure : kDefaultPressure;
   m_liveModeledPoints.push_back(StrokePoint(sample.x, sample.y,
                                             WidthForPressure(startPressure) * 0.5f, startPressure,
                                             sample.tiltX, sample.tiltY, timeSec));
   m_fullRadiusMm = m_liveModeledPoints.back().r;
   m_isStarting = m_evalConfig.dynamics.usePressure;
+  if (m_isStarting) UpdateThinStart();
   m_capsulesDirty = true;
 
   // Last, give the touch-down to the modeler, which starts its own state for this stroke
@@ -183,6 +184,10 @@ FinishedStrokeData InkEngine::FinishStroke() {
     ProcessPhysicsResults(m_physicsResultsBuffer);
   }
 
+  // No more line will come, so a short one is a dot after all
+  m_dotShare = 1.0f;
+  if (m_isStarting) UpdateThinStart();
+
   // A tap that never moved becomes a single dot
   const float firstPressure = m_activeStrokePoints.front().pressure;
   const float tapWidth = WidthForPressure(firstPressure >= 0.0f ? firstPressure : kDefaultPressure);
@@ -230,7 +235,7 @@ void InkEngine::CleanUpFinishedPoints(std::vector<StrokePoint>& points) const {
                                              dynamics.radiusSmoothingPasses);
   }
 
-  ThinStart(points);
+  ThinStart(points, 1.0f);
   SharpenEnd(points);
 
   // Drops points that add nothing to a straight run
@@ -255,6 +260,7 @@ void InkEngine::CancelStroke() {
   m_speedWidthFactor = 1.0f;
   m_fullRadiusMm = 0.0f;
   m_isStarting = false;
+  m_dotShare = 0.0f;
   m_landingSpeed = 0.0f;
   m_startFullRadiiMm.clear();
   m_lastPointTimeSec = 0.0;

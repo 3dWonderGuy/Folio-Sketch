@@ -513,6 +513,55 @@ void ThinStrokesStayThin() {
   std::cout << "  ✓ API: thin strokes stay thin." << std::endl;
 }
 
+// While the pen writes, the start of the line is thin from the first moment and never shrinks. A pen
+// that stays where it touched down makes a dot, and so does a quick tap when it lifts.
+void StartingThin() {
+  Folio::Brush brush = Folio::GetBrush(Folio::BrushPreset::StandardSolid);
+  brush.usePressure = true;
+  const auto startWidth = [](const Folio::Ink& ink) { return 2.0f * ink.capsules.front().radii.x; };
+
+  for (const float width : {0.3f, 1.0f, 3.0f}) {
+    for (const double speed : {10.0, 20.0, 60.0, 300.0}) {  // mm/s
+      brush.widthMm = width;
+      StylusInputPoint s;
+      s.pressure = 0.4f;
+      s.timestampSec = 1.0;
+      Folio::Pen pen;
+      pen.Down(s, brush);
+      float before = startWidth(pen.Frame(1.0));
+      assert(before > 0.0f && before < 0.2f * width);
+      for (int i = 1; i <= 60; ++i) {
+        s.x = speed * 0.004 * i;
+        s.timestampSec = 1.0 + 0.004 * i;
+        pen.Move(s);
+        const float now = startWidth(pen.Frame(s.timestampSec));
+        assert(now > before - 1e-4f && now < 0.2f * width);
+        before = now;
+      }
+    }
+  }
+
+  brush.widthMm = 1.0f;
+  StylusInputPoint s;
+  s.pressure = 0.4f;
+  s.timestampSec = 1.0;
+  Folio::Pen pen;
+  pen.Down(s, brush);
+  const float tap = startWidth(Folio::Draw(pen.Up()));
+  assert(tap > 0.5f);
+
+  pen.Down(s, brush);
+  float before = 0.0f;
+  for (int i = 0; i <= 30; ++i) {  // It sends nothing while it rests
+    const float now = startWidth(pen.Frame(1.0 + 0.01 * i));
+    assert(now >= before);
+    before = now;
+  }
+  assert(std::abs(before - tap) < 1e-4f);
+  assert(std::abs(startWidth(Folio::Draw(pen.Up())) - tap) < 1e-4f);
+  std::cout << "  ✓ API: a line starts thin, a resting pen makes a dot." << std::endl;
+}
+
 // Calls in an unusual order do nothing, instead of crashing
 void UnusualOrder() {
   Folio::Pen pen;
@@ -562,6 +611,7 @@ int main() {
   AdjustingShapes();
   SmoothingCurves();
   ThinStrokesStayThin();
+  StartingThin();
   UnusualOrder();
   std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
 }

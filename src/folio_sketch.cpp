@@ -54,6 +54,9 @@ const Ink& Pen::Frame(double nowSec) {
   // Snap to a shape if the pen has been still for long enough
   m_holdProgress = m_engine->UpdateHoldToSnap(nowSec);
 
+  // A pen that touched down and rests makes a dot
+  m_engine->GrowRestingDot(nowSec);
+
   // A pen that stopped sends nothing, so take back a guess that has become too old
   m_engine->DropStalePrediction(nowSec);
 
