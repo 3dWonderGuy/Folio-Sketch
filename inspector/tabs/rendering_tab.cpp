@@ -55,7 +55,7 @@ class RenderingTab : public Tab {
 
     float errorPx = static_cast<float>(m_inspected.screen.GetDetailError());
     if (isReset) errorPx = static_cast<float>(Folio::DrawDetail{}.maxErrorPx);
-    const bool isMoved = Slider("Detail error", errorPx, 0.0f, 2.0f, "%.2f px",
+    const bool isMoved = Slider("Detail error", errorPx, 0.0f, 10.0f, "%.2f px",
                                 "Below 100 % zoom, finished plain strokes leave out points that "
                                 "nobody can see. This is how far the line may be off. More is "
                                 "faster, but curves get corners. 0 draws every detail.\n\n"
