@@ -146,6 +146,8 @@ set(FOLIO_SKETCH_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_ribbon.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_pen_tip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator_patterns.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/svg_path_reader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/path_lines.cpp"
 
     # Pipeline 3: Procreate-Style Raster Dab & Smudge Pipeline
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster_builder.cpp"
@@ -181,6 +183,7 @@ set(FOLIO_SKETCH_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/fill/ink_fill.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_path.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/ink_generator.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/vector/path_lines.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pipelines/raster/ink_raster.hpp"
 
     # Internal Headers

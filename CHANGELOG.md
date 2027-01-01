@@ -22,6 +22,7 @@ The first release with the API planned for 1.0.
 - Zoomed out, `Draw` with a `DrawDetail` leaves out detail that is too small to see
 - Eraser for whole strokes or parts of them
 - Outlines for SVG and PDF export
+- SVG paths can be read back, as strokes or as shapes to fill
 - Renderers for OpenGL, SDL GPU, and low-latency Android
 - New inspector with a [guide](docs/04_INSPECTOR_GUIDE.md), and a small example app
 

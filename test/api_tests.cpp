@@ -650,6 +650,118 @@ void DrawingLessDetail() {
   std::cout << "  ✓ API: small strokes are drawn with less, and look the same." << std::endl;
 }
 
+// SVG text becomes a path again, and paths become strokes and filled shapes
+void ReadingSvgPaths() {
+  using Folio::InkPath;
+  const auto read = [](std::string_view text) {
+    const auto path = InkPath::fromSvgPath(text);
+    assert(path);
+    return *path;
+  };
+  const auto isNear = [](const InkPath& a, const InkPath& b, float mm) {
+    if (a.verbs() != b.verbs() || a.points().size() != b.points().size()) return false;
+    for (size_t i = 0; i < a.points().size(); ++i) {
+      if (std::abs(a.points()[i].x - b.points()[i].x) > mm) return false;
+      if (std::abs(a.points()[i].y - b.points()[i].y) > mm) return false;
+    }
+    return true;
+  };
+
+  // What the library writes, it reads back
+  Folio::Pen pen;
+  const auto samples = Wave();
+  pen.Down(samples.front(), Folio::Brush{});
+  pen.Move(std::span(samples).subspan(1));
+  InkPath written = Folio::DrawVector(pen.Up()).front().parts.front().path;
+  written.addCircle(-3.0, 4.5, 2.0);
+  assert(isNear(read(written.toSvgPath()), written, 0.0051f));
+  assert(read("").empty() && read(" \n").empty());
+
+  // Every command, from the corner of the page and from the last place, gives the same path
+  const InkPath big = read(
+      "M10 10L20 10H30V20C30 25 25 30 20 30S10 25 10 20Q5 15 10 10T20 10A5 5 0 0 1 30 10ZM1 2 3 4");
+  const InkPath small = read(
+      "m10,10l10,0h10v10c0 5-5 10-10 10s-10-5-10-10q-5-5 0-10t10 0a5 5 0 0110 0zm-9-8 2 2");
+  assert(isNear(big, small, 1e-4f));
+  assert(isNear(read("M1.5.5-2e1+3E-1"), read("M 1.5 , .5 L -20 , 0.3"), 1e-5f));
+  // A smooth curve goes on in the same direction, and starts straight after anything else
+  assert(isNear(read("M0 0C0 1 1 2 2 2S4 1 4 0"), read("M0 0C0 1 1 2 2 2C3 2 4 1 4 0"), 1e-5f));
+  assert(isNear(read("M0 0L2 2S4 1 4 0"), read("M0 0L2 2C2 2 4 1 4 0"), 1e-5f));
+
+  // Arcs lie on their circle, and the two flags pick one of the four ways round
+  const auto arcSpan = [&](const char* text, Folio::Point2D center) {
+    double turned = 0.0;
+    const auto line = Folio::MakeStrokes(read(text), Folio::Brush{}, 0.001).front().points;
+    for (size_t i = 0; i < line.size(); ++i) {
+      assert(std::abs(std::hypot(line[i].x - center.x, line[i].y - center.y) - 5.0) < 0.005);
+      if (i == 0) continue;
+      const double ax = line[i - 1].x - center.x, ay = line[i - 1].y - center.y;
+      const double bx = line[i].x - center.x, by = line[i].y - center.y;
+      turned += std::atan2(ax * by - ay * bx, ax * bx + ay * by);
+    }
+    return turned / 3.14159265358979 * 180.0;
+  };
+  assert(std::abs(arcSpan("M5 0A5 5 0 0 1 0 5", {0, 0}) - 90.0) < 0.1);
+  assert(std::abs(arcSpan("M5 0A5 5 0 1 0 0 5", {0, 0}) + 270.0) < 0.1);
+  assert(std::abs(arcSpan("M5 0A5 5 0 0 0 0 5", {5, 5}) + 90.0) < 0.1);
+  assert(std::abs(arcSpan("M5 0A5 5 0 1 1 0 5", {5, 5}) - 270.0) < 0.1);
+  assert(std::abs(std::abs(arcSpan("M-5 0A1 1 0 0 1 5 0", {0, 0})) - 180.0) < 0.1);  // Too small
+  // A tilted ellipse: 6 long and 2 wide, standing upright
+  const auto upright = Folio::MakeStrokes(read("M0-6A6 2 90 0 1 0 6"), Folio::Brush{}).front();
+  const auto right = std::max_element(upright.points.begin(), upright.points.end(),
+                                      [](const auto& a, const auto& b) { return a.x < b.x; });
+  assert(std::abs(right->x - 2.0) < 0.06);
+
+  // Damaged text gives nothing, and no text can crash it
+  for (const char* text : {"L1 1", "M", "M1", "M1,", "M1,,2", "M1 2,", "M1 2X3", "M1 2L3", "5 5",
+                           "M1 2Z3", "M1e 2", "Mnan 1", "M1e99 1", "M- 1", "M0 0A5 5 0 2 1 9 9",
+                           "M0 0C1 1 2 2 3", "M,1 2"}) {
+    assert(!InkPath::fromSvgPath(text));
+  }
+  const std::string good = "M10-10.5e1C30 25,25 30 20 30A5 5 0 0110 0ZM1 2H3v4";
+  for (size_t i = 0; i < good.size(); ++i) {
+    (void)InkPath::fromSvgPath(std::string_view(good).substr(0, i));
+    for (int c = 0; c < 256; ++c) {
+      std::string bad = good;
+      bad[i] = static_cast<char>(c);
+      if (const auto path = InkPath::fromSvgPath(bad)) (void)Folio::MakeStrokes(*path, {});
+    }
+  }
+
+  // One stroke for each line. Z goes back to the start, where the next line may begin.
+  Folio::Brush brush;
+  brush.widthMm = 0.8f;
+  const auto strokes = Folio::MakeStrokes(read("M0 0L9 0L9 9ZL5 5M20 0L30 0M1 1M40 0L40 0"), brush);
+  assert(strokes.size() == 4);
+  assert(strokes[0].points.size() == 4 && strokes[0].points.back().x == 0.0);
+  assert(strokes[0].points[0].r == 0.4f && strokes[0].brush.widthMm == 0.8f);
+  assert(strokes[1].points.front().x == 0.0 && strokes[1].points.back().x == 5.0);
+  assert(strokes[2].points.size() == 2 && strokes[3].points.size() == 1);
+  assert(Folio::Draw(strokes[3]).capsules.size() == 1);
+  assert(Folio::MakeStrokes(InkPath{}, brush).empty());
+
+  // Filled areas: two apart from each other. A loop that turns the other way is a hole with an
+  // island in it, and one that turns the same way changes nothing.
+  const auto shapes = Folio::MakeShapes(
+      read("M0 0H20V20H0ZM5 5V15H15V5ZM8 8H12V12H8ZM1 1H3V3H1ZM30 0H40V10H30Z"));
+  assert(shapes.size() == 3);
+  assert(shapes[0].unitHoles.size() == 1 && shapes[1].unitHoles.empty());
+  const auto area = [](const Folio::ShapeDefinition& shape) {
+    const auto fill = Folio::Fill(shape, Folio::InfillStyle{.type = Folio::InfillType::Solid});
+    double sum = 0.0;
+    const auto& mesh = fill.mesh;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+      const auto &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]],
+                 &c = mesh.vertices[mesh.indices[i + 2]];
+      sum += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2.0;
+    }
+    return sum;
+  };
+  assert(std::abs(area(shapes[0]) - 300.0) < 0.1);
+  assert(std::abs(area(shapes[1]) - 16.0) < 0.1 && std::abs(area(shapes[2]) - 100.0) < 0.1);
+  std::cout << "  ✓ API: SVG paths become strokes and shapes." << std::endl;
+}
+
 // Calls in an unusual order do nothing, instead of crashing
 void UnusualOrder() {
   Folio::Pen pen;
@@ -701,6 +813,7 @@ int main() {
   ThinStrokesStayThin();
   StartingThin();
   DrawingLessDetail();
+  ReadingSvgPaths();
   UnusualOrder();
   std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
 }

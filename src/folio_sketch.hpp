@@ -166,7 +166,7 @@ class Pen {
 // that out makes pages with many strokes much faster.
 struct DrawDetail {
   double pxPerMm = 0.0;     // Screen pixels to a mm on the page, zoom included. 0: every detail
-  double maxErrorPx = 0.2;  // How far the line and its edge may be off. Above 0.2 curves get corners
+  double maxErrorPx = 0.2;  // How far the line may be off. Above 0.2, curves get corners
 };
 
 // The stroke at rest, with only the detail that can be seen at this size. Draw it again when the
@@ -224,6 +224,18 @@ struct DrawDetail {
 // enough together to look round. The app decides how it is drawn, with anchors or in several steps,
 // and calls this again whenever the line changes. To close it, end with the first point.
 [[nodiscard]] Stroke MakeStroke(std::span<const Point2D> line, const Brush& brush);
+
+// A vector drawing as ink, for example an SVG icon read with InkPath::fromSvgPath. Scale it to mm
+// first. Curves stay within toleranceMm.
+//
+// For a drawing made of lines: one stroke for each separate line, as wide as the brush. A closed
+// line ends at its first point.
+[[nodiscard]] std::vector<Stroke> MakeStrokes(const InkPath& centerline, const Brush& brush,
+                                              double toleranceMm = 0.05);
+// For a drawing made of filled areas: one shape for each separate area, with its holes, to use with
+// Fill. Follows the non-zero rule, like SVG does. The outlines may not cross each other.
+[[nodiscard]] std::vector<ShapeDefinition> MakeShapes(const InkPath& outline,
+                                                      double toleranceMm = 0.05);
 
 // The shape a finished stroke looks like. Its kind is None if it does not look like one. While
 // writing you do not need this: holding the pen still does it.

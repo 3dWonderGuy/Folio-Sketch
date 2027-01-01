@@ -68,6 +68,7 @@ ink blinks. How to put capsules on the screen: [backends](02_BACKENDS_AND_SCANOU
 | Erase | `Touches` for whole strokes, `Erase` for a part |
 | Draw a shape from a menu | `MakeStroke(shape, brush)` |
 | Draw your own curve, like a sine wave | `MakeStroke(points, brush)` |
+| Import an SVG path | `InkPath::fromSvgPath`, then `MakeStrokes` for lines or `MakeShapes` for filled areas |
 | Line shapes up with your grid | `pen.SetShapeAdjuster` |
 | Fill | `Fill`, and `FindArea` for a paint bucket |
 | Export | `DrawVector`, then `InkPath::toSvgPath` for SVG |

@@ -13,6 +13,7 @@
 #include "core/segment_math.hpp"
 #include "engine/post_processing/curve_smoothing.hpp"
 #include "engine/post_processing/visible_detail.hpp"
+#include "pipelines/vector/path_lines.hpp"
 
 namespace Folio {
 
@@ -408,6 +409,19 @@ Stroke MakeStroke(std::span<const Point2D> line, const Brush& brush) {
   stroke.points.reserve(line.size());
   for (const Point2D& p : line) stroke.points.emplace_back(p.x, p.y, brush.widthMm * 0.5f);
   return stroke;
+}
+
+std::vector<Stroke> MakeStrokes(const InkPath& centerline, const Brush& brush,
+                                double toleranceMm) {
+  std::vector<Stroke> strokes;
+  for (const auto& line : SplitIntoLines(centerline, toleranceMm)) {
+    strokes.push_back(MakeStroke(line, brush));
+  }
+  return strokes;
+}
+
+std::vector<ShapeDefinition> MakeShapes(const InkPath& outline, double toleranceMm) {
+  return FindFilledShapes(outline, toleranceMm);
 }
 
 ShapeDefinition FindShape(const Stroke& stroke, const InkingConfig& settings) {
