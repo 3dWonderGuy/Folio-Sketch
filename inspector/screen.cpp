@@ -53,6 +53,11 @@ void Screen::SetCurveSmoothing(bool isOn, float maxTurnDeg) {
   m_isEmpty = true;  // Draw the whole page again
 }
 
+void Screen::SetDetailError(double errorPx) {
+  m_detailErrorPx = errorPx;
+  m_isEmpty = true;
+}
+
 void Screen::SetEdgeStyle(const Folio::Backends::EdgeStyle& edge) {
   m_painter.SetEdgeStyle(edge);
   m_isEmpty = true;
@@ -307,6 +312,8 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
     m_painter.DrawInk(std::move(together), {});
     together = {};
   };
+  // From 100 % on, every detail: then a stroke does not change when the pen lifts
+  const Folio::DrawDetail detail{m_view.zoom < 1.0 ? m_view.Scale() : 0.0, m_detailErrorPx};
   for (size_t i = first; i < wanted.size(); ++i) {
     if (!IsVisible(wanted[i]->bounds, m_view, ImGui::GetIO().DisplaySize)) continue;
     const Folio::Stroke& stroke = wanted[i]->stroke;
@@ -315,7 +322,7 @@ void Screen::DrawFinishedStrokes(const Page& page, const Playback& playback, dou
       PaintFill(MakeFill(*wanted[i]));
     }
     if (stroke.points.empty()) continue;
-    Folio::Ink ink = Folio::Draw(stroke, m_drawSettings);
+    Folio::Ink ink = Folio::Draw(stroke, detail, m_drawSettings);
     const Look look(stroke.brush);
     if (IsPlain(ink, look) && !ink.capsules.empty()) {
       const bool isSameColor = together.capsules.empty() || together.capsules.front().colorRgba ==

@@ -162,6 +162,20 @@ class Pen {
 // The stroke at rest: nothing drips, blinks or wobbles any more.
 [[nodiscard]] Ink Draw(const Stroke& stroke, const InkingConfig& settings = {});
 
+// How large a stroke will be shown. Zoomed out, most of its detail is too small to see, and leaving
+// that out makes pages with many strokes much faster.
+struct DrawDetail {
+  double pxPerMm = 0.0;     // Screen pixels to a mm on the page, zoom included. 0: every detail
+  double maxErrorPx = 0.2;  // How far the line and its edge may be off. Above 0.2 curves get corners
+};
+
+// The stroke at rest, with only the detail that can be seen at this size. Draw it again when the
+// zoom changes. From 100 % zoom on, ask for every detail, or the stroke changes a little when the
+// pen lifts. Only plain, solid lines get simpler. Dashes, and brushes with a texture or a nib,
+// depend on every point and are always drawn in full.
+[[nodiscard]] Ink Draw(const Stroke& stroke, const DrawDetail& detail,
+                       const InkingConfig& settings = {});
+
 // The stroke as it looks at this moment. Use it while IsMoving is true.
 [[nodiscard]] Ink Draw(const Stroke& stroke, double nowSec, const InkingConfig& settings = {});
 

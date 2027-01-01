@@ -71,6 +71,7 @@ ink blinks. How to put capsules on the screen: [backends](02_BACKENDS_AND_SCANOU
 | Line shapes up with your grid | `pen.SetShapeAdjuster` |
 | Fill | `Fill`, and `FindArea` for a paint bucket |
 | Export | `DrawVector`, then `InkPath::toSvgPath` for SVG |
+| Draw full pages fast when zoomed out | `Draw` with a `DrawDetail` |
 | Select | `GetBounds`, `Touches` |
 | Play moving brushes | `IsMoving`, and `Draw` with the time |
 

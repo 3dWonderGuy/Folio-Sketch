@@ -562,6 +562,94 @@ void StartingThin() {
   std::cout << "  ✓ API: a line starts thin, a resting pen makes a dot." << std::endl;
 }
 
+// How far the edge of `a` lies outside the ink of `b` at worst, mm
+double FarthestOutside(const Folio::Ink& a, const Folio::Ink& b) {
+  double worst = 0.0;
+  for (const Folio::CapsuleInstance& c : a.capsules) {
+    for (const double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+      const double x = c.pointA.x + t * (c.pointB.x - c.pointA.x);
+      const double y = c.pointA.y + t * (c.pointB.y - c.pointA.y);
+      const double radius = c.radii.x + t * (c.radii.y - c.radii.x);
+      double nearest = 1e9;  // By how much the circle here sticks out of the best circle of b
+      for (const Folio::CapsuleInstance& d : b.capsules) {
+        const double dx = d.pointB.x - d.pointA.x, dy = d.pointB.y - d.pointA.y;
+        const double length = dx * dx + dy * dy;
+        const double along = (x - d.pointA.x) * dx + (y - d.pointA.y) * dy;
+        const double at = length > 0.0 ? std::clamp(along / length, 0.0, 1.0) : 0.0;
+        const double away = std::hypot(d.pointA.x + at * dx - x, d.pointA.y + at * dy - y);
+        nearest = std::min(nearest, away + radius - (d.radii.x + at * (d.radii.y - d.radii.x)));
+      }
+      worst = std::max(worst, nearest);
+    }
+  }
+  return worst;
+}
+
+// Drawn for a small size, plain lines lose most of their capsules, and nobody can see it
+void DrawingLessDetail() {
+  // Wild lines: loops, sharp turns, points at the same place, and changing width
+  unsigned seed = 7;
+  const auto random = [&seed] {  // 0 to 1, the same on every computer
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) / 16777216.0;
+  };
+  Folio::Brush pen = Folio::GetBrush(Folio::BrushPreset::StandardSolid);
+  size_t all = 0, seen = 0;
+  for (int line = 0; line < 60; ++line) {
+    Folio::Stroke stroke;
+    stroke.brush = line % 2 == 0 ? pen : Folio::Brush{};
+    double x = 0.0, y = 0.0, heading = 0.0, turning = 0.0, radius = 0.3;
+    for (int i = 0; i < 120; ++i) {
+      if (random() < 0.05) turning = random() - 0.5;
+      if (random() < 0.03) heading += 6.0 * random();
+      heading += turning;
+      const double step = random() < 0.1 ? 0.0 : 0.4 * random();
+      x += step * std::cos(heading);
+      y += step * std::sin(heading);
+      radius = std::clamp(radius + 0.1 * (random() - 0.5), 0.02, 0.6);
+      stroke.points.emplace_back(x, y, static_cast<float>(radius));
+    }
+    const Folio::Ink full = Folio::Draw(stroke);
+    assert(Same(Folio::Draw(stroke, Folio::DrawDetail{}).capsules, full.capsules));
+    for (const double pxPerMm : {3.78, 1.9, 0.95, 0.38, 0.19}) {
+      const Folio::DrawDetail detail{pxPerMm};
+      const Folio::Ink less = Folio::Draw(stroke, detail);
+      const double worst = std::max(FarthestOutside(full, less), FarthestOutside(less, full));
+      assert(!less.capsules.empty() && less.coatEnds.size() == full.coatEnds.size());
+      assert(worst * pxPerMm <= detail.maxErrorPx);
+      all += full.capsules.size();
+      seen += less.capsules.size();
+    }
+  }
+  assert(3 * seen < all);
+
+  // What is almost nothing still draws something
+  const Folio::DrawDetail tiny{0.01};
+  for (const auto& points : std::vector<std::vector<Folio::Point2D>>{
+           {{1, 1}}, {{1, 1}, {2, 1}}, {{1, 1}, {1, 1}, {1, 1}, {1, 1}}}) {
+    const Folio::Ink ink = Folio::Draw(Folio::MakeStroke(points, pen), tiny);
+    assert(!ink.capsules.empty() && ink.capsules.front().radii.x > 0.0f);
+  }
+
+  // Dashes, dots and every brush that is more than a plain line stay exactly as they are
+  Folio::Pen writer;
+  const auto samples = Wave();
+  auto brushes = Folio::GetAllBrushes();
+  for (const auto pattern : {Folio::StrokePattern::Dashed, Folio::StrokePattern::Dotted}) {
+    brushes.emplace_back().pattern = pattern;
+  }
+  for (const Folio::Brush& brush : brushes) {
+    if (brush.pattern == Folio::StrokePattern::Solid && Folio::InkEngine::IsPlainPen(brush)) {
+      continue;
+    }
+    writer.Down(samples.front(), brush);
+    writer.Move(std::span(samples).subspan(1));
+    const Folio::Stroke stroke = writer.Up();
+    assert(Same(Folio::Draw(stroke, tiny).capsules, Folio::Draw(stroke).capsules));
+  }
+  std::cout << "  ✓ API: small strokes are drawn with less, and look the same." << std::endl;
+}
+
 // Calls in an unusual order do nothing, instead of crashing
 void UnusualOrder() {
   Folio::Pen pen;
@@ -612,6 +700,7 @@ int main() {
   SmoothingCurves();
   ThinStrokesStayThin();
   StartingThin();
+  DrawingLessDetail();
   UnusualOrder();
   std::cout << "[Folio-Sketch API] All tests passed." << std::endl;
 }

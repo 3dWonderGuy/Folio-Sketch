@@ -38,6 +38,7 @@ class Screen {
   Folio::ColorRgba m_paper{255, 255, 255, 255};
   bool m_showsInk = true;
   Folio::InkingConfig m_drawSettings;  // Only its curve smoothing differs from the defaults
+  double m_detailErrorPx = Folio::DrawDetail{}.maxErrorPx;  // Zoomed out. 0 = every detail
   View m_view;                         // Of this frame
   ImDrawList* m_marks = nullptr;       // On top of the ink. Belongs to the UI library.
 
@@ -88,6 +89,10 @@ class Screen {
 
   // How finished strokes are drawn: with straight pieces or a curve
   void SetCurveSmoothing(bool isOn, float maxTurnDeg);
+
+  // Zoomed out, finished ink may be off by this much to be drawn faster. 0 draws every detail.
+  void SetDetailError(double errorPx);
+  [[nodiscard]] double GetDetailError() const { return m_detailErrorPx; }
 
   [[nodiscard]] Painter& GetPainter() const { return m_painter; }
   // Which part of the page is shown, in pixels of the picture

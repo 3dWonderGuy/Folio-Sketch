@@ -19,6 +19,7 @@ The first release with the API planned for 1.0.
 - 17 ready-made brushes; build your own and save them as text
 - Hold the pen still to turn a stroke into a clean shape
 - Fills: color, gradient, hatching, dots and paint bucket
+- Zoomed out, `Draw` with a `DrawDetail` leaves out detail that is too small to see
 - Eraser for whole strokes or parts of them
 - Outlines for SVG and PDF export
 - Renderers for OpenGL, SDL GPU, and low-latency Android

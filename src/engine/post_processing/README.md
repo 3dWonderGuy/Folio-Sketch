@@ -14,6 +14,7 @@ pen held still -> recognize the shape -> clean outline
 |---|---|
 | `stroke_post_processor` | `SmoothRadiiGaussian` evens out bumps in the width. `Simplify` drops points that add nothing |
 | `curve_smoothing` | `SmoothCurves` joins the points that are left with a curve, so round parts stay round |
+| `visible_detail` | `DropUnseenPoints` leaves out what is too small to see when a stroke is drawn small |
 | `shape_recognizer` | Start here for shapes: which shape is this drawing? |
 | `shape_templates.cpp` | Pentagon, star and heart, by comparing whole outlines |
 | `shape_polygons.cpp` | Triangles and four-sided shapes, by their corners |
