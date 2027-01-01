@@ -97,8 +97,8 @@ if(NOT TARGET folio_tess2)
     FetchContent_Declare(
         libtess2
         GIT_REPOSITORY https://github.com/memononen/libtess2.git
-        GIT_TAG        v1.0.2
-        GIT_SHALLOW    TRUE
+        # Newer than the last release (1.0.2), which loses corners where two sides overlap
+        GIT_TAG        cb2755f65ef28b303d9b7c70477dee4f0deef4e0
         SOURCE_SUBDIR  no-cmake
     )
     FetchContent_MakeAvailable(libtess2)

@@ -774,6 +774,9 @@ void ReadingSvgPaths() {
   assert(std::abs(filled("M0 0H10V10H0ZM0 2V8H5V2Z") - 70.0) < 0.1);      // A hole at the edge
   assert(std::abs(filled("M0 0H10V10H0ZM0 5L5 8L5 2Z") - 85.0) < 0.1);    // That touches one side
   assert(std::abs(filled("M0 0H5V5H0ZM5 5H10V10H5Z") - 50.0) < 0.1);      // At one corner
+  // Boxes that share parts of their sides, around a hole: a real icon of a screen
+  assert(std::abs(filled("M7 19h10v1h-10zm3-2h4v2h-4zm-6-13v13h16v-13zm1 1h14v9h-14z") - 100.0) <
+         0.1);
   assert(Folio::MakeShapes(read("M0 0L9 9ZM1 1")).empty());
   std::cout << "  ✓ API: SVG paths become strokes and shapes." << std::endl;
 }

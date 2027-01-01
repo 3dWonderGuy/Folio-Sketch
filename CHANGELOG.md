@@ -31,6 +31,7 @@ The first release with the API planned for 1.0.
 - The eraser reaches all the ink a brush draws, such as the edge of a highlighter or a shadow
 - The library builds in an app that does not use SDL3. `folio_backends` is left out then
 - Thin, light strokes no longer get a big dot at their start when the pen lifts
+- Fills no longer miss a corner where two sides of the outlines overlap (newer libtess2)
 - While writing, a stroke starts thin and grows, instead of starting as a dot that shrinks. A pen that
   rests where it touched down still makes a dot
 
